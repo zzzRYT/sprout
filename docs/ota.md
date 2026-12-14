@@ -23,7 +23,7 @@ Sprout의 JS·에셋 업데이트는 [Hot Updater](https://hot-updater.dev) 1.1.
 
 `EXPO_PUBLIC_HOT_UPDATER_API_KEY`는 공개 클라이언트 키다. Release 번들에 인라인되므로 누구나 꺼낼 수 있고, 카탈로그 접근만 막는다. Cloudflare 자격증명과 달리 비밀값이 아니다.
 
-Worker는 같은 R2 키 쌍을 시크릿 `R2_ACCESS_KEY_ID`·`R2_SECRET_ACCESS_KEY`로 갖고 다운로드 URL을 서명한다. EAS Build를 붙일 때는 위 값을 EAS 환경 변수(sensitive)로 옮긴다. `hot-updater.config.ts`는 `deploy`(플랫폼이 있는 호출)를 시작하기 전에 위 값 중 하나라도 없으면 멈춘다. 클라이언트 키 없이 나간 번들은 그 기기의 이후 업데이트를 막기 때문이다.
+Worker는 같은 R2 키 쌍을 시크릿 `R2_ACCESS_KEY_ID`·`R2_SECRET_ACCESS_KEY`로 갖고 다운로드 URL을 서명한다. EAS Build를 붙일 때는 위 값을 EAS 환경 변수(sensitive)로 옮긴다. `hot-updater.config.ts`는 `deploy`(플랫폼이 있는 호출)를 시작하기 전에 `EXPO_PUBLIC_HOT_UPDATER_API_KEY`와 Cloudflare 계정 ID·R2 버킷·R2 키 쌍·D1 ID·API 토큰 중 하나라도 없으면 멈춘다(`HOT_UPDATER_API_KEY`는 이 검사에 없다). 클라이언트 키 없이 나간 번들은 그 기기의 이후 업데이트를 막기 때문이다.
 
 ## 업데이트 배포
 

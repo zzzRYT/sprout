@@ -7,7 +7,7 @@ iOS 전용 Expo 관리형 워크플로(CNG) 앱이다. Expo Go가 아닌 dev cli
 npm ci
 npm run prebuild:ios   # ios/ 를 app.json, targets/, modules/ 에서 다시 생성
 npm run ios            # 시뮬레이터 개발 빌드
-npm run typecheck && npm run lint && npm test
+npm run typecheck && npm run lint && npm run check:no-photo-deletion && npm test
 ```
 
 - `modules/sprout-photo-status/` 로컬 Swift Expo Module (PhotoKit 읽기 전용)
