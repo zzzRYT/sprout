@@ -20,7 +20,7 @@
 
 ## Firebase 자격증명
 
-Firebase 프로젝트 `sprout-fa207`(이름 sprout, 콘솔 https://console.firebase.google.com/project/sprout-fa207)를 소유자 개인 Google 계정으로 만들고 iOS 앱 `com.jinjinstar.sprout`을 등록했다. Spark(무료) 요금제다. 연결된 Google 애널리틱스 계정의 데이터 공유 설정 네 가지는 모두 꺼져 있고, Google 신호 데이터는 사용하지 않으며, Google Ads 연결은 없다. 속성의 "세부 위치 및 기기 데이터 수집"은 기본값(켜짐)으로 남아 있다.
+Firebase 프로젝트 `sprout-fa207`(이름 sprout, 콘솔 https://console.firebase.google.com/project/sprout-fa207)를 소유자 개인 Google 계정으로 만들고 iOS 앱 `com.jinjinstar.sprout`을 등록했다. Spark(무료) 요금제다. 연결된 Google 애널리틱스 계정의 데이터 공유 설정 네 가지는 모두 꺼져 있고, Google 신호 데이터는 사용하지 않으며, Google Ads 연결은 없다. 속성의 "세부 위치 및 기기 데이터 수집"은 운영자가 끄고 다시 불러와 꺼진 상태를 확인했다.
 
 저장소가 public이라 실제 `GoogleService-Info.plist`는 커밋하지 않는다(`.gitignore`). `app.config.ts`가 다음 순서로 고른다. EAS의 파일 환경 변수 `GOOGLE_SERVICES_PLIST` → 로컬 `firebase/GoogleService-Info.plist` → 커밋된 `firebase/GoogleService-Info.placeholder.plist`(`PROJECT_ID=sprout-placeholder`, 링크만 되고 아무것도 보내지 않는다). 실제 plist로 prebuild·Release 빌드했을 때 앱 번들에 그 파일이 들어갔고, 빌드된 `Info.plist`의 `FIREBASE_ANALYTICS_COLLECTION_ENABLED`는 `NO`, 실행 로그는 `Analytics collection disabled`였다.
 

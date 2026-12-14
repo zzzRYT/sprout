@@ -7,7 +7,7 @@ Sprout의 JS·에셋 업데이트는 [Hot Updater](https://hot-updater.dev) 1.1.
 - 서버: Cloudflare Worker `sprout-hot-updater` (`https://sprout-hot-updater.jinjinstar3.workers.dev`), D1 `sprout-ota`, 비공개 R2 버킷 `sprout-ota`(APAC). Aroom과 같은 Cloudflare 계정의 무료 플랜 안에서 돈다. 유료 기능은 켜지 않았다.
 - 패키지: 앱에 `@hot-updater/react-native`, CLI용으로 `hot-updater`·`@hot-updater/expo`·`@hot-updater/cloudflare`. 넷 모두 1.1.8로 고정했고 함께 올린다.
 - 클라이언트: `src/ota.ts`. 콜드 스타트마다 한 번 확인하고, 백그라운드로 받은 번들은 다음 실행부터 적용된다. `--force-update`로 배포한 번들만 받자마자 다시 로드한다. Debug(Metro) 빌드와 클라이언트 키가 없는 빌드는 확인하지 않는다.
-- 플러그인: `hot-updater.config.ts`는 `apiKeys()`만 쓴다. 앱은 Insights 데이터를 보내지 않고, 분석 동의 전 수집 표면을 늘리지 않으려고 `insights`·`remoteConfig`는 설정에서 뺐다. 이미 배포된 Worker 번들에는 두 플러그인이 아직 들어 있어 서버 쪽에 남아 있다. 설정과 Worker의 플러그인 목록을 맞추려면 Worker를 다시 배포해야 한다.
+- 플러그인: `hot-updater.config.ts`와 Worker 모두 `apiKeys()`만 쓴다. 앱은 Insights 데이터를 보내지 않고, 분석 동의 전 수집 표면을 늘리지 않으려고 `insights`·`remoteConfig`는 설정에서 뺐다. Worker는 운영자가 Sprout 전용으로 `apiKeys()`만 넣어 다시 배포했다(버전 `60641fa9-057c-46b2-82f1-bf8ff408efce`, `/version` 1.1.8·세대 1, `doctor --scope infrastructure` 통과). Aroom 리소스는 건드리지 않았다.
 - 채널: 빌드마다 네이티브 기본 채널이 박힌다. `HOT_UPDATER_CHANNEL`을 주지 않으면 `production`이다. 미리보기 빌드는 `HOT_UPDATER_CHANNEL=preview`로 prebuild한다. 채널을 바꾸려면 새 빌드가 필요하다.
 - 업데이트 전략: `fingerprint`. 저장소의 `fingerprint.json`이 iOS 해시를 담고, 해시가 같은 빌드만 번들을 받는다. 네이티브 의존성이 바뀌면 `npx hot-updater fingerprint create`로 다시 만들어 커밋하고 새 바이너리를 낸 뒤에 배포한다.
 - Expo 연결: `@hot-updater/expo` 설정 플러그인이 prebuild 때 `AppDelegate.swift`의 번들 URL을 `HotUpdater.bundleURL()`로 바꾸고 `Info.plist`에 `HOT_UPDATER_CHANNEL`을 쓴다. `expo-updates`는 넣지 않는다(번들 URL을 둘이 같이 쥘 수 없다).
@@ -20,6 +20,8 @@ Sprout의 JS·에셋 업데이트는 [Hot Updater](https://hot-updater.dev) 1.1.
 |---|---|
 | `.env.hotupdater` | `HOT_UPDATER_CLOUDFLARE_ACCOUNT_ID`, R2 버킷·D1 이름과 ID, Worker 이름, `HOT_UPDATER_CLOUDFLARE_API_TOKEN`(계정 API 토큰 `sprout-ota-d1`, D1 Write), `HOT_UPDATER_CLOUDFLARE_R2_ACCESS_KEY_ID`·`..._SECRET_ACCESS_KEY`(R2 토큰 `sprout-ota-r2`, `sprout-ota` 버킷 개체 읽기·쓰기만), `HOT_UPDATER_API_KEY` |
 | `.env.local` | `EXPO_PUBLIC_HOT_UPDATER_API_KEY` (앱이 `x-api-key`로 보내는 클라이언트 키. Release 번들에 인라인된다) |
+
+`EXPO_PUBLIC_HOT_UPDATER_API_KEY`는 공개 클라이언트 키다. Release 번들에 인라인되므로 누구나 꺼낼 수 있고, 카탈로그 접근만 막는다. Cloudflare 자격증명과 달리 비밀값이 아니다.
 
 Worker는 같은 R2 키 쌍을 시크릿 `R2_ACCESS_KEY_ID`·`R2_SECRET_ACCESS_KEY`로 갖고 다운로드 URL을 서명한다. EAS Build를 붙일 때는 위 값을 EAS 환경 변수(sensitive)로 옮긴다. `hot-updater.config.ts`는 `deploy`(플랫폼이 있는 호출)를 시작하기 전에 위 값 중 하나라도 없으면 멈춘다. 클라이언트 키 없이 나간 번들은 그 기기의 이후 업데이트를 막기 때문이다.
 
@@ -37,7 +39,7 @@ npx hot-updater console                                     # 웹 콘솔
 ## 서버 운영
 
 - 상태: `npx hot-updater doctor --server-base-url https://sprout-hot-updater.jinjinstar3.workers.dev`. `/version`은 공개다.
-- Worker 설정은 `npx hot-updater agent infra setup --provider cloudflare --build expo`가 만든 스캐폴드를 위 리소스로 채워 배포했다. 스캐폴드는 커밋하지 않는다.
+- Worker 설정은 `npx hot-updater agent infra setup --provider cloudflare --build expo`가 만든 스캐폴드를 위 리소스로 채우고, 플러그인 목록을 `apiKeys()`로 고쳐 배포했다. 스캐폴드는 커밋하지 않는다.
 - 업그레이드: 패키지 넷을 함께 올리고 `npx hot-updater agent infra upgrade`의 안내를 `wrangler` 로그인 상태에서 따른다. 서버를 먼저 올린다.
 
 ## 실배포 검증 (2026-12-14)
