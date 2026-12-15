@@ -41,6 +41,6 @@ open mac/.build/Sprout.app
 - **To-be**: 아래 그림은 화면 캡처가 아니라 앱 자신의 렌더러로 화면 밖에서 그린 것이다. 실제 데스크탑 스크린샷은 화면 기록 권한이 없어 찍지 못했고, 실제 모습은 위 "로컬에서 배경화면 모드 확인" 절차로 본다. 건물·배경은 **임시 그림**이다.
 - 다시 만들기: `swift run --package-path mac Sprout --screenshots mac/docs/screenshots` (예시 마을, 임시 저장소 사용. 내 마을과 휴지통은 건드리지 않는다). 창 그림은 라이트 모드로 그린다.
 
-| 배경화면 프레임 (`SceneRenderer`, 3840×2160) | 앱 창 · 예시 마을 | 앱 창 · 권한 안내 (전체 디스크 접근 없음) |
+| 배경화면 프레임 (`SceneRenderer`, 명령을 실행한 Mac의 주 디스플레이 픽셀 크기) | 앱 창 · 예시 마을 | 앱 창 · 권한 안내 (전체 디스크 접근 없음) |
 | --- | --- | --- |
 | ![배경화면](docs/screenshots/wallpaper.png) | ![예시 마을 창](docs/screenshots/window-example-town.png) | ![권한 안내 창](docs/screenshots/window-access-guide.png) |
