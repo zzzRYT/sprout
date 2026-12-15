@@ -15,9 +15,11 @@ test('parseScenarios rejects ids that cannot be file names and duplicates', () =
   assert.throws(parse([]), /at least one/);
   assert.throws(parse([{ id: '../x', title: 't' }]), /must match/);
   assert.throws(parse([{ id: 'a', title: 't' }, { id: 'a', title: 't' }]), /duplicate/);
-  assert.throws(parse([{ id: 'a', title: 't', photos: -1 }]), /non-negative/);
+  assert.throws(parse([{ id: 'a', title: 't', waitMs: -1 }]), /non-negative/);
+  assert.throws(parse([{ id: 'a', title: 't', grantPhotos: 'yes' }]), /true or false/);
+  assert.throws(() => parseScenarios(JSON.stringify({ ...base, photos: 1.5, scenarios: [{ id: 'a', title: 't' }] })), /photos/);
   assert.throws(parse([{ id: 'a', title: 't', url: 'garden' }]), /scheme/);
-  assert.equal(parse([{ id: 'home', title: '첫 화면', url: 'sprout://garden', photos: 3 }])().scenarios.length, 1);
+  assert.equal(parse([{ id: 'home', title: '첫 화면', url: 'sprout://garden', grantPhotos: true }])().scenarios.length, 1);
 });
 
 test('syntheticPng is a deterministic PNG of the asked size', () => {

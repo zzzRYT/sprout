@@ -4,6 +4,7 @@
   "language": "ko",
   "locale": "ko_KR",
   "appearance": "light",
+  "photos": 12,
   "scenarios": [
     {
       "id": "home",

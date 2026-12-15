@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { crc32, deflateSync } from 'node:zlib';
 
 export const COMMENT_MARKER = '<!-- sprout-pr-evidence -->';
@@ -9,6 +10,9 @@ export function parseScenarios(json) {
   for (const key of ['device', 'runtime', 'language', 'locale', 'appearance']) {
     if (typeof config[key] !== 'string' || !config[key]) throw new Error(`scenarios.json: "${key}" is required`);
   }
+  if (config.photos !== undefined && !(Number.isInteger(config.photos) && config.photos >= 0)) {
+    throw new Error('scenarios.json: "photos" must be a non-negative integer');
+  }
   if (!Array.isArray(config.scenarios) || config.scenarios.length === 0) {
     throw new Error('scenarios.json: "scenarios" needs at least one entry');
   }
@@ -18,8 +22,11 @@ export function parseScenarios(json) {
     if (seen.has(s.id)) throw new Error(`scenarios.json: duplicate id "${s.id}"`);
     seen.add(s.id);
     if (typeof s.title !== 'string' || !s.title) throw new Error(`scenarios.json: "${s.id}" needs a title`);
+    if (s.grantPhotos !== undefined && typeof s.grantPhotos !== 'boolean') {
+      throw new Error(`scenarios.json: "${s.id}".grantPhotos must be true or false`);
+    }
     if (s.url !== undefined && !/^[a-z][a-z0-9+.-]*:/.test(s.url)) throw new Error(`scenarios.json: "${s.id}" url needs a scheme`);
-    for (const n of ['waitMs', 'photos', 'recordSeconds']) {
+    for (const n of ['waitMs', 'recordSeconds']) {
       if (s[n] !== undefined && !(Number.isInteger(s[n]) && s[n] >= 0)) {
         throw new Error(`scenarios.json: "${s.id}".${n} must be a non-negative integer`);
       }

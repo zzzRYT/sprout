@@ -12,7 +12,7 @@ import { COMMENT_MARKER, evidenceMarkdown, parseScenarios, syntheticPng } from '
 const USAGE = `npm run evidence -- [--base <ref>] [--out <dir>] [--publish | --pr <number>]
 
 Builds the base and HEAD commits as Release simulator apps, captures every scenario in
-scripts/pr-evidence/scenarios.json on a dedicated, freshly erased simulator, and writes an
+scripts/pr-evidence/scenarios.json on a dedicated simulator erased once per run, and writes an
 As-is | To-be table to <out>/evidence.md. --publish (current branch's PR) or --pr pushes the
 images to the \`pr-evidence\` branch and creates or updates the PR comment. See docs/pr-evidence.md.`;
 
@@ -74,17 +74,20 @@ function evidenceDevice(config) {
   return simctl('create', name, config.device, runtime.identifier);
 }
 
-function shutdown(udid) {
+const quiet = (...argv) => {
   try {
-    simctl('shutdown', udid);
+    run('xcrun', ['simctl', ...argv], { stdio: 'ignore' });
   } catch {
-    /* already shut down */
+    /* already in the wanted state (shut down, not installed) */
   }
-}
+};
 
-/** Captures one scenario on a freshly erased device; returns the file names written under out/. */
-async function capture(udid, app, scenario, config, out, prefix) {
-  shutdown(udid);
+// A freshly erased device shows first-boot banners (e.g. "Apple Intelligence 준비 완료") for a while after boot.
+const SETTLE_MS = 30_000;
+
+/** Erases and boots once per run, fixes appearance and status bar, and seeds the shared synthetic photo library. */
+async function prepareDevice(udid, config) {
+  quiet('shutdown', udid);
   simctl('erase', udid);
   simctl('bootstatus', udid, '-b');
   simctl('ui', udid, 'appearance', config.appearance);
@@ -93,25 +96,33 @@ async function capture(udid, app, scenario, config, out, prefix) {
     '--wifiBars', '3', '--cellularMode', 'active', '--cellularBars', '4', '--batteryState', 'charged',
     '--batteryLevel', '100',
   );
-  simctl('install', udid, app);
-  if (scenario.photos) {
+  if (config.photos) {
     // Synthetic images only: the repo is public and evidence must never carry anyone's real photos.
     const dir = mkdtempSync(join(tmpdir(), 'sprout-evidence-photos-'));
-    const photos = Array.from({ length: scenario.photos }, (_, i) => {
+    const photos = Array.from({ length: config.photos }, (_, i) => {
       const file = join(dir, `synthetic-${i + 1}.png`);
       writeFileSync(file, syntheticPng(1024, 1024, i + 1));
       return file;
     });
     simctl('addmedia', udid, ...photos);
-    simctl('privacy', udid, 'grant', 'photos', BUNDLE_ID);
     rmSync(dir, { recursive: true, force: true });
   }
+  await sleep(SETTLE_MS);
+}
+
+/** Captures one scenario on a fresh install of the app; returns the file names written under out/. */
+async function capture(udid, app, scenario, config, out, prefix) {
+  quiet('uninstall', udid, BUNDLE_ID);
+  simctl('keychain', udid, 'reset');
+  simctl('install', udid, app);
+  simctl('privacy', udid, 'reset', 'all', BUNDLE_ID);
+  if (scenario.grantPhotos) simctl('privacy', udid, 'grant', 'photos', BUNDLE_ID);
 
   const files = [`${prefix}.png`];
   const started = Date.now();
   const recorder =
     scenario.recordSeconds &&
-    spawn('xcrun', ['simctl', 'io', udid, 'recordVideo', '--codec=h264', '--force', join(out, `${prefix}.mp4`)], {
+    spawn('xcrun', ['simctl', 'io', udid, 'recordVideo', '--codec=h264', '--mask=black', '--force', join(out, `${prefix}.mp4`)], {
       stdio: 'ignore',
     });
   if (recorder) await sleep(1000);
@@ -121,7 +132,7 @@ async function capture(udid, app, scenario, config, out, prefix) {
     simctl('openurl', udid, scenario.url);
   }
   await sleep(scenario.waitMs ?? 3000);
-  simctl('io', udid, 'screenshot', '--type=png', join(out, files[0]));
+  simctl('io', udid, 'screenshot', '--type=png', '--mask=black', join(out, files[0]));
   if (recorder) {
     await sleep(Math.max(0, started + scenario.recordSeconds * 1000 - Date.now()));
     recorder.kill('SIGINT');
@@ -134,7 +145,7 @@ async function capture(udid, app, scenario, config, out, prefix) {
     rmSync(join(out, `${prefix}.mp4`));
     files.push(`${prefix}.gif`);
   }
-  shutdown(udid);
+  quiet('terminate', udid, BUNDLE_ID);
   return files;
 }
 
@@ -194,6 +205,7 @@ async function main() {
 
   const apps = { asis: buildApp(base), tobe: buildApp(head) };
   const udid = evidenceDevice(config);
+  await prepareDevice(udid, config);
   const sha = (file) => createHash('sha256').update(readFileSync(join(out, file))).digest('hex');
   const rows = [];
   for (const scenario of config.scenarios) {
@@ -202,6 +214,7 @@ async function main() {
     const tobe = await capture(udid, apps.tobe, scenario, config, out, `${scenario.id}-tobe`);
     rows.push({ scenario, asis, tobe, same: sha(asis[0]) === sha(tobe[0]) });
   }
+  quiet('shutdown', udid);
 
   const short = { base: base.slice(0, 7), head: head.slice(0, 7) };
   writeFileSync(join(out, 'evidence.md'), evidenceMarkdown({ config, ...short, rows, media: (f) => f }));
