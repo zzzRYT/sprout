@@ -22,3 +22,12 @@ open mac/.build/Sprout.app
 - **다운로드 검토**: 직접 고른 폴더의 최상위 일반 파일 메타데이터(종류·크기·수정일)만 읽어 어떤 건물이 될지 보여 준다.
 - 앱은 어떤 파일도 옮기거나 지우지 않는다. 분석·외부 전송 없음. 공사는 앱을 꺼도 실제 시간으로 이어지고, 다시 켜면 그동안의 준공과 이주를 순서대로 반영한다.
 - 로그인 시 시작은 앱 번들(`bundle.sh`)로 실행할 때만 동작한다(`SMAppService.mainApp`).
+
+## 로컬에서 배경화면 모드 확인
+
+1. `mac/scripts/bundle.sh && open mac/.build/Sprout.app` 후 메뉴 막대의 집 아이콘 › 움직이는 배경화면을 켠다.
+2. 다른 창을 치우면(⌘F3 데스크탑 보기) 모든 디스플레이의 배경에 마을이 보이고, 데스크탑 아이콘이 그 위에 남으며 클릭이 Finder로 통과한다. Space를 바꿔도 유지되고 Mission Control·⌘Tab에 나타나지 않는다.
+3. 창 레벨 확인: Sprout 창이 `CGWindowLevelForKey(.desktopWindow)`(시스템 배경화면 바로 위, 데스크탑 아이콘 아래)에 디스플레이마다 하나씩 있다.
+   `swift -e 'import CoreGraphics; for w in CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as! [[String: Any]] where w["kCGWindowOwnerName"] as? String == "Sprout" { print(w["kCGWindowLayer"]!, w["kCGWindowBounds"]!) }'`
+4. 스크린샷: `screencapture -x desktop.png`. 실행하는 터미널에 시스템 설정 › 개인정보 보호 및 보안 › 화면 및 시스템 오디오 녹화 권한이 있어야 한다.
+5. 저전력 모드에서는 30초마다, 동작 줄이기에서는 1초마다 정지 그림으로 갱신되므로 걷기·망치질 애니메이션은 둘 다 꺼진 상태에서 보인다.
