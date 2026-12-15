@@ -18,12 +18,12 @@ public final class SceneRenderer {
         let t = max(now, town.clock)
         let ox = (width - Layout.width) / 2, oy = (height - Layout.height) / 2
         var frame = backdrop(width: width, height: height, ox: ox, oy: oy)
-        let placed = town.buildings.filter { $0.lot != nil }
+        let back = town.buildings.map(\.lot.row).max() ?? 0
 
-        for row in Layout.rows.indices.reversed() {
-            let spec = Layout.rows[row]
-            for b in placed where b.lot!.row == row {
-                let x = ox + spec.tileX(b.lot!.column), y = oy + spec.tileTop
+        for row in stride(from: back, through: 0, by: -1) {
+            let spec = Layout.row(row)
+            for b in town.buildings where b.lot.row == row {
+                let x = ox + spec.tileX(b.lot.column), y = oy + spec.tileTop
                 let sprite = self.sprite(b, spec)
                 let stage = b.stage(at: t)
                 if row == 0, stage == .done {
@@ -33,16 +33,16 @@ public final class SceneRenderer {
             }
         }
 
-        for b in placed where b.start != nil && !b.done {
-            let spec = Layout.rows[b.lot!.row]
-            let x = ox + spec.tileX(b.lot!.column), y = oy + spec.tileTop
+        for b in town.buildings where b.start != nil && !b.done {
+            let spec = Layout.row(b.lot.row)
+            let x = ox + spec.tileX(b.lot.column), y = oy + spec.tileTop
             let (gx, gw, gh) = spec.size == 64 ? (x + 12, 40, 4) : spec.size == 32 ? (x + 4, 24, 3) : (x, 16, 3)
             frame.fill(gx, y - 6, gw, gh, Palette.outline)
             frame.fill(gx + 1, y - 5, gw - 2, gh - 2, 0xFFF2_EEE6)
             frame.fill(gx + 1, y - 5, Rules.gaugeFill(b.progress(at: t), inner: gw - 2), gh - 2, 0xFF6C_C24A)
         }
 
-        drawResidents(&frame, town, placed: placed, at: t, ox: ox, oy: oy, reduceMotion: reduceMotion)
+        drawResidents(&frame, town, at: t, ox: ox, oy: oy, reduceMotion: reduceMotion)
         return frame
     }
 
@@ -109,14 +109,14 @@ public final class SceneRenderer {
 
     static let shirts: [UInt32] = [0xFFD9_534F, 0xFF4F_86C6, 0xFFE2_B33C, 0xFF5C_A35C, 0xFF9B_6CC0, 0xFFE0_7B39]
 
-    func drawResidents(_ frame: inout PixelImage, _ town: TownState, placed: [Building], at t: Date,
+    func drawResidents(_ frame: inout PixelImage, _ town: TownState, at t: Date,
                        ox: Int, oy: Int, reduceMotion: Bool) {
         let clock = t.timeIntervalSinceReferenceDate
         var working: [Int: (x: Int, y: Int, size: Int, hammer: Bool)] = [:]
-        for b in placed where b.start != nil && !b.done {
+        for b in town.buildings where b.start != nil && !b.done {
             guard let w = b.worker else { continue }
-            let spec = Layout.rows[b.lot!.row]
-            let site = (x: spec.tileX(b.lot!.column) + max(2, spec.size / 10), y: spec.base + (spec.size == 64 ? 4 : 1))
+            let spec = Layout.row(b.lot.row)
+            let site = (x: spec.tileX(b.lot.column) + max(2, spec.size / 10), y: spec.base + (spec.size == 64 ? 4 : 1))
             let walk = reduceMotion ? 1 : min(1, t.timeIntervalSince(b.start!) / 6)
             working[w] = (Layout.plaza.x + Int(Double(site.x - Layout.plaza.x) * walk),
                           Layout.plaza.y + Int(Double(site.y - Layout.plaza.y) * walk),

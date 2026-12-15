@@ -28,20 +28,25 @@ public enum Layout {
     public static let height = 400
     public static let plaza = (x: 320, y: 376)
 
-    /// Town grows backward: front street (64px), two hill rows (32px), then far rows (16px) up the horizon.
-    public static let rows: [RowSpec] = [
+    static let near: [RowSpec] = [
         RowSpec(base: 372, size: 64, pitch: 72, plaza: 72, stagger: 0, tint: 0),
         RowSpec(base: 296, size: 32, pitch: 36, plaza: 0, stagger: 0, tint: 18),
         RowSpec(base: 252, size: 32, pitch: 36, plaza: 0, stagger: 18, tint: 28),
-        RowSpec(base: 210, size: 16, pitch: 18, plaza: 0, stagger: 0, tint: 40),
-        RowSpec(base: 196, size: 16, pitch: 18, plaza: 0, stagger: 9, tint: 46),
-        RowSpec(base: 182, size: 16, pitch: 18, plaza: 0, stagger: 0, tint: 52),
-        RowSpec(base: 168, size: 16, pitch: 18, plaza: 0, stagger: 9, tint: 58),
     ]
 
-    /// Fill order: front row first, first lot left of the plaza then right, outward (§5.4, appendix).
-    public static let lotOrder: [Lot] = rows.indices.flatMap { r -> [Lot] in
-        let spec = rows[r]
+    /// Town grows backward without end: front street (64px), two hill rows (32px), then a far row (16px)
+    /// every 14px up the horizon. A row's spec is fixed by its number, so existing lots never move.
+    // shortcut: far rows past the top of the canvas (about 560 buildings in) are built but drawn off-screen;
+    // give the scene a camera when the art task defines how a big town is framed.
+    public static func row(_ r: Int) -> RowSpec {
+        if r < near.count { return near[r] }
+        let far = r - near.count
+        return RowSpec(base: 210 - 14 * far, size: 16, pitch: 18, plaza: 0, stagger: far % 2 * 9, tint: min(76, 40 + 6 * far))
+    }
+
+    /// Fill order within a row: first lot left of the plaza then right, outward (§5.4, appendix).
+    public static func lots(row r: Int) -> [Lot] {
+        let spec = row(r)
         let fits = { (c: Int) -> Bool in
             let x = spec.tileX(c) - (spec.pitch - spec.size) / 2
             return x >= 0 && x + spec.pitch <= width
@@ -67,7 +72,7 @@ public enum Stage: Int, Codable {
 public struct Building: Codable, Identifiable {
     public let serial: Int
     public let design: Design
-    public let lot: Lot?
+    public let lot: Lot
     public let ordered: Date
     public internal(set) var start: Date?
     public internal(set) var end: Date?
@@ -149,7 +154,6 @@ public struct TownState: Codable {
     var tierBuckets: [BuildingKind: [Tier]] = [:]
     var day = Int.min
     var dayAccepted = 0
-    var jobs: [String: Int] = [:]
     public private(set) var buildings: [Building] = []
     public private(set) var built = 0
     public private(set) var population = 1
@@ -162,12 +166,11 @@ public struct TownState: Codable {
 
     public var slots: Int { Rules.slots(population: population) }
 
-    /// Credits one confirmed job: at most 30 per job and 60 per local day, rotated across families
-    /// from the day's start family. Returns how many items were credited; a replayed job id returns its stored result.
+    /// Credits one confirmed cleanup: at most 30 per cleanup and 60 per local day, rotated across families
+    /// from the day's start family. Returns how many items were credited.
     @discardableResult
-    public mutating func accept(job: String, items: [Item], at now: Date, calendar: Calendar = .current) -> Int {
+    public mutating func accept(_ items: [Item], at now: Date, calendar: Calendar = .current) -> Int {
         advance(to: now)
-        if let done = jobs[job] { return done }
         let today = Rules.daySerial(now, calendar: calendar)
         if today > day {
             day = today
@@ -186,7 +189,6 @@ public struct TownState: Codable {
             }
         }
         dayAccepted += take
-        jobs[job] = take
         startQueued(at: clock)
         return take
     }
@@ -203,20 +205,19 @@ public struct TownState: Codable {
         return out
     }
 
-    /// Queues one building: reserves the next lot and fixes its design once.
+    /// Queues one building: reserves the next free lot, front row first then ever further back,
+    /// and fixes its design once.
     mutating func order(_ kind: BuildingKind, _ tier: Tier) {
-        let taken = Set(buildings.compactMap(\.lot))
-        let lot = Layout.lotOrder.first { !taken.contains($0) }
-        var neighbors = buildings.last { $0.design.kind == kind }.map { [$0.design] } ?? []
-        if let lot {
-            let spec = Layout.rows[lot.row]
-            neighbors += buildings.filter { $0.lot?.row == lot.row }
-                .sorted { abs(spec.tileX($0.lot!.column) - spec.tileX(lot.column)) < abs(spec.tileX($1.lot!.column) - spec.tileX(lot.column)) }
+        let taken = Set(buildings.map(\.lot))
+        let lot = (0...).lazy.flatMap(Layout.lots(row:)).first { !taken.contains($0) }!
+        let spec = Layout.row(lot.row)
+        let neighbors = (buildings.last { $0.design.kind == kind }.map { [$0.design] } ?? [])
+            + buildings.filter { $0.lot.row == lot.row }
+                .sorted { abs(spec.tileX($0.lot.column) - spec.tileX(lot.column)) < abs(spec.tileX($1.lot.column) - spec.tileX(lot.column)) }
                 .prefix(2).map(\.design)
-        }
         let serial = buildings.count + 1
         // shortcut: an exhausted outline cycle drops the order instead of keeping a design-wait entry;
-        // unreachable at M0 capacity (≤174 lots vs 17,666 outlines per tier).
+        // needs 17,666 buildings of one kind and tier, add the wait entry if a town ever gets there.
         guard let design = Generator.design(key: key, serial: serial, kind: kind, tier: tier,
                                             used: Set(buildings.map(\.design.outline.mask)), neighbors: neighbors) else { return }
         buildings.append(Building(serial: serial, design: design, lot: lot, ordered: clock))
@@ -224,7 +225,7 @@ public struct TownState: Codable {
 
     mutating func startQueued(at t: Date) {
         while buildings.filter({ $0.start != nil && !$0.done }).count < slots,
-              let i = buildings.firstIndex(where: { $0.start == nil && $0.lot != nil }) {
+              let i = buildings.firstIndex(where: { $0.start == nil }) {
             let busy = Set(buildings.filter { $0.start != nil && !$0.done }.compactMap(\.worker))
             let start = max(t, buildings[i].ordered)
             buildings[i].start = start
@@ -251,9 +252,13 @@ public struct TownState: Codable {
 }
 
 public extension TownState {
+    /// nil when there is no town to continue. A file that exists but can't be decoded is first moved aside
+    /// (`<name>.unreadable-<timestamp>`), so the fresh town saved in its place never overwrites it.
     static func load(from url: URL) -> TownState? {
         guard let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(TownState.self, from: data)
+        if let town = try? JSONDecoder().decode(TownState.self, from: data) { return town }
+        try? FileManager.default.moveItem(at: url, to: url.appendingPathExtension("unreadable-\(Int(Date().timeIntervalSince1970))"))
+        return nil
     }
 
     func save(to url: URL) throws {
@@ -279,7 +284,7 @@ public extension TownState {
     static func demo(now: Date, calendar: Calendar = .current) -> TownState {
         var town = TownState(key: demoKey, now: now.addingTimeInterval(-3 * 86400 - 60))
         for d in (0...3).reversed() {
-            town.accept(job: "demo-seed-\(d)", items: demoBatch, at: now.addingTimeInterval(-Double(d) * 86400 - 45), calendar: calendar)
+            town.accept(demoBatch, at: now.addingTimeInterval(-Double(d) * 86400 - 45), calendar: calendar)
         }
         town.advance(to: now)
         return town

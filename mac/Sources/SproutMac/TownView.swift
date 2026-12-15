@@ -25,9 +25,9 @@ final class TownModel: ObservableObject {
         }
     }
 
-    func accept(job: String, items: [TownState.Item]) -> Int {
+    func accept(_ items: [TownState.Item]) -> Int {
         objectWillChange.send()
-        let n = state.accept(job: job, items: items, at: Date())
+        let n = state.accept(items, at: Date())
         save()
         return n
     }

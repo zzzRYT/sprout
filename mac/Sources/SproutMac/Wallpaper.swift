@@ -43,16 +43,23 @@ final class WallpaperController {
     }
 
     /// Renders the current town once per display at native pixels and sets it as the static desktop picture.
+    /// Keeps one PNG per display: each export replaces the previous one.
     static func exportStill(_ state: TownState) throws {
         let dir = AppModel.supportDirectory.appendingPathComponent("Wallpapers", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let stamp = Int(Date().timeIntervalSince1970)
+        var current: Set<String> = []
         for (i, screen) in NSScreen.screens.enumerated() {
-            // A new file name each time; macOS caches the desktop picture by URL.
+            // macOS caches the desktop picture by URL, so the replacement needs a new file name to show up.
             let url = dir.appendingPathComponent("town-\(i)-\(stamp).png")
             try writePNG(state, width: Int(screen.frame.width * screen.backingScaleFactor),
                          height: Int(screen.frame.height * screen.backingScaleFactor), to: url)
             try NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
+            current.insert(url.lastPathComponent)
+        }
+        for old in try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+        where !current.contains(old.lastPathComponent) {
+            try FileManager.default.removeItem(at: old)
         }
     }
 

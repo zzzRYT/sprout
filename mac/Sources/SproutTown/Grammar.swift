@@ -142,7 +142,6 @@ public enum Generator {
         case .recordShop: return [3, 2]
         case .postOffice: return [3, 0]
         case .generalStore: return [2]
-        case .garage: return [1, 3]
         }
     }
 

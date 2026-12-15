@@ -9,15 +9,13 @@ public enum Family: String, Codable, CaseIterable {
 public enum BuildingKind: String, Codable, CaseIterable {
     case cottage
     case workshop, warehouse, designOffice, cinema, recordShop, bookstore, postOffice, photoStudio, generalStore
-    /// Dev-diagnostics shop; synthetic samples only (§2.2).
-    case garage
 
     public var family: Family? {
         switch self {
         case .cottage: return nil
         case .workshop: return .install
         case .warehouse: return .archive
-        case .designOffice, .garage: return .dev
+        case .designOffice: return .dev
         case .cinema: return .video
         case .recordShop: return .audio
         case .bookstore, .postOffice: return .document
@@ -38,7 +36,6 @@ public enum BuildingKind: String, Codable, CaseIterable {
         case .postOffice: return "우체국"
         case .photoStudio: return "사진관"
         case .generalStore: return "잡화점"
-        case .garage: return "정비소"
         }
     }
 }
@@ -60,13 +57,16 @@ public enum Tier: Int, Codable, Comparable, CaseIterable {
 }
 
 public enum Classifier {
-    /// Concrete registered UTType first; generic or unregistered falls back to the last extension (§2.2).
+    /// The extension table decides first, so `.ts` is code (not an MPEG transport stream) and `.css` is code
+    /// (not plain text); extensions it doesn't list go by their concrete registered UTType (§2.2).
     public static func kind(contentType: UTType?, fileName: String) -> BuildingKind {
+        let ext = (fileName as NSString).pathExtension.lowercased()
+        if let kind = extensions.first(where: { $0.value.contains(ext) })?.key { return kind }
         if let type = contentType, !type.isDynamic, ![UTType.data, .item, .content].contains(type),
            let kind = kind(for: type) {
             return kind
         }
-        return kind(extension: (fileName as NSString).pathExtension.lowercased())
+        return .generalStore
     }
 
     // Ordered from most specific so OOXML/EPUB (which conform to zip) and source code (which conforms
@@ -98,8 +98,4 @@ public enum Classifier {
         .postOffice: ["xlsx", "xls", "ods", "pptx", "ppt", "odp", "numbers", "key"],
         .photoStudio: ["jpg", "jpeg", "heic", "png", "gif", "tiff", "tif", "webp", "raw", "cr2", "nef", "arw", "dng", "bmp"],
     ]
-
-    static func kind(extension ext: String) -> BuildingKind {
-        extensions.first { $0.value.contains(ext) }?.key ?? .generalStore
-    }
 }

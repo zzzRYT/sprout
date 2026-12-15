@@ -11,18 +11,23 @@ enum TownID: String {
 final class AppModel: ObservableObject {
     static let shared = AppModel()
 
-    static var supportDirectory: URL {
+    nonisolated static var supportDirectory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Sprout", isDirectory: true)
     }
 
     /// Grows only from files the user moved to the Trash in Finder; starts as a plaza and one resident.
-    let mine = TownModel(url: supportDirectory.appendingPathComponent("town.json")) {
-        TownState(key: TownState.randomKey(), now: Date())
-    }
+    let mine: TownModel
     /// Separate store with fixed synthetic input; never fed from real files.
-    let demo = TownModel(url: supportDirectory.appendingPathComponent("demo-town.json")) {
-        TownState.demo(now: Date())
+    let demo: TownModel
+
+    init(support: URL = AppModel.supportDirectory) {
+        mine = TownModel(url: support.appendingPathComponent("town.json")) {
+            TownState(key: TownState.randomKey(), now: Date())
+        }
+        demo = TownModel(url: support.appendingPathComponent("demo-town.json")) {
+            TownState.demo(now: Date())
+        }
     }
 
     private lazy var wallpaper = WallpaperController { [unowned self] in town(wallpaperShows) }
@@ -30,10 +35,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var trashAccess = false
     @Published private(set) var lastTrashResult: String?
 
-    /// Each FSEvents batch is one cleanup job; caps of 30 per job and 60 per day apply.
+    /// Each report is one cleanup (Trash changes followed by a quiet period); caps of 30 per cleanup and 60 per day apply.
     private lazy var trash = TrashObserver { [unowned self] items in
         MainActor.assumeIsolated {
-            let n = mine.accept(job: "trash-\(UUID().uuidString)", items: items)
+            let n = mine.accept(items)
             lastTrashResult = "휴지통에 새로 들어온 파일 \(items.count)개 중 \(n)개를 마을에 반영했어요."
         }
     }
@@ -102,6 +107,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
+enum Main {
+    @MainActor
+    static func main() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--screenshots"), i + 1 < args.count else { return SproutApp.main() }
+        do { try Screenshots.write(to: URL(fileURLWithPath: args[i + 1])) } catch {
+            print(error)
+            exit(1)
+        }
+    }
+}
+
 struct SproutApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel.shared

@@ -3,17 +3,21 @@ import Foundation
 
 /// Read-only watch of the Trash folders. Items that newly appear are reported as (kind, tier) only;
 /// names and paths are never kept, and the in-memory baseline holds device/inode pairs.
-/// Items already in the Trash at start, and items put back from it, never count.
+/// Items already in the Trash at start or when a Trash folder first becomes readable (a volume mounted
+/// later, access granted again), and items put back from it, never count.
 public final class TrashObserver {
     struct FileKey: Hashable {
         let device: UInt64
         let inode: UInt64
     }
 
-    private let directories: [URL]
+    private let directories: () -> [URL]
+    private let quiet: TimeInterval
     private let onNew: ([TownState.Item]) -> Void
-    private var known: Set<FileKey> = []
+    /// Baseline per Trash folder listed by the last scan; a folder without one is only baselined.
+    private var known: [URL: Set<FileKey>] = [:]
     private var stream: FSEventStreamRef?
+    private var pending: DispatchWorkItem?
 
     /// ~/.Trash plus the current user's .Trashes folder on each mounted volume.
     public static var defaultDirectories: [URL] {
@@ -22,8 +26,11 @@ public final class TrashObserver {
             + volumes.filter { $0.path != "/" }.map { $0.appendingPathComponent(".Trashes/\(getuid())") }
     }
 
-    public init(directories: [URL] = TrashObserver.defaultDirectories, onNew: @escaping ([TownState.Item]) -> Void) {
+    /// `directories` is read again on every scan, so volumes mounted later are picked up.
+    public init(directories: @escaping @autoclosure () -> [URL] = TrashObserver.defaultDirectories,
+                quiet: TimeInterval = 2, onNew: @escaping ([TownState.Item]) -> Void) {
         self.directories = directories
+        self.quiet = quiet
         self.onNew = onNew
     }
 
@@ -34,14 +41,23 @@ public final class TrashObserver {
     @discardableResult
     public func start() -> Bool {
         stop()
-        guard let snapshot = snapshot() else { return false }
-        known = Set(snapshot.keys)
+        let snapshot = snapshot()
+        guard let home = directories().first, snapshot[home] != nil else { return false }
+        known = snapshot.mapValues { Set($0.keys) }
         var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
-        let paths = directories.map(\.path).filter { FileManager.default.fileExists(atPath: $0) } as CFArray
-        // 1s latency groups one Finder "Move to Trash" into a single rescan, i.e. one cleanup job.
-        stream = FSEventStreamCreate(nil, { _, info, _, _, _, _ in
-            Unmanaged<TrashObserver>.fromOpaque(info!).takeUnretainedValue().rescan()
-        }, &context, paths, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 1.0, FSEventStreamCreateFlags(kFSEventStreamCreateFlagNone))
+        // /Volumes covers Trash folders that don't exist yet: volumes mounted later, or a volume's first trashed item.
+        // Only events inside a Trash folder count, so other writes on a volume can't keep a cleanup open;
+        // a mount or unmount rescans so that volume's baseline is taken or dropped right away.
+        stream = FSEventStreamCreate(nil, { _, info, count, paths, flags, _ in
+            let observer = Unmanaged<TrashObserver>.fromOpaque(info!).takeUnretainedValue()
+            let paths = paths.assumingMemoryBound(to: UnsafePointer<CChar>.self)
+            let trash = observer.directories().map(\.path)
+            let mounts = UInt32(kFSEventStreamEventFlagMount | kFSEventStreamEventFlagUnmount)
+            if (0..<count).contains(where: { i in
+                flags[i] & mounts != 0 || trash.contains { String(cString: paths[i]).hasPrefix($0) }
+            }) { observer.changed() }
+        }, &context, [home.path, "/Volumes"] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.5,
+           FSEventStreamCreateFlags(kFSEventStreamCreateFlagNone))
         guard let stream else { return false }
         FSEventStreamSetDispatchQueue(stream, .main)
         FSEventStreamStart(stream)
@@ -49,6 +65,8 @@ public final class TrashObserver {
     }
 
     public func stop() {
+        pending?.cancel()
+        pending = nil
         guard let stream else { return }
         FSEventStreamStop(stream)
         FSEventStreamInvalidate(stream)
@@ -56,22 +74,41 @@ public final class TrashObserver {
         self.stream = nil
     }
 
-    /// Reports regular files that weren't there last time. Folders, packages and links don't count (§2.2).
+    /// One cleanup is a run of Trash changes followed by `quiet` seconds without one; only then is the
+    /// Trash rescanned, so a long Finder move is one report and the per-cleanup cap applies to all of it.
+    func changed() {
+        pending?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.rescan() }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + quiet, execute: work)
+    }
+
+    /// Reports regular files that weren't there last time, in folders that were listed last time.
+    /// Folders, packages and links don't count (§2.2).
     func rescan() {
-        guard let snapshot = snapshot() else { return }
-        let items = snapshot.filter { !known.contains($0.key) }.compactMap(\.value)
-        known = Set(snapshot.keys)
+        let snapshot = snapshot()
+        let items = snapshot.flatMap { dir, files in
+            known[dir].map { seen in files.filter { !seen.contains($0.key) }.compactMap(\.value) } ?? []
+        }
+        known = snapshot.mapValues { Set($0.keys) }
         if !items.isEmpty { onNew(items) }
     }
 
-    private func snapshot() -> [FileKey: TownState.Item?]? {
+    /// Every Trash folder that can be listed right now, with its entries.
+    private func snapshot() -> [URL: [FileKey: TownState.Item?]] {
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentTypeKey]
-        var out: [FileKey: TownState.Item?] = [:]
-        for (i, dir) in directories.enumerated() {
-            guard let urls = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles]) else {
-                if i == 0 { return nil }
+        var out: [URL: [FileKey: TownState.Item?]] = [:]
+        for (i, dir) in directories().enumerated() {
+            let urls: [URL]
+            do {
+                urls = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
+            } catch CocoaError.fileReadNoSuchFile where i > 0 {
+                // A mounted volume gets its Trash folder with the first item thrown away there.
+                urls = []
+            } catch {
                 continue
             }
+            var files: [FileKey: TownState.Item?] = [:]
             for url in urls {
                 var st = stat()
                 guard lstat(url.path, &st) == 0 else { continue }
@@ -79,10 +116,11 @@ public final class TrashObserver {
                 let regular = v?.isRegularFile == true && v?.isSymbolicLink != true
                 let name = url.lastPathComponent
                 // updateValue keeps non-countable entries (nil) in the baseline instead of dropping the key.
-                out.updateValue(regular ? TownState.Item(Classifier.kind(contentType: v?.contentType, fileName: name),
+                files.updateValue(regular ? TownState.Item(Classifier.kind(contentType: v?.contentType, fileName: name),
                                                          Tier(bytes: Int64(v?.fileSize ?? 0))) : nil,
                                 forKey: FileKey(device: UInt64(st.st_dev), inode: UInt64(st.st_ino)))
             }
+            out[dir] = files
         }
         return out
     }

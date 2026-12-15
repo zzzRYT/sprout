@@ -62,7 +62,6 @@ public enum Palette {
         case .postOffice: return ([0xFFF0D9A8, 0xFFD9B676, 0xFFA88848], [0xFFC0504D, 0xFF96393A, 0xFF6A2729], [0xFFF5F0E6, 0xFF4F7CC0, 0xFF244574])
         case .photoStudio: return ([0xFFCFE3DB, 0xFF78AFAE, 0xFF527F89], [0xFF4E6E7E, 0xFF3B5664, 0xFF2A3F4A], [0xFFF2F2EA, 0xFFC8C8BC, 0xFF2E3440])
         case .generalStore: return ([0xFFB8B0A0, 0xFF958D7E, 0xFF6E675B], [0xFF7A9A6A, 0xFF5E7D50, 0xFF435A3A], [0xFFF2EDE3, 0xFFD95F5F, 0xFFA84040])
-        case .garage: return ([0xFFA7B0B5, 0xFF7F8A90, 0xFF5A646A], [0xFF4C5A63, 0xFF38444C, 0xFF262F35], [0xFFF3D3B0, 0xFFE08A3C, 0xFF84491B])
         }
     }
 
@@ -85,7 +84,6 @@ let glyphs: [BuildingKind: [String]] = [
     .recordShop: ["....######....", "...#++++++#...", "...#++##++#...", "...#++++++#...", "....######....", ".............."],
     .postOffice: ["..##########..", "..##......##..", "..#.##..##.#..", "..#...##...#..", "..##########..", ".............."],
     .generalStore: ["#+#+#+#+#+#+#+", "#+#+#+#+#+#+#+", "..............", "..####..####..", "..#++#..#++#..", ".............."],
-    .garage: ["..##......##..", "...##....##...", "....##++##....", "...##....##...", "..##......##..", ".............."],
 ]
 
 /// A building drawn natively at one depth size (64 front, 32 middle, 16 far), plus the region of every pixel

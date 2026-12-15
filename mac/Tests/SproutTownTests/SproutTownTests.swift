@@ -57,7 +57,18 @@ final class GrammarTests: XCTestCase {
         let town = TownState.demo(now: Date(timeIntervalSince1970: 1_797_300_000))
         let masks = town.buildings.map(\.design.outline.mask)
         XCTAssertEqual(Set(masks).count, masks.count)
-        XCTAssertEqual(Set(town.buildings.compactMap(\.lot)).count, town.buildings.count)
+        XCTAssertEqual(Set(town.buildings.map(\.lot)).count, town.buildings.count)
+    }
+
+    /// The fixed rows hold about 177 lots; a bigger town keeps getting lots in further-back rows and builds on them.
+    func testTownKeepsGrowingBackwardPastTheFirstRows() {
+        let t0 = Date(timeIntervalSince1970: 1_797_300_000)
+        var town = TownState(key: Data(count: 16), now: t0)
+        for _ in 0..<300 { town.order(.cottage, .s) }
+        XCTAssertEqual(Set(town.buildings.map(\.lot)).count, 300)
+        XCTAssertGreaterThan(town.buildings.map(\.lot.row).max()!, 6)
+        town.advance(to: t0.addingTimeInterval(300 * 60))
+        XCTAssertEqual(town.built, 300)
     }
 
     func testDepthSpritesAreNativeSizesWithSameSilhouette() {
@@ -102,21 +113,20 @@ final class RulesTests: XCTestCase {
         var town = TownState(key: Data(count: 16), now: t0)
         let photos = Array(repeating: TownState.Item(.photoStudio, .m), count: 100)
         XCTAssertEqual([100, 18, 40, 5].enumerated().map { i, n in
-            town.accept(job: "j\(i)", items: Array(photos.prefix(n)), at: t0, calendar: cal)
+            town.accept(Array(photos.prefix(n)), at: t0, calendar: cal)
         }, [30, 18, 12, 0])
-        XCTAssertEqual(town.accept(job: "j0", items: photos, at: t0, calendar: cal), 30, "replayed job returns stored result")
         XCTAssertEqual(town.accepted, 60)
         XCTAssertEqual(town.buildings.filter { $0.design.kind == .cottage }.count, 20)
         XCTAssertEqual(town.buildings.filter { $0.design.kind == .photoStudio }.count, 6)
-        XCTAssertEqual(town.accept(job: "next-day", items: photos, at: t0.addingTimeInterval(86400), calendar: cal), 30)
+        XCTAssertEqual(town.accept(photos, at: t0.addingTimeInterval(86400), calendar: cal), 30)
     }
 
     func testMacExampleInstallersAndZips() {
         var town = TownState(key: Data(count: 16), now: .distantPast)
         let t = Date(timeIntervalSince1970: 1_797_300_000)
-        town.accept(job: "a", items: Array(repeating: .init(.workshop, .l), count: 6) + Array(repeating: .init(.warehouse, .m), count: 4), at: t)
+        town.accept(Array(repeating: .init(.workshop, .l), count: 6) + Array(repeating: .init(.warehouse, .m), count: 4), at: t)
         XCTAssertEqual(town.buildings.map(\.design.kind), Array(repeating: .cottage, count: 3))
-        town.accept(job: "b", items: Array(repeating: .init(.workshop, .s), count: 4) + Array(repeating: .init(.warehouse, .s), count: 6), at: t)
+        town.accept(Array(repeating: .init(.workshop, .s), count: 4) + Array(repeating: .init(.warehouse, .s), count: 6), at: t)
         let kinds = town.buildings.map(\.design.kind)
         XCTAssertEqual(kinds.filter { $0 == .cottage }.count, 6)
         XCTAssertEqual(kinds.filter { $0 == .workshop }.count, 1)
@@ -149,6 +159,25 @@ final class RulesTests: XCTestCase {
         reloaded.advance(to: t0)  // clock going backwards changes nothing
         XCTAssertEqual(reloaded.built, 3)
         XCTAssertEqual(reloaded.clock, t0 + 360)
+    }
+
+    func testUndecodableTownIsMovedAsideNotOverwritten() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("town-\(UUID())")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("town.json")
+        let old = Data("{\"buildings\": \"from another version\"}".utf8)
+        try old.write(to: url)
+
+        XCTAssertNil(TownState.load(from: url))
+        try TownState(key: Data(count: 16), now: Date()).save(to: url)
+
+        let names = try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted()
+        XCTAssertEqual(names.count, 2)
+        XCTAssertEqual(names[0], "town.json")
+        XCTAssertTrue(names[1].hasPrefix("town.json.unreadable-"))
+        XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent(names[1])), old)
+        XCTAssertNotNil(TownState.load(from: url))
     }
 
     func testStages() {
@@ -188,6 +217,14 @@ final class ClassifierTests: XCTestCase {
         XCTAssertEqual(kind("mystery.qqq"), .generalStore)
         XCTAssertEqual(Classifier.kind(contentType: nil, fileName: "README"), .generalStore)
     }
+
+    /// Their registered types say otherwise: `.ts` is an MPEG transport stream (movie) and `.css` is plain text.
+    func testListedExtensionsWinOverRegisteredTypes() {
+        XCTAssertEqual(kind("main.ts"), .designOffice)
+        XCTAssertEqual(kind("style.css"), .designOffice)
+        XCTAssertEqual(Classifier.kind(contentType: .mpeg2TransportStream, fileName: "main.ts"), .designOffice)
+        XCTAssertEqual(Classifier.kind(contentType: .mpeg2TransportStream, fileName: "capture.m2ts"), .cinema)
+    }
 }
 
 final class TrashObserverTests: XCTestCase {
@@ -210,6 +247,77 @@ final class TrashObserverTests: XCTestCase {
         try FileManager.default.removeItem(at: dir.appendingPathComponent("new.pdf"))
         observer.rescan()
         XCTAssertEqual(reported.count, 1, "putting an item back changes nothing")
+    }
+
+    func testDirectoryThatBecomesReadableOnlySetsItsBaseline() throws {
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.appendingPathComponent("trash-\(UUID())")
+        let volume = fm.temporaryDirectory.appendingPathComponent("volume-trash-\(UUID())")
+        for dir in [home, volume] { try fm.createDirectory(at: dir, withIntermediateDirectories: true) }
+        defer {
+            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: volume.path)
+            for dir in [home, volume] { try? fm.removeItem(at: dir) }
+        }
+        try Data(count: 10).write(to: volume.appendingPathComponent("old.zip"))
+
+        var reported: [[TownState.Item]] = []
+        let observer = TrashObserver(directories: [home, volume]) { reported.append($0) }
+        XCTAssertTrue(observer.start())
+        defer { observer.stop() }
+
+        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: volume.path)
+        observer.rescan()
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: volume.path)
+        try Data(count: 10).write(to: volume.appendingPathComponent("arrived-while-away.pdf"))
+        observer.rescan()
+        XCTAssertTrue(reported.isEmpty, "items already there when the folder becomes readable don't count")
+
+        try Data(count: 10).write(to: volume.appendingPathComponent("new.png"))
+        observer.rescan()
+        XCTAssertEqual(reported.map { $0.map(\.kind) }, [[.photoStudio]])
+    }
+
+    func testVolumeTrashFolderCreatedLaterCountsItsFirstItems() throws {
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.appendingPathComponent("trash-\(UUID())")
+        let volume = fm.temporaryDirectory.appendingPathComponent("volume-trash-\(UUID())")
+        try fm.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { for dir in [home, volume] { try? fm.removeItem(at: dir) } }
+
+        var reported: [[TownState.Item]] = []
+        let observer = TrashObserver(directories: [home, volume]) { reported.append($0) }
+        XCTAssertTrue(observer.start())
+        defer { observer.stop() }
+
+        try fm.createDirectory(at: volume, withIntermediateDirectories: true)
+        try Data(count: 10).write(to: volume.appendingPathComponent("song.mp3"))
+        observer.rescan()
+        XCTAssertEqual(reported.map { $0.map(\.kind) }, [[.recordShop]])
+    }
+
+    /// A move that keeps producing Trash events is one cleanup: nothing is reported until the events go quiet.
+    func testChangesWithinTheQuietPeriodAreOneCleanup() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("trash-\(UUID())")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        var reported: [[TownState.Item]] = []
+        let quiet = expectation(description: "cleanup confirmed")
+        let observer = TrashObserver(directories: [dir], quiet: 0.3) {
+            reported.append($0)
+            quiet.fulfill()
+        }
+        XCTAssertTrue(observer.start())
+        defer { observer.stop() }
+
+        try Data(count: 10).write(to: dir.appendingPathComponent("first.pdf"))
+        observer.changed()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            try? Data(count: 10).write(to: dir.appendingPathComponent("second.pdf"))
+            observer.changed()
+        }
+        wait(for: [quiet], timeout: 5)
+        XCTAssertEqual(reported.map(\.count), [2])
     }
 
     func testUnreadableTrashReportsNoAccess() {

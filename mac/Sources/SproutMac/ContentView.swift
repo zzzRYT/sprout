@@ -4,12 +4,13 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
+    @State var tab = 0
 
     var body: some View {
-        TabView {
-            TownTab(town: model.mine, isDemo: false).tabItem { Text("내 마을") }
-            TownTab(town: model.demo, isDemo: true).tabItem { Text("예시 마을") }
-            ReviewTab().tabItem { Text("다운로드 검토") }
+        TabView(selection: $tab) {
+            TownTab(town: model.mine, isDemo: false).tabItem { Text("내 마을") }.tag(0)
+            TownTab(town: model.demo, isDemo: true).tabItem { Text("예시 마을") }.tag(1)
+            ReviewTab().tabItem { Text("다운로드 검토") }.tag(2)
         }
         .padding()
         .frame(minWidth: 700, minHeight: 520)
@@ -45,7 +46,7 @@ struct TownTab: View {
             if isDemo {
                 HStack {
                     Button("예시 정리 30개 반영") {
-                        let n = town.accept(job: "demo-\(UUID().uuidString)", items: TownState.demoBatch)
+                        let n = town.accept(TownState.demoBatch)
                         result = n == 0 ? "오늘 예시 한도 60개에 도달해서 반영된 항목이 없어요." : "예시 \(n)개를 마을에 반영했어요."
                     }
                     Button("예시 마을 처음부터") {
