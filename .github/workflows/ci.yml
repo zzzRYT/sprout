@@ -20,3 +20,9 @@ jobs:
       - run: npm run check:no-photo-deletion
       - run: npm test -- --ci
       - run: npm run test:scripts
+
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test --package-path mac
