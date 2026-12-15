@@ -39,7 +39,7 @@ final class AppModel: ObservableObject {
     private lazy var trash = TrashObserver { [unowned self] items in
         MainActor.assumeIsolated {
             let n = mine.accept(items)
-            lastTrashResult = "휴지통에 새로 들어온 파일 \(items.count)개 중 \(n)개를 마을에 반영했어요."
+            lastTrashResult = "휴지통에 새로 들어온 항목 \(items.count)개 중 \(n)개를 마을에 반영했어요."
         }
     }
 

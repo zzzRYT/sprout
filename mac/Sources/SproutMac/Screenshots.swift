@@ -18,21 +18,21 @@ enum Screenshots {
         for (tab, name) in ["window-access-guide", "window-example-town"].enumerated() {
             let view = NSHostingView(rootView: ContentView(tab: tab).environmentObject(model))
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
+            // The tab bar's backing draws white offscreen whatever the system appearance, so its labels need light mode.
+            window.appearance = NSAppearance(named: .aqua)
             window.contentView = view
             window.layoutIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.5))
             window.displayIfNeeded()
             CATransaction.flush()
-            // The layer tree, not cacheDisplay: SwiftUI text lives in layers that drawing the view skips.
-            guard let layer = view.layer, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds),
+            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds),
                   let context = NSGraphicsContext(bitmapImageRep: bitmap) else { throw CocoaError(.fileWriteUnknown) }
-            context.cgContext.setFillColor(NSColor.windowBackgroundColor.cgColor)
-            context.cgContext.fill(view.bounds)
-            if view.isFlipped {
-                context.cgContext.translateBy(x: 0, y: view.bounds.height)
-                context.cgContext.scaleBy(x: 1, y: -1)
+            // cacheDisplay draws on a clear bitmap, which hides light text; give it the window's own background.
+            view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                context.cgContext.setFillColor(NSColor.windowBackgroundColor.cgColor)
+                context.cgContext.fill(CGRect(x: 0, y: 0, width: bitmap.pixelsWide, height: bitmap.pixelsHigh))
             }
-            layer.render(in: context.cgContext)
+            view.cacheDisplay(in: view.bounds, to: bitmap)
             guard let png = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
             try png.write(to: dir.appendingPathComponent("\(name).png"))
         }

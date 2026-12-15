@@ -40,7 +40,7 @@ struct TownTab: View {
                 .frame(maxWidth: .infinity)
             Text(town.summary).font(.headline)
             Text(isDemo ? "예시 마을은 내 파일과 연결되지 않아요. 합성 입력으로만 자라요."
-                        : "Finder에서 휴지통으로 버린 파일만 종류와 크기로 세어 마을에 반영해요. Sprout은 파일을 옮기거나 지우지 않고, 이름·경로도 저장하지 않아요. 휴지통에서 되돌려도 지은 집은 그대로예요.")
+                        : "Finder에서 휴지통으로 버린 파일과 폴더만 종류와 크기로 세어 마을에 반영해요(폴더는 통째로 1개). Sprout은 파일을 옮기거나 지우지 않고, 이름·경로도 저장하지 않아요. 휴지통에서 되돌려도 지은 집은 그대로예요.")
                 .foregroundStyle(.secondary)
             if !isDemo, let result = model.lastTrashResult { Text(result).foregroundStyle(.secondary) }
             if isDemo {
@@ -66,7 +66,7 @@ struct AccessGuide: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("휴지통을 읽으려면 전체 디스크 접근 권한이 필요해요").font(.title2.bold())
-            Text("내 마을은 Finder에서 휴지통으로 버린 파일의 종류와 크기만 세어 자라요. macOS는 휴지통 목록을 보호하기 때문에 권한이 있어야 읽을 수 있어요. Sprout은 파일을 옮기거나 지우지 않아요.")
+            Text("내 마을은 Finder에서 휴지통으로 버린 파일·폴더의 종류와 크기만 세어 자라요. macOS는 휴지통 목록을 보호하기 때문에 권한이 있어야 읽을 수 있어요. Sprout은 파일을 옮기거나 지우지 않아요.")
             Text("1. 시스템 설정 › 개인정보 보호 및 보안 › 전체 디스크 접근을 열어요.\n2. Sprout(터미널에서 실행했다면 그 터미널 앱)을 켜요.\n3. 아래 [다시 확인]을 눌러요.")
             Text("권한이 없는 동안 배경화면은 예시 마을을 보여 줘요.").foregroundStyle(.secondary)
             HStack {

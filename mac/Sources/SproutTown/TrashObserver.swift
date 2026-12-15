@@ -1,7 +1,7 @@
 import CoreServices
 import Foundation
 
-/// Read-only watch of the Trash folders. Items that newly appear are reported as (kind, tier) only;
+/// Read-only watch of the Trash folders. Top-level entries that newly appear are reported as (kind, tier) only;
 /// names and paths are never kept, and the in-memory baseline holds device/inode pairs.
 /// Items already in the Trash at start or when a Trash folder first becomes readable (a volume mounted
 /// later, access granted again), and items put back from it, never count.
@@ -83,8 +83,8 @@ public final class TrashObserver {
         DispatchQueue.main.asyncAfter(deadline: .now() + quiet, execute: work)
     }
 
-    /// Reports regular files that weren't there last time, in folders that were listed last time.
-    /// Folders, packages and links don't count (§2.2).
+    /// Reports entries that weren't there last time, in Trash folders that were listed last time.
+    /// A file, a folder and a package are one item each; links don't count.
     func rescan() {
         let snapshot = snapshot()
         let items = snapshot.flatMap { dir, files in
@@ -96,7 +96,7 @@ public final class TrashObserver {
 
     /// Every Trash folder that can be listed right now, with its entries.
     private func snapshot() -> [URL: [FileKey: TownState.Item?]] {
-        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentTypeKey]
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey, .isPackageKey, .fileSizeKey, .contentTypeKey]
         var out: [URL: [FileKey: TownState.Item?]] = [:]
         for (i, dir) in directories().enumerated() {
             let urls: [URL]
@@ -113,12 +113,15 @@ public final class TrashObserver {
                 var st = stat()
                 guard lstat(url.path, &st) == 0 else { continue }
                 let v = try? url.resourceValues(forKeys: keys)
-                let regular = v?.isRegularFile == true && v?.isSymbolicLink != true
-                let name = url.lastPathComponent
+                let kind = Classifier.kind(contentType: v?.contentType, fileName: url.lastPathComponent)
+                // A folder is never opened or measured: one S item, with a shop kind only when it is a package.
+                let item: TownState.Item? =
+                    v?.isSymbolicLink == true ? nil
+                    : v?.isRegularFile == true ? .init(kind, Tier(bytes: Int64(v?.fileSize ?? 0)))
+                    : v?.isDirectory == true ? .init(v?.isPackage == true ? kind : nil, .s)
+                    : nil
                 // updateValue keeps non-countable entries (nil) in the baseline instead of dropping the key.
-                files.updateValue(regular ? TownState.Item(Classifier.kind(contentType: v?.contentType, fileName: name),
-                                                         Tier(bytes: Int64(v?.fileSize ?? 0))) : nil,
-                                forKey: FileKey(device: UInt64(st.st_dev), inode: UInt64(st.st_ino)))
+                files.updateValue(item, forKey: FileKey(device: UInt64(st.st_dev), inode: UInt64(st.st_ino)))
             }
             out[dir] = files
         }

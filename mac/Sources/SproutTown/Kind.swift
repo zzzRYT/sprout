@@ -88,7 +88,7 @@ public enum Classifier {
     }
 
     static let extensions: [BuildingKind: Set<String>] = [
-        .workshop: ["dmg", "pkg", "mpkg"],
+        .workshop: ["dmg", "pkg", "mpkg", "app"],
         .warehouse: ["zip", "7z", "tar", "gz", "tgz", "bz2", "xz", "rar"],
         .designOffice: ["swift", "js", "ts", "tsx", "jsx", "py", "json", "csv", "rb", "go", "rs", "java", "kt",
                         "c", "h", "cpp", "m", "sh", "yml", "yaml", "toml", "xml", "html", "css"],

@@ -1,5 +1,6 @@
 import UniformTypeIdentifiers
 import XCTest
+@testable import SproutMac
 @testable import SproutTown
 
 final class GrammarTests: XCTestCase {
@@ -121,6 +122,15 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(town.accept(photos, at: t0.addingTimeInterval(86400), calendar: cal), 30)
     }
 
+    func testPlainFoldersOnlyCountTowardCottages() {
+        var town = TownState(key: Data(count: 16), now: .distantPast)
+        let n = town.accept(Array(repeating: .init(nil, .s), count: 40), at: Date(timeIntervalSince1970: 1_797_300_000))
+        XCTAssertEqual(n, 30, "the per-cleanup cap applies to folders too")
+        XCTAssertEqual(town.accepted, 30)
+        XCTAssertTrue(town.perKind.isEmpty)
+        XCTAssertEqual(town.buildings.map(\.design.kind), Array(repeating: .cottage, count: 10))
+    }
+
     func testMacExampleInstallersAndZips() {
         var town = TownState(key: Data(count: 16), now: .distantPast)
         let t = Date(timeIntervalSince1970: 1_797_300_000)
@@ -240,13 +250,36 @@ final class TrashObserverTests: XCTestCase {
         defer { observer.stop() }
 
         try Data(count: 10).write(to: dir.appendingPathComponent("new.pdf"))
-        try FileManager.default.createDirectory(at: dir.appendingPathComponent("folder"), withIntermediateDirectories: false)
         observer.rescan()
-        XCTAssertEqual(reported.map { $0.map(\.kind) }, [[.bookstore]], "pre-existing file and folder don't count")
+        XCTAssertEqual(reported.map { $0.map(\.kind) }, [[.bookstore]], "pre-existing file doesn't count")
 
         try FileManager.default.removeItem(at: dir.appendingPathComponent("new.pdf"))
         observer.rescan()
         XCTAssertEqual(reported.count, 1, "putting an item back changes nothing")
+    }
+
+    func testFolderAndPackageAreOneItemEachWithoutLookingInside() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("trash-\(UUID())")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+
+        var reported: [[TownState.Item]] = []
+        let observer = TrashObserver(directories: [dir]) { reported.append($0) }
+        XCTAssertTrue(observer.start())
+        defer { observer.stop() }
+
+        let folder = dir.appendingPathComponent("old project")
+        try fm.createDirectory(at: folder.appendingPathComponent("nested"), withIntermediateDirectories: true)
+        try Data(count: 20_000_000).write(to: folder.appendingPathComponent("nested/big.mov"))
+        try fm.createDirectory(at: dir.appendingPathComponent("Tool.app/Contents"), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: dir.appendingPathComponent("link"), withDestinationURL: folder)
+        observer.rescan()
+
+        XCTAssertEqual(reported.count, 1)
+        XCTAssertEqual(reported[0].count, 2, "the folder's contents and the link don't count")
+        XCTAssertEqual(Set(reported[0].map(\.kind)), [nil, .workshop])
+        XCTAssertEqual(reported[0].map(\.tier), [.s, .s])
     }
 
     func testDirectoryThatBecomesReadableOnlySetsItsBaseline() throws {
@@ -323,5 +356,22 @@ final class TrashObserverTests: XCTestCase {
     func testUnreadableTrashReportsNoAccess() {
         let missing = FileManager.default.temporaryDirectory.appendingPathComponent("no-such-\(UUID())")
         XCTAssertFalse(TrashObserver(directories: [missing]) { _ in }.start())
+    }
+}
+
+final class WallpaperExportTests: XCTestCase {
+    @MainActor
+    func testPruneKeepsTheFiveNewestPerDisplay() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("wallpapers-\(UUID())")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        for stamp in 1...7 { try Data().write(to: dir.appendingPathComponent("town-0-\(1_797_300_000 + stamp).png")) }
+        try Data().write(to: dir.appendingPathComponent("town-1-1797300001.png"))
+
+        try WallpaperController.prune(dir)
+
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: dir.path).sorted(),
+                       (3...7).map { "town-0-\(1_797_300_000 + $0).png" } + ["town-1-1797300001.png"])
     }
 }

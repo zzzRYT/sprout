@@ -43,23 +43,29 @@ final class WallpaperController {
     }
 
     /// Renders the current town once per display at native pixels and sets it as the static desktop picture.
-    /// Keeps one PNG per display: each export replaces the previous one.
+    /// Keeps the 5 newest PNGs per display, since other Spaces and unplugged displays still point at earlier ones.
     static func exportStill(_ state: TownState) throws {
         let dir = AppModel.supportDirectory.appendingPathComponent("Wallpapers", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let stamp = Int(Date().timeIntervalSince1970)
-        var current: Set<String> = []
         for (i, screen) in NSScreen.screens.enumerated() {
             // macOS caches the desktop picture by URL, so the replacement needs a new file name to show up.
             let url = dir.appendingPathComponent("town-\(i)-\(stamp).png")
             try writePNG(state, width: Int(screen.frame.width * screen.backingScaleFactor),
                          height: Int(screen.frame.height * screen.backingScaleFactor), to: url)
             try NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
-            current.insert(url.lastPathComponent)
         }
-        for old in try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
-        where !current.contains(old.lastPathComponent) {
-            try FileManager.default.removeItem(at: old)
+        try prune(dir)
+    }
+
+    /// Removes all but the 5 newest `town-<display>-<stamp>.png` of each display.
+    static func prune(_ dir: URL) throws {
+        let pngs = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+        let stamp = { (url: URL) in Int(url.deletingPathExtension().lastPathComponent.split(separator: "-").last ?? "") ?? 0 }
+        for (_, exports) in Dictionary(grouping: pngs, by: { $0.lastPathComponent.split(separator: "-").dropLast() }) {
+            for old in exports.sorted(by: { stamp($0) > stamp($1) }).dropFirst(5) {
+                try FileManager.default.removeItem(at: old)
+            }
         }
     }
 

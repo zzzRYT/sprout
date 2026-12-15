@@ -139,9 +139,10 @@ public enum Rules {
 /// One persisted town: tallies, buildings and the construction clock (§3–§5).
 public struct TownState: Codable {
     public struct Item {
-        public let kind: BuildingKind
+        /// nil for a plain folder: it has no shop kind and only counts toward cottages.
+        public let kind: BuildingKind?
         public let tier: Tier
-        public init(_ kind: BuildingKind, _ tier: Tier) {
+        public init(_ kind: BuildingKind?, _ tier: Tier) {
             precondition(kind != .cottage, "cottages are ordered, never accepted")
             self.kind = kind
             self.tier = tier
@@ -179,13 +180,14 @@ public struct TownState: Codable {
         let take = min(items.count, Rules.perJob, max(0, Rules.perDay - dayAccepted))
         for item in Self.rotate(items, day: today).prefix(take) {
             accepted += 1
-            perKind[item.kind, default: 0] += 1
-            tierBuckets[item.kind, default: []].append(item.tier)
             if accepted % 3 == 0 { order(.cottage, .s) }
-            if perKind[item.kind]! % 10 == 0 {
+            guard let kind = item.kind else { continue }
+            perKind[kind, default: 0] += 1
+            tierBuckets[kind, default: []].append(item.tier)
+            if perKind[kind]! % 10 == 0 {
                 // Lower median of the ten (5th of S<M<L), then clear that kind's bucket (§3.2).
-                order(item.kind, tierBuckets[item.kind]!.sorted()[4])
-                tierBuckets[item.kind] = []
+                order(kind, tierBuckets[kind]!.sorted()[4])
+                tierBuckets[kind] = []
             }
         }
         dayAccepted += take
@@ -195,7 +197,7 @@ public struct TownState: Codable {
 
     static func rotate(_ items: [Item], day: Int) -> [Item] {
         let families = Family.allCases
-        var groups = families.map { f in items.filter { $0.kind.family == f }[...] }
+        var groups = families.map { f in items.filter { ($0.kind?.family ?? .other) == f }[...] }
         var out: [Item] = []
         var f = ((day % families.count) + families.count) % families.count
         while out.count < items.count {
