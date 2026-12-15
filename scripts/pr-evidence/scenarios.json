@@ -1,0 +1,14 @@
+{
+  "device": "iPhone 17 Pro",
+  "runtime": "iOS 26.5",
+  "language": "ko",
+  "locale": "ko_KR",
+  "appearance": "light",
+  "scenarios": [
+    {
+      "id": "home",
+      "title": "첫 화면 (예시 정원)",
+      "waitMs": 5000
+    }
+  ]
+}
