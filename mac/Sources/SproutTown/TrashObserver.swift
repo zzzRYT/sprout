@@ -22,8 +22,13 @@ public final class TrashObserver {
     /// ~/.Trash plus the current user's .Trashes folder on each mounted volume.
     public static var defaultDirectories: [URL] {
         let volumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? []
-        return [FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")]
-            + volumes.filter { $0.path != "/" }.map { $0.appendingPathComponent(".Trashes/\(getuid())") }
+        return directories(home: FileManager.default.homeDirectoryForCurrentUser, volumes: volumes.filter { $0.path != "/" })
+    }
+
+    /// Explicit `isDirectory`, so a folder's URL (the baseline key) is the same before and after it exists.
+    static func directories(home: URL, volumes: [URL]) -> [URL] {
+        [home.appendingPathComponent(".Trash", isDirectory: true)]
+            + volumes.map { $0.appendingPathComponent(".Trashes/\(getuid())", isDirectory: true) }
     }
 
     /// `directories` is read again on every scan, so volumes mounted later are picked up.

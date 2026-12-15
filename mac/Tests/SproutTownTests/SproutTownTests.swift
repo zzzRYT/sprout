@@ -4,6 +4,14 @@ import XCTest
 @testable import SproutTown
 
 final class GrammarTests: XCTestCase {
+    func testFillClipsToTheCanvasAndIgnoresRectsOutsideIt() {
+        var image = PixelImage(width: 4, height: 4)
+        for (x, y) in [(0, -20), (0, 9), (-9, 0), (9, 0)] { image.fill(x, y, 3, 3, 0xFFFF_FFFF) }
+        XCTAssertTrue(image.pixels.allSatisfy { $0 == 0 })
+        image.fill(-1, -1, 3, 3, 0xFFFF_FFFF)
+        XCTAssertEqual(image.pixels.filter { $0 != 0 }.count, 4)
+    }
+
     func testCandidateCountsMatchSpec() {
         XCTAssertEqual(Grammar.roofs.count, 146)
         XCTAssertEqual(Grammar.wings.count, 11)
@@ -312,18 +320,20 @@ final class TrashObserverTests: XCTestCase {
 
     func testVolumeTrashFolderCreatedLaterCountsItsFirstItems() throws {
         let fm = FileManager.default
-        let home = fm.temporaryDirectory.appendingPathComponent("trash-\(UUID())")
-        let volume = fm.temporaryDirectory.appendingPathComponent("volume-trash-\(UUID())")
-        try fm.createDirectory(at: home, withIntermediateDirectories: true)
+        let home = fm.temporaryDirectory.appendingPathComponent("home-\(UUID())")
+        let volume = fm.temporaryDirectory.appendingPathComponent("volume-\(UUID())")
+        try fm.createDirectory(at: home.appendingPathComponent(".Trash"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: volume, withIntermediateDirectories: true)
         defer { for dir in [home, volume] { try? fm.removeItem(at: dir) } }
 
         var reported: [[TownState.Item]] = []
-        let observer = TrashObserver(directories: [home, volume]) { reported.append($0) }
+        let observer = TrashObserver(directories: TrashObserver.directories(home: home, volumes: [volume])) { reported.append($0) }
         XCTAssertTrue(observer.start())
         defer { observer.stop() }
 
-        try fm.createDirectory(at: volume, withIntermediateDirectories: true)
-        try Data(count: 10).write(to: volume.appendingPathComponent("song.mp3"))
+        let trash = volume.appendingPathComponent(".Trashes/\(getuid())")
+        try fm.createDirectory(at: trash, withIntermediateDirectories: true)
+        try Data(count: 10).write(to: trash.appendingPathComponent("song.mp3"))
         observer.rescan()
         XCTAssertEqual(reported.map { $0.map(\.kind) }, [[.recordShop]])
     }
