@@ -1,0 +1,458 @@
+{
+  "ios": {
+    "engine": "hot-updater/interface@1",
+    "hash": "60f3c735bd1600bf135278c8c7c2771aa29b195318af43c493242e116f0e07b4",
+    "sources": [
+      {
+        "type": "contents",
+        "id": "dependency:@bacons/apple-targets",
+        "contents": "@bacons/apple-targets@5.0.0",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "afb82c7e12bc600ad67e201b6e5504045d13302d057c32da818ff054246f2ce7"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:@expo/dom-webview",
+        "contents": "@expo/dom-webview@58.0.2",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "676d724f3edb56e9621dddf9562882406efc13c1cccf8287997516d7af6179bc"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:@expo/log-box",
+        "contents": "@expo/log-box@58.0.16",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "514dd7e4aca5af583b4bdb27f4c1ccf93ad2886857267bf6ce30bc95804c1405"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:@hot-updater/react-native",
+        "contents": "@hot-updater/react-native@1.1.8",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "0dc7280c97e1e3b46b050c8d37c6e7aca91280e1edec1ea8114a7d36427a5483"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:@react-native-firebase/analytics",
+        "contents": "@react-native-firebase/analytics@27.2.0",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "5b19e9f43514ea6cd3bb8200eae6a387626b47e95eb42cfeec932773dbffe01d"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:@react-native-firebase/app",
+        "contents": "@react-native-firebase/app@27.2.0",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "31bba34b77b4b8f6122c2d042b1f86c4872854f8623fcef08079de4282bf4af3"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:@shopify/react-native-skia",
+        "contents": "@shopify/react-native-skia@2.14.0",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "8e965404f88bbc93a20e80ddb37095f64df6cf9d46a44609a80569ec5015bfda"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo",
+        "contents": "expo@58.1.3",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "d1517acb0071ac8ba78a60b938ae21fd372f32a53cf12e318ff166b7925f1efd"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-asset",
+        "contents": "expo-asset@58.0.21",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "d6b71c6875217143a35f689d18328bdc63ba0fd864e87a9b2306a7649de1f911"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-constants",
+        "contents": "expo-constants@58.0.16",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "eb965784de71bb0b86b290920909371dfa0beb1b904e60ad75d93417377bb31f"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-dev-client",
+        "contents": "expo-dev-client@58.0.23",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "299716220c0b04addd87613afd621f6d9ab38939cfe7fe00fa06a1c96d50071e"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-dev-launcher",
+        "contents": "expo-dev-launcher@58.1.1",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "c80f51c3ed765754cf04b7becd2a973e974229a05e937146aa3043387739e3e4"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-dev-menu",
+        "contents": "expo-dev-menu@58.0.13",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "a7a24186194d083691a629cb34a033e9ed8b16860571a2b2d1265c3066b0a679"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-dev-menu-interface",
+        "contents": "expo-dev-menu-interface@58.0.2",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "15964e71acd646c89af9b9f1703d5c7b7e6ed1f2b94853ba05e25f15dc71bc19"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-file-system",
+        "contents": "expo-file-system@58.0.18",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "36670643834d4ae205cd217a7f1a2dd54c919d20edb0f3f5f592551fa7c98146"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-font",
+        "contents": "expo-font@58.0.12",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "e0faf37f712fcaf7f63edb614d0a5ff8e26f4d0d2827089b4df43a81e49b3d57"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-json-utils",
+        "contents": "expo-json-utils@58.0.1",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "637797e43b557188ebfd41231f2dc39ffd7da68de4cdfa9fdc05fdb27b5fa575"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-keep-awake",
+        "contents": "expo-keep-awake@58.0.4",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "5f4b89596cd40dab11f881c3e4f10d5ea9f8c2b4e9e89613d4cd18dcb26a0b21"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-manifests",
+        "contents": "expo-manifests@58.0.1",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "261e2d8f42c2406e51f2fdcbf5a0fd3aadb367741c535848a01ae2bb63596c2a"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-modules-core",
+        "contents": "expo-modules-core@58.2.2",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "bfc0ca058b302deda588d41cd1e1075c45a1c4a456a650449f4c0628b39d0789"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-modules-jsi",
+        "contents": "expo-modules-jsi@58.0.24",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "976aa76263215d4e4c1704c6f32ced115a43e628b58a587e6ca33e8491393877"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-status-bar",
+        "contents": "expo-status-bar@58.0.6",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "8020c0cec9a680e3c02c5e7abe9064fcbb327e4e937cd8c80a0150da91188d74"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-updates-interface",
+        "contents": "expo-updates-interface@58.0.1",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "48006c85d3feaa45675e44203647d38aa1c9b3daa5bad3a7ad075ca22a514415"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:sprout-photo-status",
+        "contents": "sprout-photo-status@",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "a496099f2b718df4c3da3496f87590183aaccb7fc8559a5214adc2eab2b0f6a4"
+      },
+      {
+        "type": "contents",
+        "id": "runtime",
+        "contents": "react-native@0.88.2",
+        "reasons": [
+          "runtime"
+        ],
+        "hash": "961c91a44fc00a53bb4b8a7d6d83fe080d8a9b8ece4a1d12f421752fd42c7fde"
+      },
+      {
+        "type": "contents",
+        "id": "setting:expo.jsEngine",
+        "contents": "hermes",
+        "reasons": [
+          "native-setting"
+        ],
+        "hash": "8cfde6efdfc4ed5ab1f6acbbd1ba49bf31932f84d0a4c090eb41c7d151e8b180"
+      }
+    ]
+  },
+  "android": {
+    "engine": "hot-updater/interface@1",
+    "hash": "058527e98fe54847f73569b775e23ab6adc74d2e9f4456ae77bdc077052eee4b",
+    "sources": [
+      {
+        "type": "contents",
+        "id": "dependency:@expo/dom-webview",
+        "contents": "@expo/dom-webview@58.0.2",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "676d724f3edb56e9621dddf9562882406efc13c1cccf8287997516d7af6179bc"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:@expo/log-box",
+        "contents": "@expo/log-box@58.0.16",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "514dd7e4aca5af583b4bdb27f4c1ccf93ad2886857267bf6ce30bc95804c1405"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:@hot-updater/react-native",
+        "contents": "@hot-updater/react-native@1.1.8",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "0dc7280c97e1e3b46b050c8d37c6e7aca91280e1edec1ea8114a7d36427a5483"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:@react-native-firebase/analytics",
+        "contents": "@react-native-firebase/analytics@27.2.0",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "5b19e9f43514ea6cd3bb8200eae6a387626b47e95eb42cfeec932773dbffe01d"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:@react-native-firebase/app",
+        "contents": "@react-native-firebase/app@27.2.0",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "31bba34b77b4b8f6122c2d042b1f86c4872854f8623fcef08079de4282bf4af3"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:@shopify/react-native-skia",
+        "contents": "@shopify/react-native-skia@2.14.0",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "8e965404f88bbc93a20e80ddb37095f64df6cf9d46a44609a80569ec5015bfda"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo",
+        "contents": "expo@58.1.3",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "d1517acb0071ac8ba78a60b938ae21fd372f32a53cf12e318ff166b7925f1efd"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-asset",
+        "contents": "expo-asset@58.0.21",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "d6b71c6875217143a35f689d18328bdc63ba0fd864e87a9b2306a7649de1f911"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-constants",
+        "contents": "expo-constants@58.0.16",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "eb965784de71bb0b86b290920909371dfa0beb1b904e60ad75d93417377bb31f"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-dev-client",
+        "contents": "expo-dev-client@58.0.23",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "299716220c0b04addd87613afd621f6d9ab38939cfe7fe00fa06a1c96d50071e"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-dev-launcher",
+        "contents": "expo-dev-launcher@58.1.1",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "c80f51c3ed765754cf04b7becd2a973e974229a05e937146aa3043387739e3e4"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-dev-menu",
+        "contents": "expo-dev-menu@58.0.13",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "a7a24186194d083691a629cb34a033e9ed8b16860571a2b2d1265c3066b0a679"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-dev-menu-interface",
+        "contents": "expo-dev-menu-interface@58.0.2",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "15964e71acd646c89af9b9f1703d5c7b7e6ed1f2b94853ba05e25f15dc71bc19"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-file-system",
+        "contents": "expo-file-system@58.0.18",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "36670643834d4ae205cd217a7f1a2dd54c919d20edb0f3f5f592551fa7c98146"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-font",
+        "contents": "expo-font@58.0.12",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "e0faf37f712fcaf7f63edb614d0a5ff8e26f4d0d2827089b4df43a81e49b3d57"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-json-utils",
+        "contents": "expo-json-utils@58.0.1",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "637797e43b557188ebfd41231f2dc39ffd7da68de4cdfa9fdc05fdb27b5fa575"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-keep-awake",
+        "contents": "expo-keep-awake@58.0.4",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "5f4b89596cd40dab11f881c3e4f10d5ea9f8c2b4e9e89613d4cd18dcb26a0b21"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-manifests",
+        "contents": "expo-manifests@58.0.1",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "261e2d8f42c2406e51f2fdcbf5a0fd3aadb367741c535848a01ae2bb63596c2a"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-modules-core",
+        "contents": "expo-modules-core@58.2.2",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "bfc0ca058b302deda588d41cd1e1075c45a1c4a456a650449f4c0628b39d0789"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-status-bar",
+        "contents": "expo-status-bar@58.0.6",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "8020c0cec9a680e3c02c5e7abe9064fcbb327e4e937cd8c80a0150da91188d74"
+      },
+      {
+        "type": "contents",
+        "id": "dependency:expo-updates-interface",
+        "contents": "expo-updates-interface@58.0.1",
+        "reasons": [
+          "native-dependency"
+        ],
+        "hash": "48006c85d3feaa45675e44203647d38aa1c9b3daa5bad3a7ad075ca22a514415"
+      },
+      {
+        "type": "contents",
+        "id": "runtime",
+        "contents": "react-native@0.88.2",
+        "reasons": [
+          "runtime"
+        ],
+        "hash": "961c91a44fc00a53bb4b8a7d6d83fe080d8a9b8ece4a1d12f421752fd42c7fde"
+      },
+      {
+        "type": "contents",
+        "id": "setting:expo.jsEngine",
+        "contents": "hermes",
+        "reasons": [
+          "native-setting"
+        ],
+        "hash": "8cfde6efdfc4ed5ab1f6acbbd1ba49bf31932f84d0a4c090eb41c7d151e8b180"
+      }
+    ]
+  },
+  "inputs": {
+    "adapter": "expo"
+  }
+}

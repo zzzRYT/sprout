@@ -1,0 +1,45 @@
+{
+  "expo": {
+    "name": "Sprout",
+    "slug": "sprout",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "platforms": ["ios"],
+    "ios": {
+      "bundleIdentifier": "com.jinjinstar.sprout",
+      "appleTeamId": "43ZASDF2J7",
+      "buildNumber": "1",
+      "supportsTablet": false,
+      "entitlements": {
+        "com.apple.security.application-groups": ["group.com.jinjinstar.sprout"]
+      },
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "사진과 동영상을 기기에서 보여 드리고 직접 정리할 항목을 고르기 위해 접근합니다.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "useFrameworks": "dynamic"
+          }
+        }
+      ],
+      "./plugins/withoutFirebaseAppDelegate",
+      "@react-native-firebase/app",
+      [
+        "@react-native-firebase/analytics",
+        {
+          "ios": {
+            "withoutAdIdSupport": true
+          }
+        }
+      ],
+      "@bacons/apple-targets"
+    ]
+  }
+}
