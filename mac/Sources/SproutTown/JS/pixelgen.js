@@ -940,7 +940,7 @@
   // transform for pop animation: scale about an anchor (applied to the ray, so textures squash too)
   function animRay(pc, o, d) {
     const a = pc.anim; if (!a) return null;
-    return [a.ax + (o[0] - a.ax) / a.sx, a.ay + (o[1] - a.ay) / a.sy, a.az + (o[2] - a.az) / a.sz, d[0] / a.sx, d[1] / a.sy, d[2] / a.sz];
+    return [a.ax + (o[0] - a.ax - (a.dx || 0)) / a.sx, a.ay + (o[1] - a.ay - (a.dy || 0)) / a.sy, a.az + (o[2] - a.az) / a.sz, d[0] / a.sx, d[1] / a.sy, d[2] / a.sz];
   }
 
   const LIGHT = [-1, 1, 3.2]; // toward the light: screen-left, from above
@@ -959,7 +959,7 @@
     pcs.forEach((pc, i) => {
       pc._i = i; if (!pc.bb) pc.bb = pieceBBox(pc);
       let bb = pc.bb;
-      if (pc.anim) { const a = pc.anim; bb = [a.ax + (bb[0] - a.ax) * a.sx, a.ay + (bb[1] - a.ay) * a.sy, a.az + (bb[2] - a.az) * a.sz, a.ax + (bb[3] - a.ax) * a.sx, a.ay + (bb[4] - a.ay) * a.sy, a.az + (bb[5] - a.az) * a.sz]; }
+      if (pc.anim) { const a = pc.anim; bb = [a.ax + (bb[0] - a.ax) * a.sx + (a.dx || 0), a.ay + (bb[1] - a.ay) * a.sy + (a.dy || 0), a.az + (bb[2] - a.az) * a.sz, a.ax + (bb[3] - a.ax) * a.sx + (a.dx || 0), a.ay + (bb[4] - a.ay) * a.sy + (a.dy || 0), a.az + (bb[5] - a.az) * a.sz]; }
       pc.wbb = bb;
       const s = projectBox(bb, ox, oy);
       if (s[2] < rx0 || s[0] > rx1 || s[3] < ry0 || s[1] > ry1) return;

@@ -57,26 +57,61 @@
     P.post(E.sc, E.rr, { region: reg, sprites: false });
   }
 
-  // Regenerates one street line from its saved buildings: adapt() changes neighbours, so only this line is rebaked.
+  // Reuse the first occupant's street frontage. Vary the massing as
+  // well as the seed: a different seed alone can still draw the same roof.
+  function lotDesign(d) {
+    const seen = new Set();
+    let b, width, previous;
+    for (const design of d.history) {
+      b = P.genBuilding(design.kind, design.size, design.seed);
+      width ??= b.w;
+      b.w = width;
+      const key = () => [b.d, b.nf, b.knee || 0, b.gableFront, b.roofType, b.chim.side, b.chim.n, b.k].join('/');
+      // Keep depth inside the same street's envelope. First seek a
+      // visibly different height or depth, even for distant silhouettes.
+      const depth = b.d;
+      for (let i = 0; i < 15 && (seen.has(key()) ||
+          (previous && b.nf === previous.nf && Math.abs(b.d - previous.d) < 2)); i++) {
+        b.d = 9 + ((Math.round(depth * 2) + i * 7) % 15) / 2;
+      }
+      // After repeated rebuilds the ordinary depth choices can be
+      // exhausted. Add a knee wall instead of accepting a repeated form.
+      while (seen.has(key())) b.knee = (b.knee || 0) + 2;
+      seen.add(key());
+      previous = b;
+    }
+    return b;
+  }
+
+  // Regenerates one street line from its saved buildings.
   function bake(li, members, list) {
     const L = line(li), old = E.lines[li], items = members.map(n => {
-      const d = list[n], b = P.genBuilding(d.kind, d.size, d.seed);
+      const b = lotDesign(list[n]);
       b.uid = n + 1;
       return { n, b, x: E.placed[n].x, front: L.front };
     });
-    P.adapt(items, { gh: 24, fh: 19 });
-    items.at(-1).b.corner = true;
-    if (L.passage && items.length >= 2 && items[0].b.nf > 1) {
+    const occupied = items.filter(it => !list[it.n].gone);
+    P.adapt(occupied, { gh: 24, fh: 19 });
+    if (occupied.length) occupied.at(-1).b.corner = true;
+    for (const it of items) if (list[it.n].gone) P.adapt([it]);
+    if (L.passage && items.length >= 2 && !list[items[0].n].gone && !list[items[1].n].gone &&
+        items[1].x > items[0].x + items[0].b.w && items[0].b.nf > 1) {
       items[0].b.overAlley = true;
       items[0].bridge = { width: items[1].x - items[0].x - items[0].b.w };
     }
-    const gone = new Set(old ? old.items.flatMap(it => it.pieces) : []);
+    const gone = new Set(old ? old.items.flatMap(it => it.pieces.concat(it.rubble)) : []);
     E.sc.pieces = E.sc.pieces.filter(p => !gone.has(p));
     for (const it of items) {
       it.X = L.front === 'px' ? L.S - it.b.d : it.x;
       it.Y = L.front === 'px' ? it.x : L.S - it.b.d;
       if (li >= 14) S.hillside(E.sc, it, li, L);
       else S.addItem(E.sc, it, E.T);
+      it.rubble = [];
+      if (list[it.n].demolition != null) {
+        it.top = Math.max(...it.pieces.map(p => (p.bb ??= P.pieceBBox(p))[5]));
+        it.rubble = root.Collapse.rubble(it);
+        E.sc.add(it.rubble);
+      }
       E.items[it.n] = it;
       E.sites[it.n] = null;
       E.keys[it.n] = null;
@@ -105,7 +140,8 @@
       fixed: sc.staticSprites.filter(s => s.type !== 'tree') };
   }
 
-  const sig = (members, list) => members.map(n => [list[n].kind, list[n].size, list[n].seed].join(':')).join(',');
+  const signature = d => [d.kind, d.size, d.seed, d.demolition, d.gone].join(':');
+  const sig = (members, list) => members.map(n => signature(list[n])).join(',');
 
   // Applies the saved list: rebakes changed lines, then the whole canvas once on a fresh setup.
   function sync(o) {
@@ -113,11 +149,10 @@
     // a shorter list (a reset town) would leave stale lines behind, so it starts over too
     const fresh = !E || E.key !== [o.W, o.H, o.time, o.townSeed].join('|') || list.length < E.placed.length;
     if (fresh) setup(o);
-    // New orders only append. Do not regenerate all designs at walking cadence.
-    const layout = list.map(d => [d.kind, d.size, d.seed].join(':')).join(',');
+    const layout = list.map(signature).join(',');
     if (!fresh && E.layout === layout) return;
     E.layout = layout;
-    E.placed = place(list);
+    E.placed = place(list.map(d => d.history[0]));
     const byLine = [];
     E.placed.forEach((p, n) => (byLine[p.line] = byLine[p.line] || []).push(n));
     const touched = [];
@@ -130,14 +165,21 @@
     const inLot = s => E.items.some(it => it && s.x > it.X - 1 && s.x < it.X + (it.front === 'px' ? it.b.d : it.b.w) + 1.5
       && s.y > it.Y - 1 && s.y < it.Y + (it.front === 'px' ? it.b.w : it.b.d) + 1.5);
     E.static = E.fixed.concat(E.trees.filter(s => !inLot(s)));
-    for (let n = 0; n < list.length; n++) state(n, list[n], o);
+    // A simultaneous order on another street must not swallow this
+    // street's animation invalidation before the per-frame pass.
+    for (let n = 0; n < list.length; n++) if (E.keys[n] == null) state(n, list[n], o);
     if (fresh) { E.rr = P.render(E.sc); P.post(E.sc, E.rr, { sprites: false }); return; }
     for (const pcs of touched) redraw(region(pcs, 60));
   }
 
   // Sets this building's pieces for time `now` and returns whether its picture changed since the last bake.
-  function state(n, d, { now, replay, reduce: still }) {
+  function state(n, d, { now, replay, reduce: still, collapseDuration }) {
     const it = E.items[n];
+    if (d.demolition != null && now >= d.demolition) {
+      E.sites[n] = null;
+      const age = still ? collapseDuration : now - d.demolition;
+      return change(n, root.Collapse.frame(it, age, E.sc, collapseDuration));
+    }
     if (d.start === null) {
       E.sites[n] = null;
       for (const p of it.pieces) p.hidden = true;
@@ -209,7 +251,7 @@
       // a queued lot keeps its pile until its turn comes
       const to = site ? site.to : it ? it.b.toWorld(it.b.w / 2, it.b.d + (it.b.jetty ? 2.5 : 2), 0) : PLAZA;
       const target = landing(E.sc.ox + 2 * (to[0] - to[1]), E.sc.oy + to[0] + to[1]);
-      route = F.plan(FLIGHT, it ? it.b.kind : 'cottage', f.count, target, [Math.round(E.sc.w * 0.951), Math.round(E.sc.h * 0.928)]);
+      route = F.plan(FLIGHT, f.kind || (it ? it.b.kind : 'cottage'), f.count, target, [Math.round(E.sc.w * 0.951), Math.round(E.sc.h * 0.928)]);
       E.flights.set(f.start, route);
     }
     const w = now - f.start;
@@ -217,11 +259,49 @@
     F.paint(buf, route, reduce ? Math.max(w, route.last + 1) : w, site ? Math.floor(used * route.items.length / site.steps.length) : 0, [E.sc.w, E.sc.h]);
   }
 
-  // o: {W, H, time, townSeed, now (s), reduce, population, buildings: [{kind, size, seed, start|null}], flights: [{start, count, target}]}
+  // Retain the old rubble through delivery and any construction queue.
+  // The ledger is chronological, the geometry is indexed by stable lot.
+  function occupants(ledger, now, reduce) {
+    const lots = [];
+    for (const d of ledger) {
+      const prev = lots[d.lot];
+      if (prev && (d.start == null || now < d.start)) continue;
+      d.history = prev ? prev.history : [];
+      d.history.push({ kind: d.kind, size: d.size, seed: d.seed });
+      d.gone = d.demolition != null && now >= d.demolition && (reduce || now - d.demolition >= root.Collapse.swap);
+      lots[d.lot] = d;
+    }
+    return lots;
+  }
+
+  function pick(x, y) {
+    if (!E || x < 0 || x >= E.rr.W || y < 0 || y >= E.rr.H) return 0;
+    const i = y * E.rr.W + x;
+    return E.rr.ghost[i] ? 0 : E.selectable[E.rr.bid[i] - 1] || 0;
+  }
+
+  function highlight(buf, serial) {
+    const n = E.selectable.indexOf(serial);
+    if (n < 0) return;
+    const { W, H, bid } = E.rr, box = region(E.items[n].pieces, 0);
+    for (let y = Math.max(0, box[1]); y < Math.min(H, box[3]); y++) {
+      for (let x = Math.max(0, box[0]); x < Math.min(W, box[2]); x++) {
+        const i = y*W+x, id = n+1;
+        if (bid[i] !== id) continue;
+        if (bid[i-1] !== id || bid[i+1] !== id || bid[i-W] !== id || bid[i+W] !== id)
+          buf[i] = P.C('gold', 3);
+        else if (bid[i-2] !== id || bid[i+2] !== id || bid[i-2*W] !== id || bid[i+2*W] !== id)
+          buf[i] = P.C('cream', 4);
+      }
+    }
+  }
+
   function frame(json) {
-    const o = JSON.parse(json), list = o.buildings, now = o.now;
+    const o = JSON.parse(json), now = o.now;
+    const list = o.buildings = occupants(o.buildings, now, o.reduce);
     if (o.replay) o.replay.free = [];
     sync(o);
+    E.selectable = list.map(d => d.selectable ? d.serial : 0);
     const sc = E.sc;
     const t = o.reduce ? 0 : Math.max(0, now);
     sc.sprites = E.static.slice();
@@ -243,6 +323,7 @@
     const buf = E.rr.final.slice();
     Life.ambience(sc, E.rr, buf, t);
     P.overlay(sc, E.rr, buf);
+    if (o.highlight) highlight(buf, o.highlight);
     for (const f of o.flights) flightFrame(buf, f, o);
     for (const k of E.flights.keys()) if (!o.flights.some(f => f.start === k)) E.flights.delete(k);
     return buf;
@@ -261,5 +342,5 @@
   function palette() { return P.RGB; }
   function handoff(kind, count) { return F.plan(FLIGHT, kind, count, [0, 0], [0, 0]).handoff; }
 
-  root.SproutEngine = { frame, squareFrame, palette, handoff, place, line: n => Object.assign({}, line(n)) };
+  root.SproutEngine = { frame, pick, squareFrame, palette, handoff, place, line: n => Object.assign({}, line(n)) };
 })(this);

@@ -36,6 +36,20 @@ final class TownModel: ObservableObject {
         return n
     }
 
+    func demolish(_ selection: Building, at now: Date) throws -> Bool {
+        let serial = selection.serial
+        // A second display may have retired the selection, or the demo may
+        // have been reset (reusing a serial) while confirmation was open.
+        guard state.buildings.contains(where: { $0.serial == serial && $0.ordered == selection.ordered }) else { return false }
+        var next = state
+        guard next.demolish(serial: serial, at: now) else { return false }
+        try next.save(to: url)
+        objectWillChange.send()
+        state = next
+        deliveries.removeAll { run in run.target.map { state.buildings[$0].serial == serial } ?? false }
+        return true
+    }
+
     private static let timing = PixelEngine()
 
     func reset() {
@@ -50,7 +64,7 @@ final class TownModel: ObservableObject {
     }
 
     var summary: String {
-        let b = state.buildings
+        let b = state.lots.filter { $0.demolition == nil }
         let cottages = b.filter { $0.done && $0.design.kind == .cottage }.count
         let shops = b.filter { $0.done && $0.design.kind != .cottage }.count
         let active = b.filter { $0.start != nil && !$0.done }.count
@@ -69,6 +83,66 @@ final class TownView: NSView {
     private let content = CALayer()
     private var timer: Timer?
     private var previewStart: Date?
+    private var tracking: NSTrackingArea?
+    private(set) var editor: WallpaperEditor?
+    private var canvasSize = CGSize.zero
+    private let recordingClock: (() -> Date)?
+    private func clock() -> Date { recordingClock?() ?? Date() }
+
+    func setEditing(_ enabled: Bool, exit: @escaping () -> Void) {
+        setAccessibilityElement(!enabled)
+        editor?.removeFromSuperview()
+        editor = nil
+        if let tracking { removeTrackingArea(tracking) }
+        tracking = nil
+        if enabled {
+            let model = town()
+            let bar = WallpaperEditor(exit: exit) { [weak self, weak model] selection in
+                guard let self, let model, self.town() === model else { return false }
+                let changed = try model.demolish(selection, at: self.clock())
+                self.renderFrame()
+                return changed
+            }
+            editor = bar
+            addSubview(bar)
+            bar.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                bar.centerXAnchor.constraint(equalTo: centerXAnchor),
+                bar.topAnchor.constraint(equalTo: topAnchor, constant: 44)
+            ])
+            let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .inVisibleRect, .activeAlways],
+                                      owner: self, userInfo: nil)
+            addTrackingArea(area)
+            tracking = area
+        }
+        renderFrame()
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { editor != nil }
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+    override func mouseExited(with event: NSEvent) { editor?.hover(nil) }
+    override func mouseMoved(with event: NSEvent) { point(at: convert(event.locationInWindow, from: nil)) }
+    override func mouseDown(with event: NSEvent) { point(at: convert(event.locationInWindow, from: nil), click: true) }
+
+    // Invert the exact displayed layer rectangle, including integer fit,
+    // backing scale, cropped edge pixels and AppKit's bottom-left origin.
+    func point(at location: CGPoint, click: Bool = false) {
+        guard let editor, !editor.frame.contains(location), content.frame.contains(location) else { return }
+        let hit = building(at: location)
+        let before = editor.highlight
+        editor.hover(hit)
+        if click, let hit { editor.select(hit) }
+        if before != editor.highlight { renderFrame() }
+    }
+
+    func building(at location: CGPoint) -> Building? {
+        guard content.frame.contains(location) else { return nil }
+        let x = Int((location.x - content.frame.minX) * canvasSize.width / content.frame.width)
+        let y = Int(canvasSize.height) - 1 - Int((location.y - content.frame.minY) * canvasSize.height / content.frame.height)
+        return engine.buildingSerial(x: x, y: y).flatMap { serial in
+            town().state.buildings.first { $0.serial == serial && $0.canDemolish }
+        }
+    }
 
     func showConstructionPreview(_ show: Bool) {
         guard show != (previewStart != nil) else { return }
@@ -76,7 +150,8 @@ final class TownView: NSView {
         reschedule()
     }
 
-    init(town: @escaping @MainActor () -> TownModel) {
+    init(recordingClock: (() -> Date)? = nil, town: @escaping @MainActor () -> TownModel) {
+        self.recordingClock = recordingClock
         self.town = town
         super.init(frame: .zero)
         wantsLayer = true
@@ -110,10 +185,12 @@ final class TownView: NSView {
     }
 
     private var reduceMotion: Bool {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled
+        // Like --record, the offscreen movie has an explicit timeline.
+        recordingClock == nil && (NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled)
     }
 
     @objc private func reschedule() {
+        guard recordingClock == nil else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             timer?.invalidate()
@@ -130,9 +207,10 @@ final class TownView: NSView {
         if ProcessInfo.processInfo.isLowPowerModeEnabled { return 30 }
         if reduceMotion { return 1 }
         if previewStart != nil { return 1.0 / 20 }
-        let model = town(), now = Date()
+        let model = town(), now = clock()
         let busy = !model.deliveries.isEmpty || model.state.buildings.contains { $0.start != nil && !$0.done }
             || model.state.buildings.contains { $0.end.map { now.timeIntervalSince($0) < 1 } ?? false }
+            || model.state.buildings.contains { $0.demolition.map { now.timeIntervalSince($0) < Rules.collapseDuration } ?? false }
         return busy ? 1.0 / 20 : 1.0 / 10
     }
 
@@ -142,16 +220,17 @@ final class TownView: NSView {
         let pw = Int(bounds.width * backing), ph = Int(bounds.height * backing)
         let fit = PixelEngine.fit(physicalWidth: pw, physicalHeight: ph)
         let model = town()
-        model.tick()
-        let now = Date()
+        let now = clock()
+        model.tick(now)
         let frame: PixelImage
         if let previewStart {
             frame = engine.constructionPreview(seconds: reduceMotion ? 12 : max(0, now.timeIntervalSince(previewStart)),
                                                width: fit.width, height: fit.height)
         } else {
             frame = engine.frame(model.state, deliveries: model.deliveries, at: now, width: fit.width, height: fit.height,
-                                 dusk: PixelEngine.isDusk(now), reduceMotion: reduceMotion)
+                                 dusk: PixelEngine.isDusk(now), reduceMotion: reduceMotion, highlight: editor?.highlight)
         }
+        canvasSize = CGSize(width: fit.width, height: fit.height)
         let w = fit.width * fit.scale, h = fit.height * fit.scale
         CATransaction.begin()
         CATransaction.setDisableActions(true)

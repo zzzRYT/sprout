@@ -10,6 +10,21 @@ final class WallpaperController {
     private var windows: [NSWindow] = []
     private let town: @MainActor () -> TownModel
     private var enabled = false
+    private var exitEdit: (() -> Void)?
+
+    func setEditing(_ exit: (() -> Void)?) {
+        exitEdit = exit
+        windows.forEach(configure)
+    }
+
+    private func configure(_ window: NSWindow) {
+        let editing = exitEdit != nil
+        let level = editing ? CGWindowLevelForKey(.desktopIconWindow) + 1 : CGWindowLevelForKey(.desktopWindow)
+        window.level = NSWindow.Level(rawValue: Int(level))
+        window.ignoresMouseEvents = !editing
+        window.acceptsMouseMovedEvents = editing
+        (window.contentView as? TownView)?.setEditing(editing, exit: exitEdit ?? {})
+    }
 
     init(town: @escaping @MainActor () -> TownModel) {
         self.town = town
@@ -29,14 +44,13 @@ final class WallpaperController {
         guard enabled else { return }
         for screen in NSScreen.screens {
             let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
-            window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)))
             window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
-            window.ignoresMouseEvents = true
             window.isReleasedWhenClosed = false
             window.hasShadow = false
             window.backgroundColor = .black
             window.contentView = TownView(town: town)
             window.setFrame(screen.frame, display: false)
+            configure(window)
             window.orderFrontRegardless()
             windows.append(window)
         }

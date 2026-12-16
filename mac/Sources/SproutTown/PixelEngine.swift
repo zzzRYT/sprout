@@ -50,7 +50,7 @@ public final class PixelEngine {
     public init() {
         let context = JSContext()!
         context.exceptionHandler = { _, error in NSLog("Sprout engine: \(error?.toString() ?? "unknown error")") }
-        for name in ["pixelgen", "scenes", "life", "flight", "engine"] {
+        for name in ["pixelgen", "scenes", "life", "flight", "collapse", "engine"] {
             let url = Bundle.module.url(forResource: name, withExtension: "js", subdirectory: "JS")!
             context.evaluateScript(try! String(contentsOf: url), withSourceURL: url)
         }
@@ -79,7 +79,9 @@ public final class PixelEngine {
 
     /// Street line of each lot, nearest street = 0, and where that line lies: block (i, j) and its street offset S.
     func lines(_ town: TownState) -> [(line: Int, block: [Int], street: Int)] {
-        let list = town.buildings.map { ["kind": $0.design.kind.art, "size": $0.design.size, "seed": $0.design.seed] }
+        let list = town.buildings.filter { ($0.generation ?? 0) == 0 }.map {
+            ["kind": $0.design.kind.art, "size": $0.design.size, "seed": $0.design.seed]
+        }
         return (engine.invokeMethod("place", withArguments: [list]).toArray() as! [[String: Any]]).map {
             let n = $0["line"] as! Int, line = engine.invokeMethod("line", withArguments: [n]).toDictionary()!
             return (n, [line["i"] as! Int, line["j"] as! Int], line["S"] as! Int)
@@ -91,19 +93,32 @@ public final class PixelEngine {
         pixels(engine.invokeMethod("squareFrame", withArguments: [seconds, width, height]), width, height)
     }
 
+    /// The renderer retains the frontmost owner of each pixel in the last frame.
+    public func buildingSerial(x: Int, y: Int) -> Int? {
+        let serial = Int(engine.invokeMethod("pick", withArguments: [x, y]).toInt32())
+        return serial > 0 ? serial : nil
+    }
+
     public func frame(_ town: TownState, deliveries: [Delivery] = [], at now: Date, width: Int, height: Int,
-                      dusk: Bool, reduceMotion: Bool, replay: (start: Date, speed: Double)? = nil) -> PixelImage {
+                      dusk: Bool, reduceMotion: Bool, highlight: Int? = nil, replay: (start: Date, speed: Double)? = nil) -> PixelImage {
         let t = replay == nil ? max(now, town.clock) : now
         let input: [String: Any] = [
             "W": width, "H": height, "time": dusk ? "dusk" : "day", "now": t.timeIntervalSince1970, "reduce": reduceMotion,
             "replay": replay.map { ["start": $0.start.timeIntervalSince1970, "speed": $0.speed] } ?? NSNull(),
             "townSeed": town.key.prefix(4).reduce(0) { $0 << 8 | Int($1) } % 100_000,
-            "population": town.population,
+            "population": town.population, "highlight": highlight ?? 0,
+            "collapseDuration": Rules.collapseDuration,
             "buildings": town.buildings.map { b -> [String: Any] in
                 ["kind": b.design.kind.art, "size": b.design.size, "seed": b.design.seed, "worker": b.worker ?? -1,
+                 "lot": b.lot, "serial": b.serial, "selectable": b.canDemolish,
+                 "demolition": b.demolition.map { $0.timeIntervalSince1970 } ?? NSNull(),
                  "start": b.start.map { $0.timeIntervalSince1970 } ?? NSNull()]
             },
-            "flights": deliveries.map { ["start": $0.start.timeIntervalSince1970, "count": $0.count, "target": $0.target ?? -1] },
+            "flights": deliveries.map { run -> [String: Any] in
+                ["start": run.start.timeIntervalSince1970, "count": run.count,
+                 "target": run.target.map { town.buildings[$0].lot } ?? -1,
+                 "kind": run.target.map { town.buildings[$0].design.kind.art } ?? "cottage"]
+            },
         ]
         let json = String(data: try! JSONSerialization.data(withJSONObject: input), encoding: .utf8)!
         return pixels(engine.invokeMethod("frame", withArguments: [json]), width, height)

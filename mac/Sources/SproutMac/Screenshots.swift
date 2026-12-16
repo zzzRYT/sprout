@@ -88,4 +88,107 @@ enum Screenshots {
             }
         }
     }
+
+    /// A short, scripted edit of a throwaway town, drawn offscreen. Use the
+    /// same view, hit testing, confirmation controls and saved-state path.
+    static func recordEdit(to dir: URL) throws {
+        _ = NSApplication.shared
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let store = FileManager.default.temporaryDirectory.appendingPathComponent("sprout-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: store) }
+        let start = Calendar.current.startOfDay(for: Date()).addingTimeInterval(12 * 3600)
+        var now = start
+        let url = store.appendingPathComponent("town.json")
+        let model = TownModel(url: url) {
+            var town = TownState(key: TownState.demoKey, now: start - 86400)
+            town.accept(TownState.demoBatch, at: start - 86400)
+            town.advance(to: start)
+            return town
+        }
+        let view = TownView(recordingClock: { now }, town: { model })
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1024, height: 640), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.contentView = view
+        window.layoutIfNeeded()
+        view.renderFrame()
+
+        // Choose an exposed facade from the depth buffer, independent of
+        // screen scale and the order in which the demo buildings arrived.
+        var points: [Int: [CGPoint]] = [:]
+        for y in stride(from: 60, through: 360, by: 8) {
+            for x in stride(from: 130, through: 900, by: 8) {
+                let point = CGPoint(x: x, y: y)
+                if let hit = view.building(at: point) { points[hit.serial, default: []].append(point) }
+            }
+        }
+        guard let facade = points.values.max(by: { $0.count < $1.count }) else { throw CocoaError(.fileReadCorruptFile) }
+        let original = model.state
+        let target = facade[facade.count / 2]
+        var pointer = CGPoint(x: 514, y: 416)
+        var confirm = pointer
+        for i in 0..<144 {
+            now = start + Double(i) / 20
+            if i == 10 { view.setEditing(true) { [weak view] in view?.setEditing(false, exit: {}) } }
+            if (12...34).contains(i) {
+                let u = CGFloat(i - 12) / 22
+                pointer = CGPoint(x: 514 + u * (target.x - 514), y: 416 + u * (target.y - 416))
+                view.point(at: pointer)
+            }
+            if i == 49 { view.point(at: target, click: true) }
+            if i == 53, let bar = view.editor,
+               let button = bar.arrangedSubviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == "철거" }) {
+                confirm = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: view)
+            }
+            if (54...72).contains(i) {
+                let u = CGFloat(i - 54) / 18
+                pointer = CGPoint(x: target.x + u * (confirm.x - target.x), y: target.y + u * (confirm.y - target.y))
+                view.point(at: pointer)
+            }
+            if i == 80 {
+                let button = view.editor?.arrangedSubviews.compactMap { $0 as? NSButton }.first { $0.title == "철거" }
+                button?.performClick(nil)
+            }
+            if i == 121 {
+                let finish = view.editor?.arrangedSubviews.compactMap { $0 as? NSButton }.first { $0.title == "편집 종료" }
+                finish?.performClick(nil)
+            }
+            view.renderFrame()
+            window.layoutIfNeeded()
+            window.displayIfNeeded()
+            CATransaction.flush()
+            guard let pixels = view.bitmapImageRepForCachingDisplay(in: view.bounds),
+                  let context = NSGraphicsContext(bitmapImageRep: pixels) else { throw CocoaError(.fileWriteUnknown) }
+            view.cacheDisplay(in: view.bounds, to: pixels)
+            if (10..<84).contains(i) {
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = context
+                let cursor = NSCursor.arrow
+                cursor.image.draw(at: CGPoint(x: pointer.x - cursor.hotSpot.x,
+                                              y: pointer.y - cursor.image.size.height + cursor.hotSpot.y),
+                                  from: .zero, operation: .sourceOver, fraction: 1)
+                NSGraphicsContext.restoreGraphicsState()
+            }
+            guard let png = pixels.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+            try png.write(to: dir.appendingPathComponent(String(format: "f%04d.png", i)))
+        }
+
+        // Show the same lot after the next synthetic order. No real Trash
+        // access or desktop changes are involved in this recording.
+        guard var restored = TownState.load(from: url) else { throw CocoaError(.fileReadCorruptFile) }
+        let engine = PixelEngine()
+        func still(_ town: TownState, _ name: String) throws {
+            let picture = engine.frame(town, at: town.clock, width: 512, height: 320, dusk: false, reduceMotion: true)
+            guard let image = TownView.cgImage(picture),
+                  let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try png.write(to: dir.appendingPathComponent(name + ".png"))
+        }
+        restored.advance(to: now)
+        try still(original, "original")
+        try still(restored, "rubble")
+        restored.accept(Array(repeating: .init(nil, .s), count: 3), at: now + 1)
+        restored.advance(to: now + 90)
+        try still(restored, "rebuilt")
+    }
 }

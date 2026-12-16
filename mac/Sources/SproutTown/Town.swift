@@ -8,10 +8,12 @@ public struct Design: Codable, Hashable {
     public let seed: UInt32
 
     /// The seed is SHA-256(town key, serial, kind, tier), so the same town always gets the same buildings.
-    public init(key: Data, serial: Int, kind: BuildingKind, tier: Tier) {
+    public init(key: Data, serial: Int, kind: BuildingKind, tier: Tier, generation: Int = 0, attempt: Int = 0) {
         var hash = SHA256()
         hash.update(data: key)
         hash.update(data: Data("\(serial)|\(kind.rawValue)|\(tier.label)|pixelgen-2".utf8))
+        // Leave all first-generation towns byte-for-byte deterministic.
+        if generation > 0 { hash.update(data: Data("|rebuild|\(generation)|\(attempt)".utf8)) }
         self.kind = kind
         self.tier = tier
         seed = Data(hash.finalize()).prefix(4).reduce(0) { $0 << 8 | UInt32($1) }
@@ -32,6 +34,11 @@ public struct Building: Codable, Identifiable {
     public internal(set) var worker: Int?
     public internal(set) var done = false
 
+    // Optional for towns saved before editing was available. The original
+    // order stays in the ledger even when another order takes over its lot.
+    public internal(set) var demolition: Date?
+    public internal(set) var generation: Int?
+    public var canDemolish: Bool { done && demolition == nil }
     public var id: Int { serial }
     public var duration: TimeInterval { Rules.duration(design.kind, design.tier) }
 
@@ -42,6 +49,8 @@ public struct Building: Codable, Identifiable {
 }
 
 public enum Rules {
+    public static let collapseDuration: TimeInterval = 1.2
+    public static let collapseSpacing: TimeInterval = 0.30
     public static let perJob = 30
     public static let perDay = 60
 
@@ -139,11 +148,47 @@ public struct TownState: Codable {
         return out
     }
 
-    /// Queues one building on the next lot and fixes its design once.
+    /// Most recent occupant at each original address. Serial numbers and
+    /// delivery indices continue to refer to the append-only order ledger.
+    public var lots: [Building] {
+        var result: [Building] = []
+        for building in buildings {
+            if building.lot == result.count { result.append(building) }
+            else { result[building.lot] = building }
+        }
+        return result
+    }
+
+    /// Only an explicitly confirmed, completed building can be retired.
+    /// Lifetime completions, migration and cleanup credits never rewind.
+    @discardableResult
+    public mutating func demolish(serial: Int, at now: Date) -> Bool {
+        guard let i = buildings.firstIndex(where: { $0.serial == serial }), buildings[i].canDemolish else { return false }
+        advance(to: now)
+        let last = buildings.compactMap(\.demolition).max()
+        buildings[i].demolition = max(clock, last?.addingTimeInterval(Rules.collapseSpacing) ?? clock)
+        return true
+    }
+
     mutating func order(_ kind: BuildingKind, _ tier: Tier, delivery: TimeInterval = 0) {
-        let serial = buildings.count + 1
-        buildings.append(Building(serial: serial, design: Design(key: key, serial: serial, kind: kind, tier: tier),
-                                  lot: buildings.count, ordered: clock.addingTimeInterval(delivery)))
+        let serial = buildings.count + 1, current = lots
+        let previous = current.first { b in
+            guard let date = b.demolition else { return false }
+            return clock.timeIntervalSince(date) >= Rules.collapseDuration
+        }
+        let lot = previous?.lot ?? current.count
+        let generation = previous.map { ($0.generation ?? 0) + 1 } ?? 0
+        var design = Design(key: key, serial: serial, kind: kind, tier: tier, generation: generation)
+        if generation > 0 {
+            let history = buildings.filter { $0.lot == lot }.map(\.design)
+            var attempt = 0
+            while history.contains(where: { $0.seed == design.seed }) {
+                attempt += 1
+                design = Design(key: key, serial: serial, kind: kind, tier: tier, generation: generation, attempt: attempt)
+            }
+        }
+        buildings.append(Building(serial: serial, design: design, lot: lot, ordered: clock.addingTimeInterval(delivery),
+                                  generation: generation == 0 ? nil : generation))
     }
 
     mutating func startQueued(at t: Date) {

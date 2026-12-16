@@ -46,8 +46,20 @@ final class AppModel: ObservableObject {
     /// Without Full Disk Access the Trash can't be read, so the wallpaper falls back to the example town.
     var wallpaperShows: TownID { trashAccess ? wallpaperTown : .demo }
 
+    // Never restore an interactive desktop on launch.
+    @Published var editingWallpaper = false {
+        didSet {
+            if editingWallpaper && wallpaperOn {
+                wallpaper.setEditing { [weak self] in self?.editingWallpaper = false }
+            } else {
+                wallpaper.setEditing(nil)
+            }
+        }
+    }
+
     @Published var wallpaperOn = UserDefaults.standard.bool(forKey: "wallpaperOn") {
         didSet {
+            if editingWallpaper { editingWallpaper = false }
             UserDefaults.standard.set(wallpaperOn, forKey: "wallpaperOn")
             wallpaper.setEnabled(wallpaperOn)
         }
@@ -55,6 +67,7 @@ final class AppModel: ObservableObject {
 
     @Published var wallpaperTown = TownID(rawValue: UserDefaults.standard.string(forKey: "wallpaperTown") ?? "") ?? .mine {
         didSet {
+            if editingWallpaper { editingWallpaper = false }
             UserDefaults.standard.set(wallpaperTown.rawValue, forKey: "wallpaperTown")
             wallpaper.setEnabled(wallpaperOn)
         }
@@ -78,7 +91,10 @@ final class AppModel: ObservableObject {
         wallpaper.setEnabled(wallpaperOn)
     }
 
-    func checkTrashAccess() { trashAccess = trash.start() }
+    func checkTrashAccess() {
+        if editingWallpaper { editingWallpaper = false }
+        trashAccess = trash.start()
+    }
 
     func openFullDiskAccessSettings() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
@@ -113,11 +129,17 @@ enum Main {
     @MainActor
     static func main() {
         let args = CommandLine.arguments
-        guard let i = args.firstIndex(where: { $0 == "--screenshots" || $0 == "--record" }), i + 1 < args.count else {
+        guard let i = args.firstIndex(where: { ["--screenshots", "--record", "--record-edit"].contains($0) }), i + 1 < args.count else {
             return SproutApp.main()
         }
         let dir = URL(fileURLWithPath: args[i + 1])
-        do { try args[i] == "--record" ? Screenshots.record(to: dir) : Screenshots.write(to: dir) } catch {
+        do {
+            switch args[i] {
+            case "--record": try Screenshots.record(to: dir)
+            case "--record-edit": try Screenshots.recordEdit(to: dir)
+            default: try Screenshots.write(to: dir)
+            }
+        } catch {
             print(error)
             exit(1)
         }
@@ -151,6 +173,8 @@ struct MenuContent: View {
         }
         Divider()
         Toggle("움직이는 배경화면", isOn: $model.wallpaperOn)
+        Toggle("배경화면 편집 모드", isOn: $model.editingWallpaper)
+            .disabled(!model.wallpaperOn)
         Picker("배경화면에 보일 마을", selection: $model.wallpaperTown) {
             Text("예시 마을").tag(TownID.demo)
             Text(model.trashAccess ? "내 마을" : "내 마을 (전체 디스크 접근 필요)").tag(TownID.mine)
