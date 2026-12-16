@@ -1061,6 +1061,14 @@
   function shade(pc, surf, fid, fc, x, y, z, sh, px, py) {
     const R = SH; R.em = 0;
     if (!surf) { R.col = C('wood', fc === 'R' ? 1 : 2); return R; }
+    if (surf.t === 'distant') {
+      const u = Math.floor((x - surf.left) * 2), v = Math.floor(z) % surf.fh;
+      const m = MAT[surf.mat], tiny = surf.fh === 4;
+      if (u % (tiny ? 3 : 5) === 1 && (tiny ? v === 2 : v >= 3 && v <= 5)) {
+        R.col = C('ink', 2); R.em = 1;
+      } else R.col = v === 0 ? C('stone', 1) : C(m.r, sh ? m.d : m.l);
+      return R;
+    }
     if (surf.t === 'wall') {
       const tx = surf.tex;
       let u, v = Math.floor(z - surf.z0 + 1e-6);
@@ -1106,13 +1114,20 @@
   function post(scene, rr, opt = {}) {
     const { out, depth, pid, bid, cls, emit, ghost, W, H } = rr;
     const night = scene.time === 'dusk';
-    if (!rr.final) rr.final = new Uint8Array(W * H);
+    if (!rr.final) {
+      rr.final = new Uint8Array(W * H);
+      rr.windows = new Set();
+    }
     const F = rr.final;
     const [rx0, ry0, rx1, ry1] = (opt.region || [0, 0, W, H]).map((v, i) => Math.max(0, Math.min(i % 2 ? H : W, v)));
     for (let py = ry0; py < ry1; py++) for (let px = rx0; px < rx1; px++) {
       const i = py * W + px;
       let c = out[i];
-      if (cls[i] === 0) c = skyCol(scene, px, py);
+      if (night) {
+        if (!ghost[i] && (emit[i] === 1 || emit[i] === 3)) rr.windows.add(i);
+        else if (opt.region) rr.windows.delete(i);
+      }
+      if (cls[i] === 0) c = scene.backdrop ? scene.backdrop[i] : skyCol(scene, px, py);
       else if (cls[i] === 2) {
         // selective outline: silhouette against sky, and the top edge over a much farther building
         const b = rr.pcs[pid[i]] && rr.pcs[pid[i]].b;
@@ -1244,13 +1259,18 @@
   function drawSprite(scene, rr, s) {
     const { depth, cls, W, H } = rr, out = rr.target || rr.final;
     const night = scene.time === 'dusk';
-    const sx = Math.round(2 * (s.x - s.y) + scene.ox), sy = Math.round(s.x + s.y - s.z + scene.oy);
+    const sx = s.screen?.x ?? Math.round(2 * (s.x - s.y) + scene.ox);
+    const sy = s.screen?.y ?? Math.round(s.x + s.y - s.z + scene.oy);
     const dz = s.x + s.y + s.z + (s.bias || 0);
     const put = (px, py, col, force) => {
       if (px < 0 || py < 0 || px >= W || py >= H) return;
       const i = py * W + px;
       if (!force && cls[i] === 2 && depth[i] > dz + 0.5) return;
       if (s.ui || s.lit) { out[i] = col; return; }
+      if (s.type === 'tree' && scene.haze && dz < scene.haze[0]) {
+        const far = dz < scene.haze[1];
+        col = (night ? (far ? HAZE2N : HAZE1N) : (far ? HAZE2 : HAZE1))[col];
+      }
       if (night) col = NIGHT[col];
       out[i] = col;
     };

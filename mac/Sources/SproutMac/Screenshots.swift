@@ -40,34 +40,51 @@ enum Screenshots {
         }
     }
 
-    /// `Sprout --record <dir>`: offscreen 20 fps frames of the example town, a day after its last cleanup so every lot
-    /// is finished, around one more Trash cleanup (3 files, 30 files, 30 files at 30× speed), one PNG folder per clip.
+    /// The same offscreen renderer as the wallpaper, with a synthetic clock and no file observation.
     static func record(to dir: URL) throws {
         let engine = PixelEngine()
-        let fit = PixelEngine.fit(physicalWidth: 2560, physicalHeight: 1600)
+        let width = PixelEngine.width, height = PixelEngine.height
         let t0 = Date()
-        let clips: [(String, [TownState.Item], Double, Int, Bool)] = [
-            ("three-files-day", Array(repeating: .init(.photoStudio, .m), count: 3), 1, 240, false), ("bulk30-day", TownState.demoBatch, 1, 240, false),
-            ("bulk30-dusk", TownState.demoBatch, 1, 240, true), ("bulk30-timelapse30x", TownState.demoBatch, 30, 280, false),
-        ]
-        for (name, items, speed, frames, dusk) in clips {
+        func clip(_ name: String, frames: Int, draw: (Double) -> PixelImage) throws {
             let out = dir.appendingPathComponent(name)
             try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-            var town = TownState.demo(now: t0.addingTimeInterval(-86400))
-            let cleanup = t0.addingTimeInterval(0.5)
-            let delivery = town.accept(items, at: cleanup, flyingWith: engine).delivery
             for i in 0..<frames {
-                let t = t0.addingTimeInterval(Double(i) / 20 * speed)
-                var state = town
-                state.advance(to: t)
-                let frame = engine.frame(state, deliveries: t >= cleanup ? delivery.map { [$0] } ?? [] : [], at: t,
-                                         width: fit.width, height: fit.height, dusk: dusk, reduceMotion: false)
+                let frame = draw(Double(i) / 20)
+                let url = out.appendingPathComponent(String(format: "f%04d.png", i))
                 guard let image = TownView.cgImage(frame),
-                      let dest = CGImageDestinationCreateWithURL(out.appendingPathComponent(String(format: "f%04d.png", i)) as CFURL,
-                                                                 UTType.png.identifier as CFString, 1, nil)
+                      let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)
                 else { throw CocoaError(.fileWriteUnknown) }
                 CGImageDestinationAddImage(dest, image, nil)
                 guard CGImageDestinationFinalize(dest) else { throw CocoaError(.fileWriteUnknown) }
+            }
+        }
+
+        try clip("photo-square-30x", frames: 250) { seconds in
+            engine.constructionPreview(seconds: seconds, width: width, height: height)
+        }
+        let clips: [(String, [TownState.Item], Bool, Bool)] = [
+            ("three-files-day", Array(repeating: .init(.photoStudio, .m), count: 3), false, false),
+            ("bulk30-day", TownState.demoBatch, false, false),
+            ("bulk30-dusk", TownState.demoBatch, true, false),
+            ("bulk30-timelapse30x", TownState.demoBatch, false, true),
+            ("idle-dusk", [], true, false),
+        ]
+        for (name, items, dusk, fast) in clips {
+            var town = TownState.demo(now: t0.addingTimeInterval(-86400))
+            let cleanup = t0.addingTimeInterval(0.5)
+            let delivery = town.accept(items, at: cleanup, flyingWith: engine).delivery
+            let start = delivery?.target.flatMap { town.buildings[$0].start } ?? cleanup
+            let speed = 30.0
+            try clip(name, frames: fast ? 280 : 240) { seconds in
+                // Leave delivery in real time. The renderer keeps walking, pop and particle
+                // durations in wall seconds while time between building stages contracts.
+                let wall = t0.addingTimeInterval(seconds)
+                let t = fast ? wall.addingTimeInterval(max(0, wall.timeIntervalSince(start)) * (speed - 1)) : wall
+                var state = town
+                state.advance(to: t)
+                return engine.frame(state, deliveries: t >= cleanup ? delivery.map { [$0] } ?? [] : [], at: wall,
+                                    width: width, height: height, dusk: dusk, reduceMotion: false,
+                                    replay: fast ? (start, speed) : nil)
             }
         }
     }

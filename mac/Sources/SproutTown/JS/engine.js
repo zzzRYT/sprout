@@ -3,16 +3,13 @@
  * pixelgen.js, scenes.js and flight.js come from the art study (np-sprout-pixelgen2); see flight.js for its patch. */
 (function (root) {
   'use strict';
-  const P = root.PixelGen, S = root.Scenes, F = root.Flight;
+  const P = root.PixelGen, S = root.Scenes, F = root.Flight, Life = root.TownLife;
   const LINE = 44, PASSAGES = [3, 9, 11, 15], PLAZA = [120, 120, 0];
-  // Material run for every cleanup; the bulk choice (A comet vs C magnet) stays open, so it lives only here.
-  const FLIGHT = { variant: 'comet', bulkVariant: 'comet' };
+  const FLIGHT = 'comet';
 
   // Street lines nearest first. The first 16 are the art study's town square (same ids, so arches and lamps
   // match); after those the town grows back toward the horizon one diagonal of blocks (i + j = -1, -2, ...) at a
   // time, keeping to blocks the 512 px canvas shows across (|i - j| <= 2).
-  // shortcut: the camera is fixed, so from about the third diagonal back (~100 buildings) new lots sit above the top
-  // edge; frame a big town (a wider canvas at a smaller integer scale) when towns get there.
   const LINES = [];
   let layers = 0;
   function line(n) {
@@ -78,7 +75,8 @@
     for (const it of items) {
       it.X = L.front === 'px' ? L.S - it.b.d : it.x;
       it.Y = L.front === 'px' ? it.x : L.S - it.b.d;
-      S.addItem(E.sc, it, E.T);
+      if (li >= 14) S.hillside(E.sc, it, li, L);
+      else S.addItem(E.sc, it, E.T);
       E.items[it.n] = it;
       E.sites[it.n] = null;
       E.keys[it.n] = null;
@@ -89,13 +87,22 @@
 
   function setup(o) {
     const { sc, T } = S.town({ seed: o.townSeed, n: 0, time: o.time, W: o.W, H: o.H });
-    // centre the 320 px tall composition on taller canvases
-    const dy = Math.round((o.H - 320) / 2);
-    sc.oy += dy; sc.skyH += dy; sc.horizonY += dy;
-    for (const c of sc.clouds) c[1] += dy;
+    // Keep the square and its two approach roads in view on a 320px canvas.
+    sc.oy = 72 + Math.round((o.H - 320) / 2);
+    sc.horizonY = sc.oy + 7;
+    sc.clouds = [[o.W*.18,sc.horizonY*.38,26], [o.W*.62,sc.horizonY*.29,34], [o.W*.88,sc.horizonY*.5,20]];
+    sc.ground = S.townGround({ ...T, horizon:7 }, [], o.townSeed, o.time);
+    Life.landscape(sc, o.townSeed);
+    // The near edge of the forest winds through the fields below the wall.
+    const rnd = P.rng(o.townSeed + 19);
+    for (let dx = -o.W / 4; dx < o.W / 4; dx += rnd.int(3, 7)) {
+      const depth = rnd.int(16, 25) + Math.round(Math.sin(dx / 11) * 4);
+      sc.staticSprites.push({ type: 'tree', x: (depth + dx) / 2, y: (depth - dx) / 2, z: 0,
+        r: rnd.int(2, 4), h: rnd.int(2, 4), kind: 'fir', bias: 1 });
+    }
     E = { key: [o.W, o.H, o.time, o.townSeed].join('|'), sc, T, rr: null, lines: [], items: [], sites: [], keys: [], placed: [], flights: new Map(),
-      trees: sc.staticSprites.filter(s => s.type === 'tree'), fixed: sc.staticSprites.filter(s => s.type !== 'tree' && !s.folk),
-      folk: sc.staticSprites.filter(s => s.folk) };
+      trees: sc.staticSprites.filter(s => s.type === 'tree' && s.x + s.y > 12),
+      fixed: sc.staticSprites.filter(s => s.type !== 'tree') };
   }
 
   const sig = (members, list) => members.map(n => [list[n].kind, list[n].size, list[n].seed].join(':')).join(',');
@@ -106,6 +113,10 @@
     // a shorter list (a reset town) would leave stale lines behind, so it starts over too
     const fresh = !E || E.key !== [o.W, o.H, o.time, o.townSeed].join('|') || list.length < E.placed.length;
     if (fresh) setup(o);
+    // New orders only append. Do not regenerate all designs at walking cadence.
+    const layout = list.map(d => [d.kind, d.size, d.seed].join(':')).join(',');
+    if (!fresh && E.layout === layout) return;
+    E.layout = layout;
     E.placed = place(list);
     const byLine = [];
     E.placed.forEach((p, n) => (byLine[p.line] = byLine[p.line] || []).push(n));
@@ -119,25 +130,50 @@
     const inLot = s => E.items.some(it => it && s.x > it.X - 1 && s.x < it.X + (it.front === 'px' ? it.b.d : it.b.w) + 1.5
       && s.y > it.Y - 1 && s.y < it.Y + (it.front === 'px' ? it.b.w : it.b.d) + 1.5);
     E.static = E.fixed.concat(E.trees.filter(s => !inLot(s)));
-    for (let n = 0; n < list.length; n++) state(n, list[n], o.now);
+    for (let n = 0; n < list.length; n++) state(n, list[n], o);
     if (fresh) { E.rr = P.render(E.sc); P.post(E.sc, E.rr, { sprites: false }); return; }
     for (const pcs of touched) redraw(region(pcs, 60));
   }
 
   // Sets this building's pieces for time `now` and returns whether its picture changed since the last bake.
-  function state(n, d, now) {
+  function state(n, d, { now, replay, reduce: still }) {
     const it = E.items[n];
     if (d.start === null) {
+      E.sites[n] = null;
       for (const p of it.pieces) p.hidden = true;
       return change(n, 'queued');
     }
     let site = E.sites[n];
-    if (!site || site.t0 !== d.start) site = E.sites[n] = S.makeSite(it, d.start, PLAZA);
+    if (!site || site.orderedStart !== d.start || site.replaySpeed !== replay?.speed) {
+      site = E.sites[n] = S.makeSite(it, d.start);
+      site.orderedStart = d.start;
+      site.replaySpeed = replay?.speed;
+      if (replay && d.start >= replay.start) {
+        // A synthetic recording has its own clock. Do not start the next
+        // job until its worker has finished the current one in the video.
+        const { walk, buildSpeed } = S.tempo(site, replay.speed);
+        const t0 = Math.max(replay.start + (d.start - replay.start) / replay.speed, replay.free[d.worker] || 0);
+        for (const s of site.steps) site.stepT[s] = t0 + walk + (site.stepT[s] - d.start - site.walk) / buildSpeed;
+        site.dur = walk + (site.dur - site.walk) / buildSpeed;
+        site.t0 = t0;
+        site.walk = walk;
+        site.end = t0 + site.dur;
+      }
+      // Enter from the cross street nearest this door. The old diagonal
+      // from the plaza would send workers through a whole block of houses.
+      const along = it.front === 'py' ? 0 : 1;
+      const street = line(E.placed[n].line);
+      site.from = site.to.slice();
+      site.from[along] = it.lod === 2 ? site.to[along] + 10 :
+        street.start + (site.to[along] < street.start + 22 ? -2 : 47);
+    }
+    if (replay) replay.free[d.worker] = site.end;
     if (now >= site.end + 1) {
+      if (E.keys[n] === 'done') return false;
       for (const p of it.pieces) { p.anim = null; p.ghost = false; p.hidden = false; }
       return change(n, 'done');
     }
-    S.siteFrame(site, now, 1, E.sc);
+    S.siteFrame(site, now, 1, E.sc, still);
     const key = now < site.t0 ? 'hidden' : it.pieces.some(p => p.anim) ? 't' + now : site.steps.filter(s => site.stepT[s] <= now).join('.');
     return change(n, key);
   }
@@ -147,14 +183,33 @@
     return true;
   }
 
-  function flightFrame(buf, f, now, reduce) {
+  // Pick a visible patch of pavement or grass near the door. The pile
+  // occupies three columns and up to two rows, and is painted above the town.
+  function landing(x, y) {
+    const { W, H, cls } = E.rr;
+    let best = Infinity, point;
+    for (const side of [-1, 1]) for (let distance = 20; distance <= 52; distance += 8) {
+      for (let dy = -9; dy <= 27; dy += 6) {
+        const cx = Math.max(12, Math.min(W - 20, Math.round(x + side * distance - 4)));
+        const cy = Math.max(14, Math.min(H - 14, Math.round(y + dy)));
+        let cost = distance + Math.abs(dy - 3);
+        for (let i = -6; i <= 14; i += 5) for (let j = -6; j <= 6; j += 4) {
+          if (cls[(cy + j) * W + cx + i] !== 1) cost += 6;
+        }
+        if (cost < best) { best = cost; point = [cx, cy]; }
+      }
+    }
+    return point;
+  }
+
+  function flightFrame(buf, f, { now, reduce }) {
     const it = f.target >= 0 ? E.items[f.target] : null, site = it && E.sites[f.target];
     let route = E.flights.get(f.start);
     if (!route) {
       // a queued lot keeps its pile until its turn comes
-      const to = site ? site.to : it ? it.b.toWorld(it.b.w / 2, it.b.d + (it.b.jetty ? 2.5 : 2), 0) : PLAZA, target = [E.sc.ox + 2 * (to[0] - to[1]), E.sc.oy + to[0] + to[1] - 3];
-      const variant = f.count > 1 ? FLIGHT.bulkVariant : FLIGHT.variant;
-      route = F.plan(variant, it ? it.b.kind : 'cottage', f.count, target, [Math.round(E.sc.w * 0.951), Math.round(E.sc.h * 0.928)]);
+      const to = site ? site.to : it ? it.b.toWorld(it.b.w / 2, it.b.d + (it.b.jetty ? 2.5 : 2), 0) : PLAZA;
+      const target = landing(E.sc.ox + 2 * (to[0] - to[1]), E.sc.oy + to[0] + to[1]);
+      route = F.plan(FLIGHT, it ? it.b.kind : 'cottage', f.count, target, [Math.round(E.sc.w * 0.951), Math.round(E.sc.h * 0.928)]);
       E.flights.set(f.start, route);
     }
     const w = now - f.start;
@@ -165,27 +220,46 @@
   // o: {W, H, time, townSeed, now (s), reduce, population, buildings: [{kind, size, seed, start|null}], flights: [{start, count, target}]}
   function frame(json) {
     const o = JSON.parse(json), list = o.buildings, now = o.now;
+    if (o.replay) o.replay.free = [];
     sync(o);
     const sc = E.sc;
+    const t = o.reduce ? 0 : Math.max(0, now);
     sc.sprites = E.static.slice();
-    sc.frame = Math.floor(now * 8);
-    let busy = 0;
+    sc.frame = Math.floor(t * 8);
+    const busy = new Set();
     for (let n = 0; n < list.length; n++) {
-      if (state(n, list[n], now)) redraw(region(E.items[n].pieces, E.sites[n] ? E.sites[n].top : 60));
+      if (state(n, list[n], o)) redraw(region(E.items[n].pieces, E.sites[n] ? E.sites[n].top : 60));
       const site = E.sites[n];
-      if (site && now >= site.t0 && now < site.end) busy++;
-      if (site && now >= site.end) { S.signSprite(sc, E.items[n].b); S.smokeSprites(sc, E.items[n].b, now * 0.5, o.time === 'dusk'); }
+      if (!site || now < site.t0) continue;
+      if (now < site.end) busy.add(list[n].worker);
+      else {
+        S.signSprite(sc, site.b);
+        S.smokeSprites(sc, site.b, t * .5, o.time === 'dusk');
+      }
     }
-    sc.sprites.push(...E.folk.slice(0, Math.max(0, o.population - busy)));
+    Life.walk(sc, o.townSeed, t, o.population, busy);
+    Life.fountain(sc, t);
+    Life.gauges(sc);
     const buf = E.rr.final.slice();
+    Life.ambience(sc, E.rr, buf, t);
     P.overlay(sc, E.rr, buf);
-    for (const f of o.flights) flightFrame(buf, f, now, o.reduce);
+    for (const f of o.flights) flightFrame(buf, f, o);
     for (const k of E.flights.keys()) if (!o.flights.some(f => f.start === k)) E.flights.delete(k);
     return buf;
   }
 
-  function palette() { return P.RGB; }
-  function handoff(kind, count) { return F.plan(count > 1 ? FLIGHT.bulkVariant : FLIGHT.variant, kind, count, [0, 0], [0, 0]).handoff; }
+  // Same seed, square, lot and build clock as the 30× construction study.
+  // This is a non-persisted preview. No orders or deliveries enter the town.
+  let preview;
+  function squareFrame(seconds, width, height) {
+    if (!preview || preview.stage.sc.w !== width || preview.stage.sc.h !== height) {
+      preview = F.player({ seed: 7, kind: 'photo', size: 'M', time: 'dusk', speed: 30, width, height });
+    }
+    return preview.frame(seconds % preview.total);
+  }
 
-  root.SproutEngine = { frame, palette, handoff, place, line: n => Object.assign({}, line(n)) };
+  function palette() { return P.RGB; }
+  function handoff(kind, count) { return F.plan(FLIGHT, kind, count, [0, 0], [0, 0]).handoff; }
+
+  root.SproutEngine = { frame, squareFrame, palette, handoff, place, line: n => Object.assign({}, line(n)) };
 })(this);

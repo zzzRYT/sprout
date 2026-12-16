@@ -19,8 +19,9 @@ struct ContentView: View {
 
 struct TownCanvas: NSViewRepresentable {
     let town: TownModel
+    let preview: Bool
     func makeNSView(context: Context) -> TownView { TownView { [town] in town } }
-    func updateNSView(_ view: TownView, context: Context) {}
+    func updateNSView(_ view: TownView, context: Context) { view.showConstructionPreview(preview) }
 }
 
 struct TownTab: View {
@@ -28,6 +29,7 @@ struct TownTab: View {
     @ObservedObject var town: TownModel
     let isDemo: Bool
     @State private var result: String?
+    @State private var preview = false
 
     var body: some View {
         if !isDemo && !model.trashAccess { AccessGuide() } else { townView }
@@ -35,24 +37,30 @@ struct TownTab: View {
 
     private var townView: some View {
         VStack(alignment: .leading, spacing: 10) {
-            TownCanvas(town: town)
+            TownCanvas(town: town, preview: preview)
                 .aspectRatio(CGFloat(PixelEngine.width) / CGFloat(PixelEngine.height), contentMode: .fit)
                 .frame(maxWidth: .infinity)
-            Text(town.summary).font(.headline)
+            Text(preview ? "황혼의 광장 · 사진관 공사 30배속" : town.summary).font(.headline)
             Text(isDemo ? "예시 마을은 내 파일과 연결되지 않아요. 합성 입력으로만 자라요."
                         : "Finder에서 휴지통으로 버린 파일과 폴더만 종류와 크기로 세어 마을에 반영해요(폴더는 통째로 1개). Sprout은 파일을 옮기거나 지우지 않고, 이름·경로도 저장하지 않아요. 휴지통에서 되돌려도 지은 집은 그대로예요.")
                 .foregroundStyle(.secondary)
             if !isDemo, let result = model.lastTrashResult { Text(result).foregroundStyle(.secondary) }
             if isDemo {
                 HStack {
+                    Button(preview ? "예시 마을로 돌아가기" : "별빛 공사 보기") {
+                        preview.toggle()
+                        result = nil
+                    }
                     Button("예시 정리 30개 반영") {
                         let n = town.accept(TownState.demoBatch)
                         result = n == 0 ? "오늘 예시 한도 60개에 도달해서 반영된 항목이 없어요." : "예시 \(n)개를 마을에 반영했어요."
                     }
+                    .disabled(preview)
                     Button("예시 마을 처음부터") {
                         town.reset()
                         result = nil
                     }
+                    .disabled(preview)
                     if let result { Text(result).foregroundStyle(.secondary) }
                 }
             }

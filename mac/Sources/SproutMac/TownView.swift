@@ -60,14 +60,21 @@ final class TownModel: ObservableObject {
 }
 
 /// Draws a town at an integer multiple of its logical pixels with nearest-neighbour sampling.
-/// Animation runs at 15 fps only while something is being built or delivered, else every half second for smoke;
-/// it pauses while the view is fully covered, slows to a status refresh in Low Power Mode, and drops to one still
+/// Active construction uses the study's 20 fps. Walking and smoke use half that rate.
+/// The view pauses while the view is fully covered, slows to a status refresh in Low Power Mode, and drops to one still
 /// frame per second under Reduce Motion.
 final class TownView: NSView {
     private let town: @MainActor () -> TownModel
     private let engine = PixelEngine()
     private let content = CALayer()
     private var timer: Timer?
+    private var previewStart: Date?
+
+    func showConstructionPreview(_ show: Bool) {
+        guard show != (previewStart != nil) else { return }
+        previewStart = show ? Date() : nil
+        reschedule()
+    }
 
     init(town: @escaping @MainActor () -> TownModel) {
         self.town = town
@@ -102,7 +109,9 @@ final class TownView: NSView {
         renderFrame()
     }
 
-    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    private var reduceMotion: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
 
     @objc private func reschedule() {
         DispatchQueue.main.async { [weak self] in
@@ -120,22 +129,29 @@ final class TownView: NSView {
     private var interval: TimeInterval {
         if ProcessInfo.processInfo.isLowPowerModeEnabled { return 30 }
         if reduceMotion { return 1 }
+        if previewStart != nil { return 1.0 / 20 }
         let model = town(), now = Date()
         let busy = !model.deliveries.isEmpty || model.state.buildings.contains { $0.start != nil && !$0.done }
             || model.state.buildings.contains { $0.end.map { now.timeIntervalSince($0) < 1 } ?? false }
-        return busy ? 1.0 / 15 : 0.5
+        return busy ? 1.0 / 20 : 1.0 / 10
     }
 
     func renderFrame() {
-        guard let window, bounds.width > 0 else { return }
+        guard let window, bounds.width >= 1, bounds.height >= 1 else { return }
         let backing = window.backingScaleFactor
         let pw = Int(bounds.width * backing), ph = Int(bounds.height * backing)
         let fit = PixelEngine.fit(physicalWidth: pw, physicalHeight: ph)
         let model = town()
         model.tick()
         let now = Date()
-        let frame = engine.frame(model.state, deliveries: model.deliveries, at: now, width: fit.width, height: fit.height,
+        let frame: PixelImage
+        if let previewStart {
+            frame = engine.constructionPreview(seconds: reduceMotion ? 12 : max(0, now.timeIntervalSince(previewStart)),
+                                               width: fit.width, height: fit.height)
+        } else {
+            frame = engine.frame(model.state, deliveries: model.deliveries, at: now, width: fit.width, height: fit.height,
                                  dusk: PixelEngine.isDusk(now), reduceMotion: reduceMotion)
+        }
         let w = fit.width * fit.scale, h = fit.height * fit.scale
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -143,7 +159,7 @@ final class TownView: NSView {
         content.frame = CGRect(x: CGFloat((pw - w) / 2) / backing, y: CGFloat((ph - h) / 2) / backing,
                                width: CGFloat(w) / backing, height: CGFloat(h) / backing)
         CATransaction.commit()
-        setAccessibilityLabel(model.summary)
+        setAccessibilityLabel(previewStart == nil ? model.summary : "황혼의 광장에서 사진관을 짓는 모습")
         if let timer, timer.timeInterval != interval { reschedule() }
     }
 

@@ -3,9 +3,9 @@
  * Mac port: plans and paints take the canvas size and launch point (plan.from); a plan with `from` skips the
  * study's Dock vignette; bundles = min(5, max(recipe, count)). */
 (function(root,make){
-  if(typeof module==='object' && module.exports) module.exports=make(require('./pixelgen.js'),require('./scenes.js'));
-  else root.Flight=make(root.PixelGen,root.Scenes);
-})(typeof self!=='undefined'?self:this,function(P,S){
+  if(typeof module==='object' && module.exports) module.exports=make(require('./pixelgen.js'),require('./scenes.js'),require('./life.js'));
+  else root.Flight=make(root.PixelGen,root.Scenes,root.TownLife);
+})(typeof self!=='undefined'?self:this,function(P,S,Life){
   'use strict';
   const {C}=P, W=512, H=320, source=[487,297], center=[256,160];
   const variants={
@@ -65,10 +65,11 @@
     return {px,line,stamp,star};
   }
   // A fixture places the future shop and the walk on an open square.
-  function square({kind='photo',size='M',seed=7,time='dusk'}={}){
-    const sc=new P.Scene(W,H,256,81), st=[], built=[];
-    sc.time=time; sc.skyH=76; sc.horizonY=98; sc.haze=[145,92];
-    sc.clouds=[[88,31,24],[403,43,35],[334,28,14]];
+  function square({kind='photo',size='M',seed=7,time='dusk',width=W,height=H}={}){
+    const sc=new P.Scene(width,height,Math.round(width/2),81+Math.round((height-H)/2)), st=[], built=[];
+    sc.time=time; sc.horizonY=sc.oy+17; sc.haze=[145,92];
+    sc.clouds=[[width*.17,sc.horizonY*.37,24],[width*.79,sc.horizonY*.52,35],[width*.65,sc.horizonY*.29,14]];
+    Life.landscape(sc,seed);
     const grass=S.townGround({Lx:155,Ly:155,plaza:[61,73],horizon:17},[],seed,time);
     sc.ground=(x,y)=>{
       if(x+y>211 && x+y<228){
@@ -123,11 +124,7 @@
       }
     }
     for(const [x,y] of [[45,99],[63,107],[91,77],[114,77],[102,102],[116,108],[25,98]]){
-      st.push({type:'grid',x,y,z:0,ax:2,lit:1,rows:['..k..','.kkk.','kgygk','kgygk','.kkk.','..i..','..i..','..i..','..i..','..i..','.iki.'],bias:2});
-      if(time==='dusk')sc.lights.push([x,y,0,10]);
-    }
-    for(const [x,y] of [[41,98],[35,97],[64,114],[98,69],[100,71],[108,85],[78,122]]){
-      st.push({type:'grid',x,y,z:0,rows:P.SPR.worker[x%2],ax:2,bias:2});
+      S.lamp(sc,x,y,st);
     }
     const b=P.genBuilding(kind,size,seed); b.uid=2001; P.adapt([{b,x:0}]); b.corner=true;
     const it={b,X:70-b.w/2,Y:92-b.d,front:'py'};
@@ -142,13 +139,14 @@
     function townFrame(w,t,speed){
       sc.sprites=st.slice();sc.frame=Math.floor(w*8);
       for(const obj of built)S.smokeSprites(sc,obj.b,w*.5,time==='dusk');
+      Life.walk(sc,seed,w,7,new Set(),true);
       S.siteFrame(site,t,speed,sc);
       if(t>=site.end){ S.signSprite(sc,b); S.smokeSprites(sc,b,w*.5,time==='dusk'); }
       const key=t<0?'hidden':it.pieces.some(p=>p.anim)?'t'+t:site.steps.filter(s=>site.stepT[s]<=t).join('.');
       if(key!==previous){
         P.render(sc,{rr,region});P.post(sc,rr,{region,sprites:false});previous=key;
       }
-      const buf=rr.final.slice();P.overlay(sc,rr,buf);return buf;
+      const buf=rr.final.slice();Life.ambience(sc,rr,buf,w);Life.canal(sc,rr,buf,w);P.overlay(sc,rr,buf);return buf;
     }
     return {site,sc,target,townFrame};
   }
@@ -167,7 +165,12 @@
     u=limit(u);
     if(variant==='comet'){
       const t=.38*u+.62*smooth(u);
-      return [mix(a[0],b[0],t)+32*arc(t),mix(a[1],b[1],t)-(217-i*3)*arc(t)];
+      // The study arc stays intact for the square. For far lots, limit
+      // its lift to keep the lead and the broken end of its tail on screen.
+      // min((mix(y0,y1,t)-margin) / (4t(1-t))) occurs at the root ratio.
+      const lift = (Math.sqrt(Math.max(0,a[1]-18))+Math.sqrt(Math.max(0,b[1]-18)))**2 / 4;
+      const bend = Math.min(32, Math.max(0,(a[0]-b[0])*.25));
+      return [mix(a[0],b[0],t)+bend*arc(t),mix(a[1],b[1],t)-(Math.min(217,lift)-i*3)*arc(t)];
     }
     if(variant==='shower'){
       const t=u*variants.shower.duration;
@@ -269,11 +272,8 @@
   }
   function player(options={},stage=square(options)){
     const {kind='photo',speed=30,count=1,variant='comet'}=options;
-    const {site,target}=stage, route=plan(variant,kind,count,target);
-    const walk=Math.max(1.20,site.walk/speed), start=route.handoff+walk;
-    // Leave room for the final .35 s pop and for the adjacent step before it.
-    const interval=(.92*site.dur-site.walk)/Math.max(1,site.steps.length-1);
-    const buildSpeed=Math.min(speed,interval/.40,site.dur*.08/.36);
+    const {site,target,sc}=stage, route=plan(variant,kind,count,target,[Math.round(sc.w*.951),Math.round(sc.h*.928)]);
+    const {walk,buildSpeed}=S.tempo(site,speed), start=route.handoff+walk;
     const finish=start+(site.dur-site.walk)/buildSpeed;
     function state(w){
       const t=w<route.handoff?-1:w<start?(w-route.handoff)*site.walk/walk:
@@ -284,7 +284,7 @@
     function frame(w){
       const s=state(w),buf=stage.townFrame(w,s.t,s.speed);
       const used=site.steps.filter(step=>s.t>=site.stepT[step]+.15*buildSpeed).length;
-      return paint(buf,route,w,Math.floor(used*route.items.length/site.steps.length));
+      return paint(buf,route,w,Math.floor(used*route.items.length/site.steps.length),[sc.w,sc.h]);
     }
     return {route,frame,state,start,finish,walk,total:finish+1.1,stage,buildSpeed};
   }

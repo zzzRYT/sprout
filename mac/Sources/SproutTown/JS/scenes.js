@@ -230,6 +230,15 @@
     const [x, y, z] = b.sign.at;
     (arr || sc.sprites).push({ type: 'grid', x, y, z: z + 4, rows: PG.signRows(b.sign.icon), ax: 5, bias: 7 });
   }
+  // One lantern design on the square and along the two street axes.
+  function lamp(sc, x, y, sprites) {
+    const night = sc.time === 'dusk';
+    sprites.push({ type: 'grid', x, y, z: 0, ax: 2, lit: 1, bias: 2,
+      rows: ['..k..','.kkk.','kgygk','kgygk','.kkk.','..i..','..i..','..i..','..i..','..i..','.iki.'],
+      map: { ...PG.SPRC, g: night ? ['glow',2] : ['ochre',3], y: night ? ['glow',3] : ['cream',4] } });
+    if (night) sc.lights.push([x, y, 0, 10]);
+  }
+
   function smokeSprites(sc, b, t, dark) {
     if ((b.lod | 0) >= 2) return;
     // only some hearths are lit at any time (cottages more often): keeps the sky above roofs calm
@@ -238,10 +247,10 @@
       // a short connected column: three overlapping puffs that grow and drift downwind (screen right)
       const near = (b.lod | 0) === 0;
       for (let k = 0; k < 3; k++) {
-        const ph = ((t * 0.45 + k / 3 + PG.ihash(b.uid, k, 2) * 0.05) % 1);
-        const rise = 1.5 + ph * (near ? 11 : 7), drift = ph * ph * 5;
+        const ph = ((t * 0.45 + k / 3 + PG.ihash(b.uid, 0, 2)) % 1);
+        const rise = 1.5 + ph * (near ? 11 : 7), drift = ph * ph * (5 + 2 * Math.sin(t + b.uid));
         const dk = dark || b.smokeDark;
-        sc.sprites.push({ type: 'puff', x: s[0] + drift * 0.5, y: s[1] - drift * 0.5, z: s[2] + rise, r: (near ? 1.3 : 0.9) + ph * (near ? 1.7 : 1.0), a: ph > 0.75 ? 1 - (ph - 0.75) * 2.4 : 1, c: dk ? C('stone', 1) : C('pale', 3), c2: dk ? C('stone', 0) : C('stone', 3), bias: 3 });
+        sc.sprites.push({ type: 'puff', x: s[0] + drift * 0.5, y: s[1] - drift * 0.5, z: s[2] + rise, r: (near ? 1.3 : 0.9) + ph * (near ? 1.7 : 1.0), a: ph > 0.75 ? 1 - (ph - 0.75) * 2.4 : 1, c: dk ? C('slate', 2) : C('pale', 3), c2: dk ? C('slate', 1) : C('stone', 3), lit: 1, bias: 3 });
       }
     }
   }
@@ -255,6 +264,60 @@
     sc.add(it.pieces);
     return it;
   }
+  // Behind the first fourteen streets a full-size roof would cut through
+  // the sky. Build small facades directly, in the same world/depth buffer.
+  // The two middle streets keep their addresses. Further blocks form
+  // terraces, ten short streets across, receding toward the wall.
+  function hillside(sc, it, li, line) {
+    const b = it.b, far = li >= 16, scale = far ? .25 : .5;
+    const offset = it.x - line.start;
+    if (far) {
+      // Alternate left and right so the first outlying houses stay
+      // clear of the tall roofs in the middle.
+      const block = li - 16, pair = Math.floor(block % 10 / 2);
+      const column = block % 2 ? 9 - pair : pair, row = Math.floor(block / 10);
+      const dx = (column - 4.5) * 24 + .5 * offset;
+      const depth = 21 - 10 * row + (offset - 22) * .12;
+      it.X = (depth + dx) / 2; it.Y = (depth - dx) / 2;
+      it.front = 'py';
+    } else {
+      it.X = it.x;
+      it.Y = line.S + (li === 15 ? 15 : 0);
+    }
+    it.lod = b.lod = far ? 2 : 1;
+    b.w = Math.round(b.w * scale * 2) / 2;
+    b.d = Math.round(b.d * scale * 2) / 2;
+    it.Y -= b.d;
+    b.toWorld = (x, y, z) => [it.X + x, it.Y + y, z];
+    const { X, Y } = it, pieces = it.pieces = [];
+    function box(x, y, z, w, d, h, material, step) {
+      const face = { t: 'mat', mat: material };
+      const p = mkBox([X+x,Y+y,z,X+x+w,Y+y+d,z+h], { px:face, py:face, pz:face }, b);
+      p.step = step; pieces.push(p);
+      return p;
+    }
+    const fh = far ? 4 : 9, h = fh * b.nf;
+    for (let f = 0; f < b.nf; f++) {
+      const wall = box(0, 0, f * fh, b.w, b.d, fh, f ? b.wall2 : b.wall, f + 1);
+      wall.faces.py = { t: 'distant', mat: f ? b.wall2 : b.wall, fh, left: X };
+    }
+    const roof = { t: 'mat', mat: b.roofMat }, wall = { t: 'mat', mat: b.wall2 };
+    const k = b.k === 2 ? 2 : 3, axis = b.gableFront ? 0 : 1;
+    const lo = axis ? Y : X, hi = lo + (axis ? b.d : b.w);
+    const ridge = h + k * (hi - lo) / 2;
+    pieces.push(PG.makePiece([
+      [1,0,0,X+b.w,'px'],[-1,0,0,-X,'nx'],[0,1,0,Y+b.d,'py'],[0,-1,0,-Y,'ny'],[0,0,-1,-h,'nz'],
+      [axis ? 0 : k,axis ? k : 0,1,h+k*hi,axis ? 'sy' : 'sx'],
+      [axis ? 0 : -k,axis ? -k : 0,1,h-k*lo,'back']
+    ], { px:wall, py:wall, sx:roof, sy:roof }, { b, X, Y, step: b.nf + 1 }));
+    if (b.chim.n || b.kind === 'smithy') {
+      const x = b.w / 2, y = b.d / 2, tip = ridge + (far ? 2 : 4);
+      box(x-.5, y-.5, h, 1, 1, tip-h, 'stone', b.nf + 2);
+      b.smoke = [b.toWorld(x, y, tip)];
+    }
+    sc.add(pieces);
+  }
+
   function town(opts = {}) {
     const seed = opts.seed || 7, N = opts.n ?? 120, time = opts.time || 'day', W = opts.W || 512, H = opts.H || 320;
     const L = townLayout(seed), T = L.T;
@@ -289,21 +352,15 @@
       }
     }
     for (const [tx, ty] of [[P[0] + 4, P[1] + 6], [P[2] - 4, P[1] + 4], [P[0] + 6, P[3] - 5]]) st.push({ type: 'tree', x: tx, y: ty, z: 0, r: 5, h: 4, seed: tx, bias: 1 });
+    // Lanterns framing the fountain and joining the front pavements.
+    for (const [x, y] of [[102,118], [119,102], [97,140], [140,97]]) lamp(sc, x, y, st);
     // lamps along the streets (light pools at dusk)
-    L.rows.forEach((rw, ri) => {
+    L.rows.forEach(rw => {
       for (let t = rw.start+6; t < rw.start+44; t += 30) {
         const street=rw.S+4, x=rw.front==='py'?t:street, ly=rw.front==='py'?street:t;
-        st.push({ type: 'grid', x, y: ly, z: 0, rows: ['g', 'k', 'k', 'k', 'k', 'k'], map: { g: ['gold', 3], k: ['ink', 2] }, bias: 1 });
-        if (time === 'dusk' && near - (x + ly) < 230) sc.lights.push([x, ly, 0, 7]);
+        if (x + ly >= 70) lamp(sc, x, ly, st);
       }
     });
-    // a few townsfolk (tiny, colour-coded): life on the plaza
-    const folk = [['blue', 'red'], ['green', 'wood'], ['red', 'ochre'], ['sage', 'blue'], ['ochre', 'green'], ['rose', 'slate']];
-    for (let i = 0; i < 9; i++) {
-      const x = P[0] + 3 + r.f() * (P[2] - P[0] - 6), y = P[1] + 3 + r.f() * (P[3] - P[1] - 6), f = folk[i % folk.length];
-      if (Math.hypot(x - fx, y - fy) < 6) continue;
-      st.push({ type: 'grid', x, y, z: 0, rows: PG.SPR.worker[i % 2], ax: 2, map: Object.assign({}, PG.SPRC, { b: [f[0], 2], h: [f[1], 1] }), bias: 1, folk: 1 });
-    }
     for (const it of items) signSprite(sc, it.b, st);
     sc.staticSprites = st;
     sc.sprites = st.slice();
@@ -343,6 +400,14 @@
     const to = b.toWorld ? b.toWorld(b.w / 2, b.d + (b.jetty ? 2.5 : 2), 0) : [it.X + b.w / 2, it.Y + b.d + 2, 0];
     return { it, b, pcs, t0, dur, walk, steps, stepT, anchor, top, from: from || [to[0] + 30, to[1], 0], to, end: t0 + dur };
   }
+  // Only compress the waits. Short sites need room for the last pop and
+  // its neighbouring part, even when a recording requests 30× playback.
+  function tempo(site, speed) {
+    const interval = (.92 * site.dur - site.walk) / Math.max(1, site.steps.length - 1);
+    return { walk: Math.max(1.20, site.walk / speed),
+      buildSpeed: Math.min(speed, interval / .40, site.dur * .08 / .36) };
+  }
+
   function popScale(tau) {
     // squash & stretch keyframes: 0 -> 1.24 -> 0.88 -> 1.05 -> 1
     const K = [[0, 0.0], [0.32, 1.24], [0.56, 0.88], [0.78, 1.05], [1, 1]];
@@ -350,7 +415,7 @@
     return 1;
   }
   // Apply the site state at sim time `t` (seconds) to its pieces and push its sprites. `speed` = sim s per wall s.
-  function siteFrame(site, t, speed, sc) {
+  function siteFrame(site, t, speed, sc, still = false) {
     const sp = Math.max(1, speed);
     const done = t >= site.end;
     for (const p of site.pcs) {
@@ -359,7 +424,7 @@
       const tk = site.stepT[p.step];
       if (t < tk) { p.ghost = true; continue; }
       const wall = (t - tk) / sp, tau = wall / POP;
-      if (tau < 1) {
+      if (!still && tau < 1) {
         const a = site.anchor[p.step], sz = Math.max(0.02, popScale(tau)), sxy = Math.max(0.84, Math.min(1.18, 1 / Math.sqrt(Math.max(sz, 0.5))));
         p.anim = { ax: (a[0] + a[3]) / 2, ay: (a[1] + a[4]) / 2, az: a[2], sx: sxy, sy: sxy, sz };
       }
@@ -368,25 +433,26 @@
     const spr = sc.sprites;
     // dust puffs ring the base of each part as it lands
     for (const s of site.steps) {
-      const wall = (t - site.stepT[s]) / sp; if (wall < 0 || wall > DUST) continue;
-      const a = site.anchor[s], f = wall / DUST, n = 10;
+      const wall = (t - site.stepT[s]) / sp; if (still || wall < 0 || wall > DUST) continue;
+      const a = site.anchor[s], f = wall / DUST, n = site.b.lod === 2 ? 6 : 10;
       for (let k = 0; k < n; k++) {
         const ang = k / n * Math.PI * 2 + s, cx = (a[0] + a[3]) / 2, cy = (a[1] + a[4]) / 2;
         const rx = (a[3] - a[0]) / 2 + 0.5 + f * 3, ry = (a[4] - a[1]) / 2 + 0.5 + f * 3;
-        spr.push({ type: 'puff', x: cx + Math.cos(ang) * rx, y: cy + Math.sin(ang) * ry, z: a[2] + 1 + f * 4, r: 1.6 + f * 2.2, a: f < 0.5 ? 1 : 1 - (f - 0.5) * 1.8, c: C('cream', 4), c2: C('path', 3), bias: 2 });
+        spr.push({ type: 'puff', x: cx + Math.cos(ang) * rx, y: cy + Math.sin(ang) * ry, z: a[2] + 1 + f * 4, r: (1.6 + f * 2.2) * (n === 6 ? .6 : 1), a: f < 0.5 ? 1 : 1 - (f - 0.5) * 1.8, c: C('cream', 4), c2: C('path', 3), bias: 2 });
       }
     }
     // worker: walk in, then hammer until done; one spark per hit
     if (!done) {
       const wt = (t - site.t0) / Math.max(0.001, site.walk), wall = (t - site.t0) / sp;
       let x, y, fr;
-      if (wt < 1) { x = site.from[0] + (site.to[0] - site.from[0]) * wt; y = site.from[1] + (site.to[1] - site.from[1]) * wt; fr = Math.floor(wall / 0.14) % 2; }
+      if (still) { [x, y] = site.to; fr = 2; }
+      else if (wt < 1) { x = site.from[0] + (site.to[0] - site.from[0]) * wt; y = site.from[1] + (site.to[1] - site.from[1]) * wt; fr = Math.floor(wall / 0.14) % 2; }
       else { x = site.to[0]; y = site.to[1]; fr = 2 + (Math.floor(wall / 0.22) % 2); }
-      spr.push({ type: 'grid', x, y, z: 0, rows: PG.SPR.worker[fr], ax: 2, bias: 2 });
+      spr.push({ type: 'grid', x, y, z: 0, rows: PG.SPR.worker[fr], ax: 2, bias: 2, lit: 1 });
       if (fr === 3) spr.push({ type: 'px', x: x - 0.6, y: y - 1.2, z: 6, col: C('glow', 3), lit: 1, bias: 3 });
     }
     // gauge above the site
-    const gw = t < site.end + 0.6 * sp;
+    const gw = still ? !done : t < site.end + 0.6 * sp;
     if (gw) {
       const cx = (site.anchor[site.steps[0]][0] + site.anchor[site.steps[0]][3]) / 2, cy = (site.anchor[site.steps[0]][1] + site.anchor[site.steps[0]][4]) / 2;
       const p = Math.min(1, (t - site.t0) / site.dur);
@@ -394,9 +460,14 @@
     }
     // finishing sparkle
     const after = (t - site.end) / sp;
-    if (after >= 0 && after < 0.6) {
+    if (!still && after >= 0 && after < 0.6) {
       const cx = (site.anchor[site.steps[0]][0] + site.anchor[site.steps[0]][3]) / 2, cy = (site.anchor[site.steps[0]][1] + site.anchor[site.steps[0]][4]) / 2;
-      for (let k = 0; k < 6; k++) { const ang = k / 6 * Math.PI * 2 + after * 6, r = 3 + after * 8; spr.push({ type: 'px', x: cx + Math.cos(ang) * r, y: cy + Math.sin(ang) * r, z: site.top + 2 + after * 6, col: C('gold', 3), lit: 1, bias: 5 }); }
+      for (let k = 0; k < 6; k++) {
+        const ang = k / 6 * Math.PI * 2 + after * 6, r = 3 + after * 8;
+        const bright = Math.abs(after - .10 - (k % 3) * .12) < .11;
+        spr.push({ type: 'grid', x: cx + Math.cos(ang) * r, y: cy + Math.sin(ang) * r, z: site.top + 2 + after * 6,
+          rows: bright ? ['.g.', 'gwg', '.g.'] : ['g'], ax: bright ? 1 : 0, ui: 1 });
+      }
     }
   }
 
@@ -459,5 +530,5 @@
     return { sc, items, sites, frame, total, speed };
   }
 
-  return { bridgePieces, townGround, lotGround, sceneFor, flatten, blit, single, test, sheet, row, rowSpecs, LABEL, town, townLayout, renderTown, smokeSprites, mkBox, duration, makeSite, siteFrame, popScale, POP, demo, cobble, addItem, siteRegion, signSprite };
+  return { tempo, hillside, lamp, bridgePieces, townGround, lotGround, sceneFor, flatten, blit, single, test, sheet, row, rowSpecs, LABEL, town, townLayout, renderTown, smokeSprites, mkBox, duration, makeSite, siteFrame, popScale, POP, demo, cobble, addItem, siteRegion, signSprite };
 });
