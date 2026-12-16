@@ -3,10 +3,10 @@
 # A bundle is needed for "로그인 시 시작" (SMAppService) and for a stable Full Disk Access entry.
 set -eu
 cd "$(dirname "$0")/.."
-swift build -c release
+swift build -c release --arch arm64 --arch x86_64
 app=.build/Sprout.app
 rm -rf "$app"
-bin=$(swift build -c release --show-bin-path)
+bin=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin/Sprout" "$app/Contents/MacOS/Sprout"
 cp -R "$bin/SproutMac_SproutTown.bundle" "$app/Contents/Resources/"
@@ -19,8 +19,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleName</key><string>Sprout</string>
   <key>CFBundleExecutable</key><string>Sprout</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>0.2.0</string>
+  <key>CFBundleVersion</key><string>2</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
 </dict>

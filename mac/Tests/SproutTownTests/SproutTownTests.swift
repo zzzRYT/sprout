@@ -61,13 +61,12 @@ final class GeneratorTests: XCTestCase {
         XCTAssertEqual(town.built, 300)
     }
 
-    /// Variant A timings from the art study: photo studio 1 run lands at 2.20 s and hands off at 2.46 s; 30 files
-    /// still fly five bundles and hand off at 2.60 s.
+    /// A direct variant A flight uses exactly one bundle per file, staggered by 0.14 s.
     func testDeliveryHandoff() {
         let engine = PixelEngine()
-        XCTAssertEqual(engine.handoff(.photoStudio, count: 1), 2.46, accuracy: 1e-9)
-        XCTAssertEqual(engine.handoff(.photoStudio, count: 30), 2.60, accuracy: 1e-9)
-        XCTAssertEqual(engine.handoff(.cottage, count: 1), 2.32, accuracy: 1e-9)
+        XCTAssertEqual(engine.handoff(.photoStudio, count: 1), 2.04, accuracy: 1e-9)
+        XCTAssertEqual(engine.handoff(.photoStudio, count: 30), 6.10, accuracy: 1e-9)
+        XCTAssertEqual(engine.handoff(.cottage, count: 1), 2.04, accuracy: 1e-9)
     }
 
     func testFitCoversTheDisplayAtAnIntegerScale() {

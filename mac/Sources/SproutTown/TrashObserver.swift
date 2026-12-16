@@ -13,6 +13,7 @@ public final class TrashObserver {
 
     private let directories: () -> [URL]
     private let quiet: TimeInterval
+    private let onChange: () -> Void
     private let onNew: ([TownState.Item]) -> Void
     /// Baseline per Trash folder listed by the last scan; a folder without one is only baselined.
     private var known: [URL: Set<FileKey>] = [:]
@@ -22,24 +23,43 @@ public final class TrashObserver {
     /// ~/.Trash plus the current user's .Trashes folder on each mounted volume.
     public static var defaultDirectories: [URL] {
         let volumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? []
-        return directories(home: FileManager.default.homeDirectoryForCurrentUser, volumes: volumes.filter { $0.path != "/" })
+        let fm = FileManager.default
+        let home = fm.urls(for: .trashDirectory, in: .userDomainMask).first
+            ?? fm.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true)
+        return [home] + volumeDirectories(volumes.filter { $0.path != "/" })
     }
 
     /// Explicit `isDirectory`, so a folder's URL (the baseline key) is the same before and after it exists.
     static func directories(home: URL, volumes: [URL]) -> [URL] {
         [home.appendingPathComponent(".Trash", isDirectory: true)]
-            + volumes.map { $0.appendingPathComponent(".Trashes/\(getuid())", isDirectory: true) }
+            + volumeDirectories(volumes)
+    }
+
+    private static func volumeDirectories(_ volumes: [URL]) -> [URL] {
+        volumes.map { $0.appendingPathComponent(".Trashes/\(getuid())", isDirectory: true) }
     }
 
     /// `directories` is read again on every scan, so volumes mounted later are picked up.
     public init(directories: @escaping @autoclosure () -> [URL] = TrashObserver.defaultDirectories,
-                quiet: TimeInterval = 2, onNew: @escaping ([TownState.Item]) -> Void) {
+                quiet: TimeInterval = 2, onChange: @escaping () -> Void = {}, onNew: @escaping ([TownState.Item]) -> Void) {
         self.directories = directories
         self.quiet = quiet
+        self.onChange = onChange
         self.onNew = onNew
     }
 
     deinit { stop() }
+
+    /// Retry only a disconnected watch. Re-baselining a running stream
+    /// would silently absorb new items during the two-second quiet period.
+    public func refreshAccess() -> Bool {
+        guard let home = directories().first, let handle = opendir(home.path) else {
+            stop()
+            return false
+        }
+        closedir(handle)
+        return stream != nil || start()
+    }
 
     /// Takes the baseline and starts FSEvents. false when the first (home) Trash can't be listed,
     /// which without Full Disk Access is the normal case.
@@ -56,16 +76,23 @@ public final class TrashObserver {
         stream = FSEventStreamCreate(nil, { _, info, count, paths, flags, _ in
             let observer = Unmanaged<TrashObserver>.fromOpaque(info!).takeUnretainedValue()
             let paths = paths.assumingMemoryBound(to: UnsafePointer<CChar>.self)
-            let trash = observer.directories().map(\.path)
+            let trash = observer.directories().map { ($0.path as NSString).standardizingPath }
             let mounts = UInt32(kFSEventStreamEventFlagMount | kFSEventStreamEventFlagUnmount)
             if (0..<count).contains(where: { i in
-                flags[i] & mounts != 0 || trash.contains { String(cString: paths[i]).hasPrefix($0) }
+                if flags[i] & mounts != 0 { return true }
+                let path = (String(cString: paths[i]) as NSString).standardizingPath
+                return trash.contains { path == $0 || path.hasPrefix($0 + "/") }
             }) { observer.changed() }
-        }, &context, [home.path, "/Volumes"] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.5,
+        }, &context, [home.path, "/Volumes"] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.25,
            FSEventStreamCreateFlags(kFSEventStreamCreateFlagNone))
         guard let stream else { return false }
         FSEventStreamSetDispatchQueue(stream, .main)
-        FSEventStreamStart(stream)
+        guard FSEventStreamStart(stream) else {
+            FSEventStreamInvalidate(stream)
+            FSEventStreamRelease(stream)
+            self.stream = nil
+            return false
+        }
         return true
     }
 
@@ -82,8 +109,12 @@ public final class TrashObserver {
     /// One cleanup is a run of Trash changes followed by `quiet` seconds without one; only then is the
     /// Trash rescanned, so a long Finder move is one report and the per-cleanup cap applies to all of it.
     func changed() {
+        if pending == nil { onChange() }
         pending?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.rescan() }
+        let work = DispatchWorkItem { [weak self] in
+            self?.pending = nil
+            self?.rescan()
+        }
         pending = work
         DispatchQueue.main.asyncAfter(deadline: .now() + quiet, execute: work)
     }

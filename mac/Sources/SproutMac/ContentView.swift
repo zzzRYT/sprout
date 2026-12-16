@@ -5,12 +5,31 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
     @State var tab = 0
+    var showTutorial = true
 
     var body: some View {
-        TabView(selection: $tab) {
-            TownTab(town: model.mine, isDemo: false).tabItem { Text("내 마을") }.tag(0)
-            TownTab(town: model.demo, isDemo: true).tabItem { Text("예시 마을") }.tag(1)
-            ReviewTab().tabItem { Text("다운로드 검토") }.tag(2)
+        VStack(spacing: 12) {
+            if showTutorial && model.needsTutorial {
+                FirstRunView(town: model.mine)
+            } else {
+                HStack(spacing: 18) {
+                    WallpaperControls()
+                    Spacer()
+                    Menu("설정") { AppOptions() }
+                        .fixedSize()
+                }
+                HStack {
+                    Label(model.wallpaperStatus, systemImage: "desktopcomputer")
+                    Spacer()
+                    Text("창을 닫아도 계속 실행돼요. Sprout을 다시 열면 이 창이 나타나요.")
+                }
+                .font(.callout).foregroundStyle(.secondary)
+                TabView(selection: $tab) {
+                    TownTab(town: model.mine, isDemo: false).tabItem { Text("내 마을") }.tag(0)
+                    TownTab(town: model.demo, isDemo: true).tabItem { Text("예시 마을") }.tag(1)
+                    ReviewTab().tabItem { Text("다운로드 검토") }.tag(2)
+                }
+            }
         }
         .padding()
         .frame(minWidth: 700, minHeight: 520)
@@ -18,10 +37,14 @@ struct ContentView: View {
 }
 
 struct TownCanvas: NSViewRepresentable {
-    let town: TownModel
+    @ObservedObject var town: TownModel
     let preview: Bool
-    func makeNSView(context: Context) -> TownView { TownView { [town] in town } }
-    func updateNSView(_ view: TownView, context: Context) { view.showConstructionPreview(preview) }
+    var tutorial = false
+    func makeNSView(context: Context) -> TownView { TownView(tutorial: tutorial) { [town] in town } }
+    func updateNSView(_ view: TownView, context: Context) {
+        view.showConstructionPreview(preview)
+        view.reschedule()
+    }
 }
 
 struct TownTab: View {
@@ -32,10 +55,6 @@ struct TownTab: View {
     @State private var preview = false
 
     var body: some View {
-        if !isDemo && !model.trashAccess { AccessGuide() } else { townView }
-    }
-
-    private var townView: some View {
         VStack(alignment: .leading, spacing: 10) {
             TownCanvas(town: town, preview: preview)
                 .aspectRatio(CGFloat(PixelEngine.width) / CGFloat(PixelEngine.height), contentMode: .fit)
@@ -44,7 +63,18 @@ struct TownTab: View {
             Text(isDemo ? "예시 마을은 내 파일과 연결되지 않아요. 합성 입력으로만 자라요."
                         : "Finder에서 휴지통으로 버린 파일과 폴더만 종류와 크기로 세어 마을에 반영해요(폴더는 통째로 1개). Sprout은 파일을 옮기거나 지우지 않고, 이름·경로도 저장하지 않아요. 휴지통에서 되돌려도 지은 집은 그대로예요.")
                 .foregroundStyle(.secondary)
-            if !isDemo, let result = model.lastTrashResult { Text(result).foregroundStyle(.secondary) }
+            if !isDemo {
+                HStack {
+                    Text("다음 굴뚝집  \(town.state.accepted % 3)/3").bold()
+                    if let result = model.lastTrashResult { Text(result) }
+                    Spacer()
+                    TrashConnection()
+                }
+                if !model.trashAccess {
+                    Text("전체 디스크 접근에서 Sprout을 켜세요. 연결되면 그때부터 새로 버린 항목만 세어요.")
+                        .foregroundStyle(.secondary)
+                }
+            }
             if isDemo {
                 HStack {
                     Button(preview ? "예시 마을로 돌아가기" : "별빛 공사 보기") {
@@ -65,25 +95,6 @@ struct TownTab: View {
                 }
             }
         }
-    }
-}
-
-struct AccessGuide: View {
-    @EnvironmentObject private var model: AppModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("휴지통을 읽으려면 전체 디스크 접근 권한이 필요해요").font(.title2.bold())
-            Text("내 마을은 Finder에서 휴지통으로 버린 파일·폴더의 종류와 크기만 세어 자라요. macOS는 휴지통 목록을 보호하기 때문에 권한이 있어야 읽을 수 있어요. Sprout은 파일을 옮기거나 지우지 않아요.")
-            Text("1. 시스템 설정 › 개인정보 보호 및 보안 › 전체 디스크 접근을 열어요.\n2. Sprout(터미널에서 실행했다면 그 터미널 앱)을 켜요.\n3. 아래 [다시 확인]을 눌러요.")
-            Text("권한이 없는 동안 배경화면은 예시 마을을 보여 줘요.").foregroundStyle(.secondary)
-            HStack {
-                Button("시스템 설정 열기") { model.openFullDiskAccessSettings() }
-                Button("다시 확인") { model.checkTrashAccess() }
-            }
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

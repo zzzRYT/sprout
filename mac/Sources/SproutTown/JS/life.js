@@ -183,7 +183,7 @@
     const sprites = [];
     for (let id = 0; id < population; id++) {
       if (busy.has(id)) continue;
-      const lane = paths[id % paths.length], pace = 4.6 + 2.6 * ihash(seed, id, 21);
+      const lane = paths[id % paths.length], pace = 6.8 + 2.6 * ihash(seed, id, 21);
       const legs = lane.map(([x, y], i) => {
         const [X, Y] = lane[(i + 1) % lane.length], dx = X - x, dy = Y - y;
         const duration = Math.hypot(dx, dy) / pace;
@@ -195,11 +195,17 @@
       for (const leg of legs) {
         const { dx, dy, duration, wait } = leg;
         if (clock >= duration + wait) { clock -= duration + wait; continue; }
-        const u = Math.min(1, clock / duration), frame = u === 1 ? 0 : Math.floor(clock * pace * 1.35) % 4;
+        // Ease into and out of stops in continuous world coordinates.
+        // Only the sprite painter rounds the projected position to a pixel.
+        const t = Math.min(1, clock / duration), ramp = Math.min(.2, .16 / duration);
+        const travel = t < ramp ? .5*t*t/ramp : t > 1-ramp ?
+          1-ramp - .5*(1-t)*(1-t)/ramp : t - .5*ramp;
+        const u = travel / (1-ramp), phase = u * duration * pace * 1.25;
+        const frame = t === 1 ? 0 : Math.floor(phase) % 4;
         const x = leg.x + dx * u, y = leg.y + dy * u;
         const [coat, shade, hat] = coats[id % coats.length];
         const map = { ...P.SPRC, b: [coat, shade], h: [hat, 2] };
-        sprites.push({ type: 'grid', x, y, z: frame === 2 ? 1 : 0, ax: 3, rows: (dx < dy ? left : stride)[frame],
+        sprites.push({ type: 'grid', x, y, z: t === 1 ? 0 : .38*(1-Math.cos(phase*Math.PI)), ax: 3, rows: (dx < dy ? left : stride)[frame],
           map, bias: 2, lit: 1 });
         break;
       }

@@ -23,18 +23,22 @@ public struct Delivery {
 }
 
 public extension TownState {
-    /// Credits a cleanup whose materials fly from the Trash to the first building it orders (else the newest one
-    /// still being built); buildings it orders start only once the materials have landed.
+    /// One real, short build for a new town. Bypass the cleanup ledger entirely.
+    mutating func startFirstCottage(at now: Date, flyingWith engine: PixelEngine) -> Delivery? {
+        guard buildings.isEmpty else { return nil }
+        advance(to: now)
+        let delivery = Delivery(start: clock, count: 3, target: 0)
+        order(.cottage, .s, delivery: engine.handoff(.cottage, count: delivery.count), starter: true)
+        startQueued(at: clock)
+        return delivery
+    }
+
+    /// One incoming parcel per credited item. A cottage and a shop can
+    /// share the same threshold-crossing item without a second launch.
     mutating func accept(_ items: [Item], at now: Date, flyingWith engine: PixelEngine) -> (credited: Int, delivery: Delivery?) {
-        var probe = self
-        let n = probe.accept(items, at: now)
-        guard n > 0 else {
-            self = probe
-            return (0, nil)
-        }
-        let target = probe.buildings.indices.dropFirst(buildings.count).first ?? buildings.lastIndex { !$0.done }
-        accept(items, at: now, delivery: engine.handoff(target.map { probe.buildings[$0].design.kind }, count: n))
-        return (n, Delivery(start: now, count: n, target: target))
+        let index = buildings.count
+        let n = credit(items, at: now, delivery: 0, calendar: .current, firstArrival: engine.arrival)
+        return (n, n == 0 ? nil : Delivery(start: now, count: n, target: index < buildings.count ? index : nil))
     }
 }
 
@@ -45,6 +49,8 @@ public final class PixelEngine {
     public static let height = 320
 
     private let engine: JSValue
+    private var lastLedger: [Building]?
+    var arrival: TimeInterval { engine.invokeMethod("arrival", withArguments: []).toDouble() }
     private let palette: [UInt32]
 
     public init() {
@@ -102,26 +108,54 @@ public final class PixelEngine {
     public func frame(_ town: TownState, deliveries: [Delivery] = [], at now: Date, width: Int, height: Int,
                       dusk: Bool, reduceMotion: Bool, highlight: Int? = nil, replay: (start: Date, speed: Double)? = nil) -> PixelImage {
         let t = replay == nil ? max(now, town.clock) : now
-        let input: [String: Any] = [
+        var input: [String: Any] = [
             "W": width, "H": height, "time": dusk ? "dusk" : "day", "now": t.timeIntervalSince1970, "reduce": reduceMotion,
             "replay": replay.map { ["start": $0.start.timeIntervalSince1970, "speed": $0.speed] } ?? NSNull(),
             "townSeed": town.key.prefix(4).reduce(0) { $0 << 8 | Int($1) } % 100_000,
             "population": town.population, "highlight": highlight ?? 0,
             "collapseDuration": Rules.collapseDuration,
-            "buildings": town.buildings.map { b -> [String: Any] in
-                ["kind": b.design.kind.art, "size": b.design.size, "seed": b.design.seed, "worker": b.worker ?? -1,
-                 "lot": b.lot, "serial": b.serial, "selectable": b.canDemolish,
-                 "demolition": b.demolition.map { $0.timeIntervalSince1970 } ?? NSNull(),
-                 "start": b.start.map { $0.timeIntervalSince1970 } ?? NSNull()]
-            },
-            "flights": deliveries.map { run -> [String: Any] in
+            "flights": deliveries.filter { run in
+                run.target.map { town.buildings[$0].isStarter == true } ?? false
+            }.map { run -> [String: Any] in
                 ["start": run.start.timeIntervalSince1970, "count": run.count,
                  "target": run.target.map { town.buildings[$0].lot } ?? -1,
                  "kind": run.target.map { town.buildings[$0].design.kind.art } ?? "cottage"]
             },
         ]
+        // Streets rarely change. Keep their immutable descriptions in the JS
+        // context across display callbacks instead of encoding every house at 60 Hz.
+        if lastLedger != town.buildings {
+            lastLedger = town.buildings
+            input["buildings"] = town.buildings.map { b -> [String: Any] in
+                ["kind": b.design.kind.art, "size": b.design.size, "seed": b.design.seed, "worker": b.worker ?? -1,
+                 "starterDuration": b.isStarter == true ? b.duration : 0,
+                 "through": b.street?.through ?? 0, "frozen": b.street?.time.timeIntervalSince1970 ?? 0,
+                 "supplied": b.supplied == true, "ordered": b.ordered.timeIntervalSince1970,
+                 "business": b.design.kind.rawValue,
+                 "lot": b.lot, "serial": b.serial, "selectable": b.canDemolish,
+                 "demolition": b.demolition.map { $0.timeIntervalSince1970 } ?? NSNull(),
+                 "start": b.start.map { $0.timeIntervalSince1970 } ?? NSNull()]
+            }
+        }
+        if let parcels = town.parcels {
+            input["stock"] = [
+                "total": town.accepted, "hold": TownState.hold, "transfer": TownState.transfer,
+                "shops": BuildingKind.allCases.filter { town.perKind[$0] != nil }.map {
+                    ["id": $0.rawValue, "art": $0.art, "total": town.perKind[$0]!] as [String: Any]
+                },
+                "incoming": parcels.map {
+                    ["number": $0.number, "kind": $0.kind?.rawValue ?? "", "land": $0.arrival.timeIntervalSince1970] as [String: Any]
+                }
+            ] as [String: Any]
+        }
         let json = String(data: try! JSONSerialization.data(withJSONObject: input), encoding: .utf8)!
         return pixels(engine.invokeMethod("frame", withArguments: [json]), width, height)
+    }
+
+    /// Render a completed building by itself, without occluders, moving
+    /// sprites, or shadows cast by other buildings. Uses the last frame's pieces.
+    func isolatedSprite(serial: Int) -> PixelImage {
+        pixels(engine.invokeMethod("sprite", withArguments: [serial]), 160, 192)
     }
 
     private func pixels(_ buffer: JSValue, _ width: Int, _ height: Int) -> PixelImage {

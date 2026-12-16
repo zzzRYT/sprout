@@ -83,22 +83,37 @@
     return b;
   }
 
-  // Regenerates one street line from its saved buildings.
-  function bake(li, members, list) {
-    const L = line(li), old = E.lines[li], items = members.map(n => {
-      const b = lotDesign(list[n]);
-      b.uid = n + 1;
-      return { n, b, x: E.placed[n].x, front: L.front };
-    });
-    const occupied = items.filter(it => !list[it.n].gone);
-    P.adapt(occupied, { gh: 24, fh: 19 });
-    if (occupied.length) occupied.at(-1).b.corner = true;
-    for (const it of items) if (list[it.n].gone) P.adapt([it]);
-    if (L.passage && items.length >= 2 && !list[items[0].n].gone && !list[items[1].n].gone &&
-        items[1].x > items[0].x + items[0].b.w && items[0].b.nf > 1) {
-      items[0].b.overAlley = true;
-      items[0].bridge = { width: items[1].x - items[0].x - items[0].b.w };
+  // Adapt a private copy of the row for each address. The generator can
+  // change both sides of a shared roof, so keep only the requested house.
+  // The saved ledger cut reconstructs the row even after demolition/reuse.
+  function designAt(n, members, list, L) {
+    const d = list[n], row = [];
+    for (const m of members) {
+      let history = list[m].history;
+      if (d.through) {
+        history = history.filter((h, i) => h.serial <= d.through &&
+          (!i || (h.start != null && h.start <= d.frozen)));
+      }
+      if (!history.length) continue;
+      const other = history.at(-1);
+      if (m !== n && (d.through ? other.demolition != null && other.demolition <= d.frozen : list[m].gone)) continue;
+      const b = lotDesign({history});
+      b.uid = m + 1;
+      row.push({ n: m, b, x: E.placed[m].x, front: L.front });
     }
+    P.adapt(row, { gh: 24, fh: 19 });
+    row.at(-1).b.corner = true;
+    const [a, b] = row;
+    if (L.passage && b && a.n === members[0] && b.n === members[1] &&
+        b.x > a.x + a.b.w && a.b.nf > 1) {
+      a.b.overAlley = true;
+      a.bridge = { width: b.x - a.x - a.b.w };
+    }
+    return row.find(it => it.n === n);
+  }
+
+  function bake(li, members, list) {
+    const L = line(li), old = E.lines[li], items = members.map(n => designAt(n, members, list, L));
     const gone = new Set(old ? old.items.flatMap(it => it.pieces.concat(it.rubble)) : []);
     E.sc.pieces = E.sc.pieces.filter(p => !gone.has(p));
     for (const it of items) {
@@ -140,7 +155,7 @@
       fixed: sc.staticSprites.filter(s => s.type !== 'tree') };
   }
 
-  const signature = d => [d.kind, d.size, d.seed, d.demolition, d.gone].join(':');
+  const signature = d => [d.kind, d.size, d.seed, d.through, d.frozen, d.demolition, d.gone].join(':');
   const sig = (members, list) => members.map(n => signature(list[n])).join(',');
 
   // Applies the saved list: rebakes changed lines, then the whole canvas once on a fresh setup.
@@ -187,7 +202,7 @@
     }
     let site = E.sites[n];
     if (!site || site.orderedStart !== d.start || site.replaySpeed !== replay?.speed) {
-      site = E.sites[n] = S.makeSite(it, d.start);
+      site = E.sites[n] = S.makeSite(it, d.start, undefined, d.starterDuration);
       site.orderedStart = d.start;
       site.replaySpeed = replay?.speed;
       if (replay && d.start >= replay.start) {
@@ -267,7 +282,7 @@
       const prev = lots[d.lot];
       if (prev && (d.start == null || now < d.start)) continue;
       d.history = prev ? prev.history : [];
-      d.history.push({ kind: d.kind, size: d.size, seed: d.seed });
+      d.history.push({ kind: d.kind, size: d.size, seed: d.seed, serial: d.serial, start: d.start, demolition: d.demolition });
       d.gone = d.demolition != null && now >= d.demolition && (reduce || now - d.demolition >= root.Collapse.swap);
       lots[d.lot] = d;
     }
@@ -296,9 +311,22 @@
     }
   }
 
+  function sprite(serial) {
+    const it = E.items[E.selectable.indexOf(serial)];
+    const centre = it.b.toWorld(it.b.w/2, it.b.d/2, 0);
+    const scene = new P.Scene(160, 192, Math.round(80 - 2*(centre[0]-centre[1])), Math.round(158-centre[0]-centre[1]));
+    scene.add(it.pieces);
+    const rr = P.render(scene);
+    P.post(scene, rr, { sprites: false });
+    for (let i = 0; i < rr.final.length; i++) if (rr.bid[i] !== it.b.uid) rr.final[i] = P.C('sky', 3);
+    return rr.final;
+  }
+
+  let ledger = [];
   function frame(json) {
     const o = JSON.parse(json), now = o.now;
-    const list = o.buildings = occupants(o.buildings, now, o.reduce);
+    if (o.buildings) ledger = o.buildings;
+    const list = o.buildings = occupants(ledger, now, o.reduce);
     if (o.replay) o.replay.free = [];
     sync(o);
     E.selectable = list.map(d => d.selectable ? d.serial : 0);
@@ -324,6 +352,15 @@
     Life.ambience(sc, E.rr, buf, t);
     P.overlay(sc, E.rr, buf);
     if (o.highlight) highlight(buf, o.highlight);
+    if (o.stock) {
+      F.stock(buf, [sc.w, sc.h], o.stock, now, o.reduce, ledger, d => {
+        const it = E.items[d.lot], site = list[d.lot].serial === d.serial && E.sites[d.lot];
+        const p = site ? site.to : it.b.toWorld(it.b.w/2, it.b.d + 2, 0);
+        const to = landing(sc.ox + 2*(p[0]-p[1]), sc.oy + p[0]+p[1]);
+        const used = site ? site.steps.filter(s => now >= site.stepT[s] + .15).length / site.steps.length : 0;
+        return { to, used };
+      });
+    }
     for (const f of o.flights) flightFrame(buf, f, o);
     for (const k of E.flights.keys()) if (!o.flights.some(f => f.start === k)) E.flights.delete(k);
     return buf;
@@ -342,5 +379,5 @@
   function palette() { return P.RGB; }
   function handoff(kind, count) { return F.plan(FLIGHT, kind, count, [0, 0], [0, 0]).handoff; }
 
-  root.SproutEngine = { frame, pick, squareFrame, palette, handoff, place, line: n => Object.assign({}, line(n)) };
+  root.SproutEngine = { frame, sprite, arrival: () => .22 + F.variants.comet.duration, pick, squareFrame, palette, handoff, place, line: n => Object.assign({}, line(n)) };
 })(this);

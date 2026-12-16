@@ -11,6 +11,47 @@ final class WallpaperController {
     private let town: @MainActor () -> TownModel
     private var enabled = false
     private var exitEdit: (() -> Void)?
+    private var badges: [NSView] = []
+    private var dismissal: DispatchWorkItem?
+
+    func refresh() {
+        for window in windows { (window.contentView as? TownView)?.renderFrame() }
+    }
+
+    // Show each receipt even on a static, low-power desktop. It never
+    // takes focus or stores file names, and is absent from PNG exports.
+    func showFeedback(_ message: String) {
+        clearFeedback()
+        guard enabled else { return }
+        for window in windows {
+            guard let view = window.contentView else { continue }
+            let text = NSTextField(labelWithString: message)
+            text.font = .systemFont(ofSize: 15, weight: .semibold)
+            text.textColor = NSColor(srgbRed: 1, green: 0.93, blue: 0.68, alpha: 1)
+            let badge = NSStackView(views: [text])
+            badge.edgeInsets = NSEdgeInsets(top: 10, left: 16, bottom: 10, right: 16)
+            badge.wantsLayer = true
+            badge.layer?.backgroundColor = NSColor(srgbRed: 0.10, green: 0.12, blue: 0.21, alpha: 0.96).cgColor
+            badge.layer?.cornerRadius = 6
+            view.addSubview(badge)
+            badge.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                badge.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+                badge.topAnchor.constraint(equalTo: view.topAnchor, constant: 104)
+            ])
+            badges.append(badge)
+        }
+        let work = DispatchWorkItem { [weak self] in self?.clearFeedback() }
+        dismissal = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 9, execute: work)
+    }
+
+    private func clearFeedback() {
+        dismissal?.cancel()
+        dismissal = nil
+        badges.forEach { $0.removeFromSuperview() }
+        badges = []
+    }
 
     func setEditing(_ exit: (() -> Void)?) {
         exitEdit = exit
@@ -39,6 +80,7 @@ final class WallpaperController {
     }
 
     private func rebuild() {
+        clearFeedback()
         windows.forEach { $0.orderOut(nil) }
         windows = []
         guard enabled else { return }
@@ -48,12 +90,41 @@ final class WallpaperController {
             window.isReleasedWhenClosed = false
             window.hasShadow = false
             window.backgroundColor = .black
-            window.contentView = TownView(town: town)
+            window.contentView = TownView(desktop: true, town: town)
             window.setFrame(screen.frame, display: false)
             configure(window)
             window.orderFrontRegardless()
             windows.append(window)
         }
+    }
+
+    /// Confirm a negative AppKit visibility report using only layer,
+    /// opacity and geometry. A full-screen transparent desktop icon layer
+    /// or menu bar cannot hide a wallpaper. No pixels or titles are read.
+    static func covered(_ window: NSWindow) -> Bool {
+        guard let windowID = CGWindowID(exactly: window.windowNumber),
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow, .excludeDesktopElements],
+                                                    windowID) as? [[String: Any]] else { return false }
+        let origin = NSScreen.screens.first?.frame.maxY ?? 0
+        var remaining = [CGRect(x: window.frame.minX, y: origin - window.frame.maxY,
+                                width: window.frame.width, height: window.frame.height)]
+        for info in list {
+            guard let level = info[kCGWindowLayer as String] as? Int, level >= 0,
+                  let opacity = info[kCGWindowAlpha as String] as? Double, opacity >= 0.99,
+                  let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { continue }
+            remaining = remaining.flatMap { area -> [CGRect] in
+                let cut = area.intersection(rect)
+                if cut.isEmpty { return [area] }
+                return [CGRect(x: area.minX, y: area.minY, width: area.width, height: cut.minY - area.minY),
+                        CGRect(x: area.minX, y: cut.maxY, width: area.width, height: area.maxY - cut.maxY),
+                        CGRect(x: area.minX, y: cut.minY, width: cut.minX - area.minX, height: cut.height),
+                        CGRect(x: cut.maxX, y: cut.minY, width: area.maxX - cut.maxX, height: cut.height)]
+                    .filter { !$0.isEmpty }
+            }
+            if remaining.isEmpty { return true }
+        }
+        return false
     }
 
     /// Renders the current town once per display at native pixels and sets it as the static desktop picture.

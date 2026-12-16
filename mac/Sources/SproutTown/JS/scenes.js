@@ -383,10 +383,10 @@
   // of wall-clock time, so the tempo feels snappy at any speed; `speed` only compresses the waits.
   const POP = 0.35, DUST = 0.6;
   function duration(b) { return b.kind === 'cottage' ? 60 : { S: 180, M: 240, L: 300 }[b.size]; }
-  function makeSite(it, t0, from) {
+  function makeSite(it, t0, from, starterDuration) {
     const b = it.b, pcs = it.pieces;
     const steps = [...new Set(pcs.map(p => p.step))].sort((a, c) => a - c);
-    const dur = duration(b), walk = Math.min(0.08 * dur, 8);
+    const dur = starterDuration || duration(b), walk = starterDuration ? 1.2 : Math.min(0.08 * dur, 8);
     const stepT = {};
     steps.forEach((s, k) => { stepT[s] = t0 + walk + (dur * 0.92 - walk) * (steps.length === 1 ? 0 : k / (steps.length - 1)); });
     // anchor per step: bottom centre of that step's pieces

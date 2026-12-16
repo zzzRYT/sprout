@@ -16,35 +16,84 @@ final class AppModel: ObservableObject {
             .appendingPathComponent("Sprout", isDirectory: true)
     }
 
-    /// Grows only from files the user moved to the Trash in Finder; starts as a plaza and one resident.
+    /// The starter cottage is free. Further orders come from Finder cleanups.
     let mine: TownModel
     /// Separate store with fixed synthetic input; never fed from real files.
     let demo: TownModel
+    @Published private(set) var needsTutorial: Bool
 
     init(support: URL = AppModel.supportDirectory) {
         mine = TownModel(url: support.appendingPathComponent("town.json")) {
             TownState(key: TownState.randomKey(), now: Date())
         }
+        let first = mine.state.buildings.first
+        needsTutorial = first == nil || (first?.isStarter == true && !UserDefaults.standard.bool(forKey: "tutorialCompleted"))
+        let defaults = UserDefaults.standard
+        wallpaperOn = defaults.object(forKey: "wallpaperOn") == nil ? first != nil : defaults.bool(forKey: "wallpaperOn")
         demo = TownModel(url: support.appendingPathComponent("demo-town.json")) {
             TownState.demo(now: Date())
         }
     }
 
-    private lazy var wallpaper = WallpaperController { [unowned self] in town(wallpaperShows) }
+    private lazy var wallpaper = WallpaperController { [unowned self] in town(wallpaperTown) }
 
     @Published private(set) var trashAccess = false
     @Published private(set) var lastTrashResult: String?
 
-    /// Each report is one cleanup (Trash changes followed by a quiet period); caps of 30 per cleanup and 60 per day apply.
-    private lazy var trash = TrashObserver { [unowned self] items in
-        MainActor.assumeIsolated {
-            let n = mine.accept(items)
-            lastTrashResult = "휴지통에 새로 들어온 항목 \(items.count)개 중 \(n)개를 마을에 반영했어요."
+    private var accessTimer: Timer?
+
+    private lazy var trash = TrashObserver(onChange: { [weak self] in
+        MainActor.assumeIsolated { self?.wallpaper.showFeedback("휴지통 확인 중…") }
+    }) { [weak self] items in
+        MainActor.assumeIsolated { self?.received(items) }
+    }
+
+    private func received(_ items: [TownState.Item]) {
+        let start = mine.state.accepted
+        let n = mine.accept(items)
+        let count = mine.state.accepted
+        let cottages = count / 3 - start / 3
+        let result = n == 0 ? "오늘 정리 한도에 도달했어요" :
+            "+\(n)개" + (cottages > 0 ? "  ·  굴뚝집 \(cottages)채 발주" : "")
+        lastTrashResult = result
+        wallpaper.showFeedback("내 마을  ·  \(result)  ·  다음 굴뚝집 \(count % 3)/3")
+        wallpaper.refresh()
+    }
+
+    var wallpaperStatus: String {
+        guard wallpaperOn else { return "배경화면 꺼짐" }
+        return wallpaperTown == .mine ? "내 마을 표시 중" : "예시 마을 표시 중"
+    }
+
+    func beginTutorial() {
+        guard needsTutorial, mine.state.buildings.isEmpty else { return }
+        if wallpaperTown != .mine { wallpaperTown = .mine }
+        if !wallpaperOn { wallpaperOn = true }
+        do {
+            try mine.startFirstCottage()
+            wallpaper.refresh()
+            refreshStarter()
+        } catch {
+            alert("첫 집을 저장하지 못했어요. \(error.localizedDescription)")
         }
     }
 
-    /// Without Full Disk Access the Trash can't be read, so the wallpaper falls back to the example town.
-    var wallpaperShows: TownID { trashAccess ? wallpaperTown : .demo }
+    private func refreshStarter() {
+        guard let first = mine.state.buildings.first, first.isStarter == true,
+              let start = first.start, let end = first.end else { return }
+        // Keep the lesson in sync even when every window is covered.
+        for time in [start, end] where time > Date() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + time.timeIntervalSinceNow + 0.1) { [weak self] in
+                self?.mine.tick()
+                self?.wallpaper.refresh()
+            }
+        }
+    }
+
+    func finishTutorial() {
+        UserDefaults.standard.set(true, forKey: "tutorialCompleted")
+        needsTutorial = false
+    }
 
     // Never restore an interactive desktop on launch.
     @Published var editingWallpaper = false {
@@ -57,7 +106,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    @Published var wallpaperOn = UserDefaults.standard.bool(forKey: "wallpaperOn") {
+    @Published var wallpaperOn: Bool {
         didSet {
             if editingWallpaper { editingWallpaper = false }
             UserDefaults.standard.set(wallpaperOn, forKey: "wallpaperOn")
@@ -89,11 +138,23 @@ final class AppModel: ObservableObject {
     func start() {
         checkTrashAccess()
         wallpaper.setEnabled(wallpaperOn)
+        refreshStarter()
+        // A menu bar app may never become active again after System Settings.
+        // Refresh the existing watch in place, keeping its pending move batch.
+        accessTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.checkTrashAccess()
+            }
+        }
+        accessTimer?.tolerance = 0.5
     }
 
     func checkTrashAccess() {
-        if editingWallpaper { editingWallpaper = false }
-        trashAccess = trash.start()
+        let available = trash.refreshAccess()
+        guard available != trashAccess else { return }
+        trashAccess = available
+        wallpaper.refresh()
+        wallpaper.showFeedback(available ? "휴지통 연결됨  ·  다음 굴뚝집 \(mine.state.accepted % 3)/3" : "휴지통 접근 필요  ·  Sprout을 열어 확인하세요")
     }
 
     func openFullDiskAccessSettings() {
@@ -101,7 +162,7 @@ final class AppModel: ObservableObject {
     }
 
     func exportStill() {
-        let town = town(wallpaperShows)
+        let town = town(wallpaperTown)
         town.tick()
         do { try WallpaperController.exportStill(town.state) } catch {
             alert("배경화면 이미지를 설정하지 못했어요.\n\(error.localizedDescription)")
@@ -115,12 +176,49 @@ final class AppModel: ObservableObject {
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var mainWindow: NSWindow?
+    private var started = false
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Menu bar utility: no Dock icon or Cmd-Tab entry.
         NSApp.setActivationPolicy(.accessory)
+        AppModel.shared.start()
+        started = true
+        showTown()
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if started { AppModel.shared.checkTrashAccess() }
+    }
+
+    // Wallpaper windows are always visible. Reopening the app from Finder or
+    // Spotlight should still bring back the controls, even with a hidden icon.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showTown()
+        return false
+    }
+
+    func showTown() {
+        if mainWindow == nil {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 740),
+                                  styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                                  backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.title = "Sprout"
+            window.contentView = NSHostingView(rootView: ContentView().environmentObject(AppModel.shared))
+            window.collectionBehavior = .moveToActiveSpace
+            window.center()
+            mainWindow = window
+        }
         NSApp.activate(ignoringOtherApps: true)
-        MainActor.assumeIsolated { AppModel.shared.start() }
+        if let mainWindow, mainWindow.isMiniaturized { mainWindow.deminiaturize(nil) }
+        mainWindow?.makeKeyAndOrderFront(nil)
+        mainWindow?.orderFrontRegardless()
+        DispatchQueue.main.async { [weak self] in
+            guard self?.mainWindow?.isVisible == true else { return }
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 }
 
@@ -151,34 +249,44 @@ struct SproutApp: App {
     @StateObject private var model = AppModel.shared
 
     var body: some Scene {
-        Window("Sprout", id: "main") {
-            ContentView().environmentObject(model)
-        }
-        .defaultSize(width: 980, height: 700)
-
         MenuBarExtra("Sprout", systemImage: "house") {
-            MenuContent().environmentObject(model)
+            MenuContent(openTown: delegate.showTown).environmentObject(model)
         }
     }
 }
 
 struct MenuContent: View {
     @EnvironmentObject private var model: AppModel
-    @Environment(\.openWindow) private var openWindow
+    let openTown: () -> Void
 
     var body: some View {
-        Button("마을 창 열기") {
-            openWindow(id: "main")
-            NSApp.activate(ignoringOtherApps: true)
-        }
+        Button("마을 창 열기", action: openTown)
+        Text(model.wallpaperStatus)
         Divider()
+        WallpaperControls()
+        Divider()
+        AppOptions()
+    }
+}
+
+struct WallpaperControls: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
         Toggle("움직이는 배경화면", isOn: $model.wallpaperOn)
-        Toggle("배경화면 편집 모드", isOn: $model.editingWallpaper)
-            .disabled(!model.wallpaperOn)
         Picker("배경화면에 보일 마을", selection: $model.wallpaperTown) {
             Text("예시 마을").tag(TownID.demo)
-            Text(model.trashAccess ? "내 마을" : "내 마을 (전체 디스크 접근 필요)").tag(TownID.mine)
+            Text("내 마을").tag(TownID.mine)
         }
+        Toggle("배경화면 편집 모드", isOn: $model.editingWallpaper)
+            .disabled(!model.wallpaperOn)
+    }
+}
+
+struct AppOptions: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
         Button("지금 모습을 배경화면 이미지로 설정") { model.exportStill() }
         Toggle("로그인 시 시작", isOn: $model.launchAtLogin)
         Divider()

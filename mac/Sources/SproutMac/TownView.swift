@@ -30,10 +30,18 @@ final class TownModel: ObservableObject {
 
     func accept(_ items: [TownState.Item]) -> Int {
         objectWillChange.send()
-        let (n, delivery) = state.accept(items, at: Date(), flyingWith: Self.timing)
-        if let delivery { deliveries.append(delivery) }
+        let n = state.accept(items, at: Date(), flyingWith: Self.timing).credited
         save()
         return n
+    }
+
+    func startFirstCottage() throws {
+        var next = state
+        guard let delivery = next.startFirstCottage(at: Date(), flyingWith: Self.timing) else { return }
+        try next.save(to: url)
+        objectWillChange.send()
+        state = next
+        deliveries.append(delivery)
     }
 
     func demolish(_ selection: Building, at now: Date) throws -> Bool {
@@ -74,18 +82,19 @@ final class TownModel: ObservableObject {
 }
 
 /// Draws a town at an integer multiple of its logical pixels with nearest-neighbour sampling.
-/// Active construction uses the study's 20 fps. Walking and smoke use half that rate.
-/// The view pauses while the view is fully covered, slows to a status refresh in Low Power Mode, and drops to one still
-/// frame per second under Reduce Motion.
+/// The display clock presents absolute-time motion. Only final pixel positions are rounded.
 final class TownView: NSView {
     private let town: @MainActor () -> TownModel
     private let engine = PixelEngine()
     private let content = CALayer()
-    private var timer: Timer?
+    private let frames = FrameClock()
+    private var coverageTimer: Timer?
+    private let desktop: Bool
     private var previewStart: Date?
     private var tracking: NSTrackingArea?
     private(set) var editor: WallpaperEditor?
     private var canvasSize = CGSize.zero
+    private let tutorial: Bool
     private let recordingClock: (() -> Date)?
     private func clock() -> Date { recordingClock?() ?? Date() }
 
@@ -150,7 +159,9 @@ final class TownView: NSView {
         reschedule()
     }
 
-    init(recordingClock: (() -> Date)? = nil, town: @escaping @MainActor () -> TownModel) {
+    init(desktop: Bool = false, tutorial: Bool = false, recordingClock: (() -> Date)? = nil, town: @escaping @MainActor () -> TownModel) {
+        self.desktop = desktop
+        self.tutorial = tutorial
         self.recordingClock = recordingClock
         self.town = town
         super.init(frame: .zero)
@@ -168,13 +179,15 @@ final class TownView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    deinit { timer?.invalidate() }
+    deinit { coverageTimer?.invalidate() }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
-        if let window {
-            NotificationCenter.default.addObserver(self, selector: #selector(reschedule), name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didChangeScreenNotification] {
+            NotificationCenter.default.removeObserver(self, name: name, object: nil)
+            if let window {
+                NotificationCenter.default.addObserver(self, selector: #selector(reschedule), name: name, object: window)
+            }
         }
         reschedule()
     }
@@ -184,44 +197,62 @@ final class TownView: NSView {
         renderFrame()
     }
 
-    private var reduceMotion: Bool {
-        // Like --record, the offscreen movie has an explicit timeline.
-        recordingClock == nil && (NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled)
+    private var playingLesson: Bool {
+        guard tutorial, let first = town().state.buildings.first, first.isStarter == true, let end = first.end else { return false }
+        return clock().timeIntervalSince(end) < 1
     }
 
-    @objc private func reschedule() {
+    private var reduceMotion: Bool {
+        recordingClock == nil && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    @objc func reschedule() {
         guard recordingClock == nil else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            timer?.invalidate()
-            timer = nil
-            guard let window, window.occlusionState.contains(.visible) else { return }
-            timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.renderFrame() }
+            frames.stop()
+            coverageTimer?.invalidate()
+            coverageTimer = nil
+            guard let window, window.isVisible else { return }
+            if !window.occlusionState.contains(.visible) {
+                guard desktop || playingLesson else { return }
+                if desktop {
+                    // When the OS reports occlusion, check actual coverage
+                    // occasionally, never query the Window Server per frame.
+                    coverageTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+                        MainActor.assumeIsolated {
+                            guard let self, let window = self.window else { return }
+                            if (self.frames.rate == 0) != WallpaperController.covered(window) { self.reschedule() }
+                        }
+                    }
+                    guard !WallpaperController.covered(window) else { return }
+                }
             }
+            frames.start(view: self, screen: desktop || playingLesson ? window.screen : nil, rate: frameRate)
             renderFrame()
         }
     }
 
-    private var interval: TimeInterval {
-        if ProcessInfo.processInfo.isLowPowerModeEnabled { return 30 }
+    private var frameRate: Int {
         if reduceMotion { return 1 }
-        if previewStart != nil { return 1.0 / 20 }
         let model = town(), now = clock()
-        let busy = !model.deliveries.isEmpty || model.state.buildings.contains { $0.start != nil && !$0.done }
-            || model.state.buildings.contains { $0.end.map { now.timeIntervalSince($0) < 1 } ?? false }
-            || model.state.buildings.contains { $0.demolition.map { now.timeIntervalSince($0) < Rules.collapseDuration } ?? false }
-        return busy ? 1.0 / 20 : 1.0 / 10
+        let busy = previewStart != nil || model.state.isDelivering(at: now) || model.state.buildings.contains { building in
+            if let date = building.demolition { return now.timeIntervalSince(date) < Rules.collapseDuration }
+            if let end = building.end { return now.timeIntervalSince(end) < 1 }
+            return false
+        }
+        if ProcessInfo.processInfo.isLowPowerModeEnabled { return busy ? 30 : 20 }
+        return busy ? 60 : 30
     }
 
-    func renderFrame() {
+    func renderFrame(at presentation: Date? = nil) {
         guard let window, bounds.width >= 1, bounds.height >= 1 else { return }
         let backing = window.backingScaleFactor
         let pw = Int(bounds.width * backing), ph = Int(bounds.height * backing)
         let fit = PixelEngine.fit(physicalWidth: pw, physicalHeight: ph)
         let model = town()
-        let now = clock()
-        model.tick(now)
+        let now = presentation ?? clock()
+        model.tick(clock())
         let frame: PixelImage
         if let previewStart {
             frame = engine.constructionPreview(seconds: reduceMotion ? 12 : max(0, now.timeIntervalSince(previewStart)),
@@ -239,7 +270,7 @@ final class TownView: NSView {
                                width: CGFloat(w) / backing, height: CGFloat(h) / backing)
         CATransaction.commit()
         setAccessibilityLabel(previewStart == nil ? model.summary : "황혼의 광장에서 사진관을 짓는 모습")
-        if let timer, timer.timeInterval != interval { reschedule() }
+        if frames.rate != 0 && frames.rate != frameRate { reschedule() }
     }
 
     static func cgImage(_ img: PixelImage) -> CGImage? {

@@ -18,7 +18,7 @@ enum Screenshots {
                                          to: dir.appendingPathComponent("wallpaper.png"))
 
         for (tab, name) in ["window-access-guide", "window-example-town"].enumerated() {
-            let view = NSHostingView(rootView: ContentView(tab: tab).environmentObject(model))
+            let view = NSHostingView(rootView: ContentView(tab: tab, showTutorial: false).environmentObject(model))
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
             // The tab bar's backing draws white offscreen whatever the system appearance, so its labels need light mode.
             window.appearance = NSAppearance(named: .aqua)
