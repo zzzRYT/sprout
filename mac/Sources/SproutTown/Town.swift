@@ -1,78 +1,31 @@
+import CryptoKit
 import Foundation
 
-/// World coordinate of a building: depth row (0 = front street) and signed column around the centre.
-/// Kept as (horizontal position, depth row) so a later 3D map can reuse it (appendix).
-public struct Lot: Codable, Hashable {
-    public let row: Int
-    public let column: Int
-}
+/// What a lot holds: the art is decided only by (kind, size, seed) in JS/pixelgen.js, so these are all that is saved.
+public struct Design: Codable, Hashable {
+    public let kind: BuildingKind
+    public let tier: Tier
+    public let seed: UInt32
 
-public struct RowSpec {
-    public let base: Int      // sidewalk line the foundation sits on
-    public let size: Int      // native sprite size: 64 / 32 / 16
-    public let pitch: Int
-    public let plaza: Int     // centre gap reserved for the plaza
-    public let stagger: Int
-    public let tint: Int      // % toward haze (aerial perspective)
-
-    public var tileTop: Int { base - 60 * size / 64 }
-
-    public func tileX(_ column: Int) -> Int {
-        let cell = column >= 0 ? 320 + plaza / 2 + stagger + column * pitch : 320 - plaza / 2 + stagger + column * pitch
-        return cell + (pitch - size) / 2
-    }
-}
-
-public enum Layout {
-    public static let width = 640
-    public static let height = 400
-    public static let plaza = (x: 320, y: 376)
-
-    static let near: [RowSpec] = [
-        RowSpec(base: 372, size: 64, pitch: 72, plaza: 72, stagger: 0, tint: 0),
-        RowSpec(base: 296, size: 32, pitch: 36, plaza: 0, stagger: 0, tint: 18),
-        RowSpec(base: 252, size: 32, pitch: 36, plaza: 0, stagger: 18, tint: 28),
-    ]
-
-    /// Town grows backward without end: front street (64px), two hill rows (32px), then a far row (16px)
-    /// every 14px up the horizon. A row's spec is fixed by its number, so existing lots never move.
-    // shortcut: far rows past the top of the canvas (about 560 buildings in) are built but drawn off-screen;
-    // give the scene a camera when the art task defines how a big town is framed.
-    public static func row(_ r: Int) -> RowSpec {
-        if r < near.count { return near[r] }
-        let far = r - near.count
-        return RowSpec(base: 210 - 14 * far, size: 16, pitch: 18, plaza: 0, stagger: far % 2 * 9, tint: min(76, 40 + 6 * far))
+    /// The seed is SHA-256(town key, serial, kind, tier), so the same town always gets the same buildings.
+    public init(key: Data, serial: Int, kind: BuildingKind, tier: Tier) {
+        var hash = SHA256()
+        hash.update(data: key)
+        hash.update(data: Data("\(serial)|\(kind.rawValue)|\(tier.label)|pixelgen-2".utf8))
+        self.kind = kind
+        self.tier = tier
+        seed = Data(hash.finalize()).prefix(4).reduce(0) { $0 << 8 | UInt32($1) }
     }
 
-    /// Fill order within a row: first lot left of the plaza then right, outward (§5.4, appendix).
-    public static func lots(row r: Int) -> [Lot] {
-        let spec = row(r)
-        let fits = { (c: Int) -> Bool in
-            let x = spec.tileX(c) - (spec.pitch - spec.size) / 2
-            return x >= 0 && x + spec.pitch <= width
-        }
-        var out: [Lot] = []
-        for i in 0... {
-            let pair = [-(i + 1), i].filter(fits)
-            if pair.isEmpty { break }
-            out += pair.map { Lot(row: r, column: $0) }
-        }
-        return out
-    }
-}
-
-public enum Stage: Int, Codable {
-    case reserved, walking, stakes, scaffold, walls, roof, finishing, done
-
-    public var label: String {
-        ["대기", "이동", "말뚝", "비계", "벽 공사", "지붕 공사", "마감", "준공"][rawValue]
-    }
+    /// Generator size: shops by tier; cottages are always ordered as S, so their size varies by seed instead.
+    public var size: String { kind == .cottage ? ["S", "S", "M", "M", "L"][Int(seed % 5)] : tier.label }
 }
 
 public struct Building: Codable, Identifiable {
     public let serial: Int
     public let design: Design
-    public let lot: Lot
+    /// Placement order on the streets: lots fill the nearest street first, then ever further back (JS/engine.js).
+    public let lot: Int
     public let ordered: Date
     public internal(set) var start: Date?
     public internal(set) var end: Date?
@@ -85,12 +38,6 @@ public struct Building: Codable, Identifiable {
     public func progress(at t: Date) -> Double {
         guard let start else { return 0 }
         return min(1, max(0, t.timeIntervalSince(start) / duration))
-    }
-
-    public func stage(at t: Date) -> Stage {
-        if done { return .done }
-        guard let start else { return .reserved }
-        return Rules.stage(elapsed: t.timeIntervalSince(start), duration: duration)
     }
 }
 
@@ -109,22 +56,6 @@ public enum Rules {
 
     public static func duration(_ kind: BuildingKind, _ tier: Tier) -> TimeInterval {
         kind == .cottage ? 60 : [180, 240, 300][tier.rawValue]
-    }
-
-    public static func stage(elapsed: TimeInterval, duration d: TimeInterval) -> Stage {
-        let f = elapsed / d
-        if elapsed < 6 { return .walking }
-        if f < 0.2 { return .stakes }
-        if f < 0.4 { return .scaffold }
-        if f < 0.65 { return .walls }
-        if f < 0.85 { return .roof }
-        if f < 1 { return .finishing }
-        return .done
-    }
-
-    /// Filled pixels of a gauge with `inner` px of track; the front row uses 38 (§5.3).
-    public static func gaugeFill(_ progress: Double, inner: Int = 38) -> Int {
-        Int((Double(inner) * min(1, max(0, progress))).rounded(.down))
     }
 
     /// Days since 1970-01-01 in the calendar's local time zone.
@@ -169,8 +100,9 @@ public struct TownState: Codable {
 
     /// Credits one confirmed cleanup: at most 30 per cleanup and 60 per local day, rotated across families
     /// from the day's start family. Returns how many items were credited.
+    /// `delivery` delays the start of buildings ordered now until the materials have flown in from the Trash.
     @discardableResult
-    public mutating func accept(_ items: [Item], at now: Date, calendar: Calendar = .current) -> Int {
+    public mutating func accept(_ items: [Item], at now: Date, delivery: TimeInterval = 0, calendar: Calendar = .current) -> Int {
         advance(to: now)
         let today = Rules.daySerial(now, calendar: calendar)
         if today > day {
@@ -180,13 +112,13 @@ public struct TownState: Codable {
         let take = min(items.count, Rules.perJob, max(0, Rules.perDay - dayAccepted))
         for item in Self.rotate(items, day: today).prefix(take) {
             accepted += 1
-            if accepted % 3 == 0 { order(.cottage, .s) }
+            if accepted % 3 == 0 { order(.cottage, .s, delivery: delivery) }
             guard let kind = item.kind else { continue }
             perKind[kind, default: 0] += 1
             tierBuckets[kind, default: []].append(item.tier)
             if perKind[kind]! % 10 == 0 {
                 // Lower median of the ten (5th of S<M<L), then clear that kind's bucket (§3.2).
-                order(kind, tierBuckets[kind]!.sorted()[4])
+                order(kind, tierBuckets[kind]!.sorted()[4], delivery: delivery)
                 tierBuckets[kind] = []
             }
         }
@@ -207,22 +139,11 @@ public struct TownState: Codable {
         return out
     }
 
-    /// Queues one building: reserves the next free lot, front row first then ever further back,
-    /// and fixes its design once.
-    mutating func order(_ kind: BuildingKind, _ tier: Tier) {
-        let taken = Set(buildings.map(\.lot))
-        let lot = (0...).lazy.flatMap(Layout.lots(row:)).first { !taken.contains($0) }!
-        let spec = Layout.row(lot.row)
-        let neighbors = (buildings.last { $0.design.kind == kind }.map { [$0.design] } ?? [])
-            + buildings.filter { $0.lot.row == lot.row }
-                .sorted { abs(spec.tileX($0.lot.column) - spec.tileX(lot.column)) < abs(spec.tileX($1.lot.column) - spec.tileX(lot.column)) }
-                .prefix(2).map(\.design)
+    /// Queues one building on the next lot and fixes its design once.
+    mutating func order(_ kind: BuildingKind, _ tier: Tier, delivery: TimeInterval = 0) {
         let serial = buildings.count + 1
-        // shortcut: an exhausted outline cycle drops the order instead of keeping a design-wait entry;
-        // needs 17,666 buildings of one kind and tier, add the wait entry if a town ever gets there.
-        guard let design = Generator.design(key: key, serial: serial, kind: kind, tier: tier,
-                                            used: Set(buildings.map(\.design.outline.mask)), neighbors: neighbors) else { return }
-        buildings.append(Building(serial: serial, design: design, lot: lot, ordered: clock))
+        buildings.append(Building(serial: serial, design: Design(key: key, serial: serial, kind: kind, tier: tier),
+                                  lot: buildings.count, ordered: clock.addingTimeInterval(delivery)))
     }
 
     mutating func startQueued(at t: Date) {

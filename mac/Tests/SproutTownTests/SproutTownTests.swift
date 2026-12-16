@@ -3,93 +3,79 @@ import XCTest
 @testable import SproutMac
 @testable import SproutTown
 
-final class GrammarTests: XCTestCase {
-    func testFillClipsToTheCanvasAndIgnoresRectsOutsideIt() {
-        var image = PixelImage(width: 4, height: 4)
-        for (x, y) in [(0, -20), (0, 9), (-9, 0), (9, 0)] { image.fill(x, y, 3, 3, 0xFFFF_FFFF) }
-        XCTAssertTrue(image.pixels.allSatisfy { $0 == 0 })
-        image.fill(-1, -1, 3, 3, 0xFFFF_FFFF)
-        XCTAssertEqual(image.pixels.filter { $0 != 0 }.count, 4)
+final class GeneratorTests: XCTestCase {
+    static let t0 = Date(timeIntervalSince1970: 1_797_300_000)
+
+    /// A town holding one finished building of this kind, so a frame shows only that building's art.
+    func finished(_ kind: BuildingKind, _ tier: Tier, key: Data) -> TownState {
+        var town = TownState(key: key, now: Self.t0)
+        town.order(kind, tier)
+        town.advance(to: Self.t0.addingTimeInterval(3600))
+        return town
     }
 
-    func testCandidateCountsMatchSpec() {
-        XCTAssertEqual(Grammar.roofs.count, 146)
-        XCTAssertEqual(Grammar.wings.count, 11)
-        XCTAssertEqual(Grammar.candidateCount(.photoStudio), 17_666)
-        XCTAssertEqual(Grammar.candidateCount(.cottage), 35_332)
-    }
-
-    func testEveryOutlineMaskIsUnique() {
-        var seen = Set<[UInt64]>()
-        for tier in Tier.allCases {
-            for i in 0..<Grammar.candidateCount(.bookstore) { seen.insert(Grammar.outline(kind: .bookstore, tier: tier, index: i).mask) }
-        }
-        for i in 0..<Grammar.candidateCount(.cottage) { seen.insert(Grammar.outline(kind: .cottage, tier: .s, index: i).mask) }
-        XCTAssertEqual(seen.count, 88_330)
-    }
-
-    func testMaskMatchesRegionsAndBounds() {
-        let o = Grammar.outline(kind: .cottage, tier: .s, index: 20_000)
-        let rows = o.mask
-        for y in 0..<64 { for x in 0..<64 {
-            XCTAssertEqual(rows[y] >> UInt64(x) & 1 == 1, o.region(x: x, y: y) != .empty, "(\(x),\(y))")
-        } }
-        XCTAssertTrue(rows[..<8].allSatisfy { $0 == 0 }, "nothing above y=8")
-    }
-
-    func testStepVisitsEveryCandidateOnce() {
-        for n in [17_666, 35_332] {
-            XCTAssertEqual(Set((0..<n).map { (17 + Generator.step * $0) % n }).count, n)
-        }
+    func frame(_ engine: PixelEngine, _ town: TownState) -> [UInt32] {
+        engine.frame(town, at: town.clock, width: PixelEngine.width, height: PixelEngine.height, dusk: false, reduceMotion: true).pixels
     }
 
     func testDesignIsDeterministicAndDependsOnKey() {
         let key = Data(repeating: 7, count: 16)
-        let a = Generator.design(key: key, serial: 3, kind: .photoStudio, tier: .m, used: [], neighbors: [])
-        let b = Generator.design(key: key, serial: 3, kind: .photoStudio, tier: .m, used: [], neighbors: [])
-        let other = Generator.design(key: Data(repeating: 8, count: 16), serial: 3, kind: .photoStudio, tier: .m, used: [], neighbors: [])
-        XCTAssertEqual(a, b)
-        XCTAssertNotEqual(a, other)
-        XCTAssertEqual(Sprite(design: a!, size: 64).image.pixels, Sprite(design: b!, size: 64).image.pixels)
+        let a = Design(key: key, serial: 3, kind: .photoStudio, tier: .m)
+        XCTAssertEqual(a, Design(key: key, serial: 3, kind: .photoStudio, tier: .m))
+        XCTAssertNotEqual(a.seed, Design(key: Data(repeating: 8, count: 16), serial: 3, kind: .photoStudio, tier: .m).seed)
+        XCTAssertNotEqual(a.seed, Design(key: key, serial: 4, kind: .photoStudio, tier: .m).seed)
     }
 
-    func testDesignSkipsUsedMasksAndPrefersDistinctNeighbours() {
-        let key = Data(repeating: 1, count: 16)
-        let first = Generator.design(key: key, serial: 1, kind: .photoStudio, tier: .m, used: [], neighbors: [])!
-        let second = Generator.design(key: key, serial: 1, kind: .photoStudio, tier: .m, used: [first.outline.mask], neighbors: [first])!
-        XCTAssertNotEqual(first.outline.mask, second.outline.mask)
-        XCTAssertGreaterThanOrEqual(zip(first.outline.roof, second.outline.roof).filter { $0 != $1 }.count, 4)
-        XCTAssertNotEqual(first.doorX, second.doorX)
+    func testSameSeedDrawsTheSamePixelsAndSeedsDrawDifferentBuildings() {
+        let engine = PixelEngine()
+        let towns = (0..<8).map { finished(.photoStudio, .m, key: Data(repeating: UInt8($0), count: 16)) }
+        let frames = towns.map { frame(engine, $0) }
+        XCTAssertEqual(frame(PixelEngine(), towns[0]), frames[0], "a fresh engine draws the same town")
+        XCTAssertEqual(Set(frames).count, 8, "every seed is a different building")
     }
 
-    func testTownNeverRepeatsAnOutline() {
-        let town = TownState.demo(now: Date(timeIntervalSince1970: 1_797_300_000))
-        let masks = town.buildings.map(\.design.outline.mask)
-        XCTAssertEqual(Set(masks).count, masks.count)
-        XCTAssertEqual(Set(town.buildings.map(\.lot)).count, town.buildings.count)
+    func testDemoTownSeedsAndLotsAreUnique() {
+        let town = TownState.demo(now: Self.t0)
+        XCTAssertEqual(Set(town.buildings.map(\.design.seed)).count, town.buildings.count)
+        XCTAssertEqual(town.buildings.map(\.lot), Array(town.buildings.indices))
     }
 
-    /// The fixed rows hold about 177 lots; a bigger town keeps getting lots in further-back rows and builds on them.
-    func testTownKeepsGrowingBackwardPastTheFirstRows() {
-        let t0 = Date(timeIntervalSince1970: 1_797_300_000)
-        var town = TownState(key: Data(count: 16), now: t0)
-        for _ in 0..<300 { town.order(.cottage, .s) }
-        XCTAssertEqual(Set(town.buildings.map(\.lot)).count, 300)
-        XCTAssertGreaterThan(town.buildings.map(\.lot.row).max()!, 6)
-        town.advance(to: t0.addingTimeInterval(300 * 60))
+    /// Lots fill the nearest street first and later ones never move earlier ones; past the first town square
+    /// the streets keep going further back, within the width the canvas shows.
+    func testLotsFillStreetsInOrderAndKeepGrowingBack() {
+        let engine = PixelEngine()
+        var town = TownState(key: Data(count: 16), now: Self.t0)
+        for i in 0..<300 { town.order(i % 4 == 0 ? .bookstore : .cottage, .m) }
+        let placed = engine.lines(town), lines = placed.map(\.line)
+        XCTAssertEqual(lines.first, 0)
+        XCTAssertEqual(lines, lines.sorted(), "never back to an earlier street")
+        XCTAssertGreaterThan(lines.last!, 16, "beyond the 16 streets of the first square")
+        let streets = Dictionary(placed.map { ($0.line, "\($0.block)|\($0.street)") }, uniquingKeysWith: { a, _ in a })
+        XCTAssertEqual(Set(streets.values).count, streets.count, "every street line is a different place")
+        XCTAssertTrue(placed.dropFirst(100).allSatisfy { $0.block.min()! < 0 }, "later lots lie behind the first square")
+        XCTAssertTrue(placed.allSatisfy { abs($0.block[0] - $0.block[1]) <= 2 }, "never off the sides of the canvas")
+        var smaller = TownState(key: Data(count: 16), now: Self.t0)
+        for i in 0..<120 { smaller.order(i % 4 == 0 ? .bookstore : .cottage, .m) }
+        XCTAssertEqual(engine.lines(smaller).map(\.line), Array(lines.prefix(120)))
+        town.advance(to: Self.t0.addingTimeInterval(300 * 300))
         XCTAssertEqual(town.built, 300)
     }
 
-    func testDepthSpritesAreNativeSizesWithSameSilhouette() {
-        let d = Generator.design(key: Data(count: 16), serial: 1, kind: .cottage, tier: .s, used: [], neighbors: [])!
-        for size in [64, 32, 16] {
-            let s = Sprite(design: d, size: size)
-            XCTAssertEqual(s.image.pixels.count, size * size)
-            let k = 64 / size
-            for y in 0..<size { for x in 0..<size {
-                XCTAssertEqual(s.image[x, y] != 0, d.outline.region(x: x * k, y: y * k) != .empty)
-            } }
-        }
+    /// Variant A timings from the art study: photo studio 1 run lands at 2.20 s and hands off at 2.46 s; 30 files
+    /// still fly five bundles and hand off at 2.60 s.
+    func testDeliveryHandoff() {
+        let engine = PixelEngine()
+        XCTAssertEqual(engine.handoff(.photoStudio, count: 1), 2.46, accuracy: 1e-9)
+        XCTAssertEqual(engine.handoff(.photoStudio, count: 30), 2.60, accuracy: 1e-9)
+        XCTAssertEqual(engine.handoff(.cottage, count: 1), 2.32, accuracy: 1e-9)
+    }
+
+    func testFitCoversTheDisplayAtAnIntegerScale() {
+        XCTAssertEqual(PixelEngine.fit(physicalWidth: 2560, physicalHeight: 1600).scale, 5)
+        let f = PixelEngine.fit(physicalWidth: 3024, physicalHeight: 1964)
+        XCTAssertEqual(f.scale, 5)
+        XCTAssertGreaterThanOrEqual(f.width * f.scale, 3024)
+        XCTAssertGreaterThanOrEqual(f.height * f.scale, 1964)
     }
 }
 
@@ -107,12 +93,22 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(1 + (1...780).map { Rules.arrivals(built: $0) }.reduce(0, +), 44)
     }
 
-    func testTiersAndGauge() {
+    func testTiers() {
         XCTAssertEqual(Tier(bytes: 9_999_999), .s)
         XCTAssertEqual(Tier(bytes: 10_000_000), .m)
         XCTAssertEqual(Tier(bytes: 1_000_000_000), .l)
-        XCTAssertEqual(Rules.gaugeFill(0.5), 19)
-        XCTAssertEqual(Rules.gaugeFill(2), 38)
+    }
+
+    /// Buildings ordered by a cleanup start once its materials have landed; earlier ones are unaffected.
+    func testDeliveryDelaysOnlyTheNewBuildings() {
+        let t0 = Date(timeIntervalSince1970: 1_797_300_000)
+        var town = TownState(key: Data(count: 16), now: t0)
+        let three = Array(repeating: TownState.Item(.bookstore, .s), count: 3)
+        town.accept(three, at: t0, delivery: 2.5)
+        XCTAssertEqual(town.buildings.map(\.start), [t0 + 2.5])
+        XCTAssertEqual(town.buildings[0].end, t0 + 62.5)
+        town.accept(three, at: t0 + 100, delivery: 2.3)
+        XCTAssertEqual(town.buildings.map(\.start), [t0 + 2.5, t0 + 102.3])
     }
 
     func testCapsAndDoubleTally() {
@@ -170,7 +166,6 @@ final class RulesTests: XCTestCase {
         reloaded.advance(to: t0.addingTimeInterval(180))
         let shop = reloaded.buildings[1]
         XCTAssertEqual(shop.progress(at: t0 + 180), 0.5)
-        XCTAssertEqual(shop.stage(at: t0 + 180), .walls)
         reloaded.advance(to: t0.addingTimeInterval(360))
         XCTAssertEqual(reloaded.built, 3)
         XCTAssertEqual(reloaded.buildings.map(\.start), [t0, t0 + 60, t0 + 300])
@@ -196,12 +191,6 @@ final class RulesTests: XCTestCase {
         XCTAssertTrue(names[1].hasPrefix("town.json.unreadable-"))
         XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent(names[1])), old)
         XCTAssertNotNil(TownState.load(from: url))
-    }
-
-    func testStages() {
-        let d = 60.0
-        XCTAssertEqual([0, 6, 12, 24, 39, 51, 60].map { Rules.stage(elapsed: $0, duration: d) },
-                       [.walking, .stakes, .scaffold, .walls, .roof, .finishing, .done])
     }
 }
 

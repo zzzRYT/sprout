@@ -8,7 +8,7 @@ let package = Package(
         .executable(name: "Sprout", targets: ["SproutMac"]),
     ],
     targets: [
-        .target(name: "SproutTown"),
+        .target(name: "SproutTown", resources: [.copy("JS")]),
         .executableTarget(name: "SproutMac", dependencies: ["SproutTown"]),
         .testTarget(name: "SproutTownTests", dependencies: ["SproutTown", "SproutMac"]),
     ]

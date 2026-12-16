@@ -6,8 +6,10 @@ cd "$(dirname "$0")/.."
 swift build -c release
 app=.build/Sprout.app
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
-cp "$(swift build -c release --show-bin-path)/Sprout" "$app/Contents/MacOS/Sprout"
+bin=$(swift build -c release --show-bin-path)
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$bin/Sprout" "$app/Contents/MacOS/Sprout"
+cp -R "$bin/SproutMac_SproutTown.bundle" "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -24,5 +26,5 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
-codesign --force --sign - "$app"
+codesign --force --sign - --entitlements scripts/Sprout.entitlements "$app"
 echo "$app"

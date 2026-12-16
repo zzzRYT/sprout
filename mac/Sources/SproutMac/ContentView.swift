@@ -36,7 +36,7 @@ struct TownTab: View {
     private var townView: some View {
         VStack(alignment: .leading, spacing: 10) {
             TownCanvas(town: town)
-                .aspectRatio(CGFloat(Layout.width) / CGFloat(Layout.height), contentMode: .fit)
+                .aspectRatio(CGFloat(PixelEngine.width) / CGFloat(PixelEngine.height), contentMode: .fit)
                 .frame(maxWidth: .infinity)
             Text(town.summary).font(.headline)
             Text(isDemo ? "예시 마을은 내 파일과 연결되지 않아요. 합성 입력으로만 자라요."

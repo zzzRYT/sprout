@@ -70,8 +70,9 @@ final class WallpaperController {
     }
 
     static func writePNG(_ state: TownState, width pw: Int, height ph: Int, to url: URL) throws {
-        let fit = SceneRenderer.fit(physicalWidth: pw, physicalHeight: ph)
-        let frame = SceneRenderer().render(state, at: Date(), width: fit.width, height: fit.height, reduceMotion: true)
+        let fit = PixelEngine.fit(physicalWidth: pw, physicalHeight: ph)
+        let now = Date()
+        let frame = PixelEngine().frame(state, at: now, width: fit.width, height: fit.height, dusk: PixelEngine.isDusk(now), reduceMotion: true)
         guard let small = TownView.cgImage(frame),
               let ctx = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)

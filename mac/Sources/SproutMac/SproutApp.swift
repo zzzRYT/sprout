@@ -113,8 +113,11 @@ enum Main {
     @MainActor
     static func main() {
         let args = CommandLine.arguments
-        guard let i = args.firstIndex(of: "--screenshots"), i + 1 < args.count else { return SproutApp.main() }
-        do { try Screenshots.write(to: URL(fileURLWithPath: args[i + 1])) } catch {
+        guard let i = args.firstIndex(where: { $0 == "--screenshots" || $0 == "--record" }), i + 1 < args.count else {
+            return SproutApp.main()
+        }
+        let dir = URL(fileURLWithPath: args[i + 1])
+        do { try args[i] == "--record" ? Screenshots.record(to: dir) : Screenshots.write(to: dir) } catch {
             print(error)
             exit(1)
         }

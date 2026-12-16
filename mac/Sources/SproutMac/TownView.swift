@@ -5,6 +5,8 @@ import SproutTown
 @MainActor
 final class TownModel: ObservableObject {
     private(set) var state: TownState
+    /// Material runs still flying or lying on their lot; dropped once that building is done.
+    private(set) var deliveries: [Delivery] = []
     private let url: URL
     private let make: () -> TownState
 
@@ -19,6 +21,7 @@ final class TownModel: ObservableObject {
     func tick(_ now: Date = Date()) {
         let before = (state.built, state.buildings.filter { $0.start != nil }.count)
         state.advance(to: now)
+        deliveries.removeAll { d in now.timeIntervalSince(d.start) > 10 && d.target.map { state.buildings[$0].done } ?? true }
         if before != (state.built, state.buildings.filter { $0.start != nil }.count) {
             save()
             objectWillChange.send()
@@ -27,13 +30,17 @@ final class TownModel: ObservableObject {
 
     func accept(_ items: [TownState.Item]) -> Int {
         objectWillChange.send()
-        let n = state.accept(items, at: Date())
+        let (n, delivery) = state.accept(items, at: Date(), flyingWith: Self.timing)
+        if let delivery { deliveries.append(delivery) }
         save()
         return n
     }
 
+    private static let timing = PixelEngine()
+
     func reset() {
         objectWillChange.send()
+        deliveries = []
         state = make()
         save()
     }
@@ -53,11 +60,12 @@ final class TownModel: ObservableObject {
 }
 
 /// Draws a town at an integer multiple of its logical pixels with nearest-neighbour sampling.
-/// Animation pauses while the view is fully covered, slows to a status refresh in Low Power Mode,
-/// and drops to one still frame per second under Reduce Motion.
+/// Animation runs at 15 fps only while something is being built or delivered, else every half second for smoke;
+/// it pauses while the view is fully covered, slows to a status refresh in Low Power Mode, and drops to one still
+/// frame per second under Reduce Motion.
 final class TownView: NSView {
     private let town: @MainActor () -> TownModel
-    private let renderer = SceneRenderer()
+    private let engine = PixelEngine()
     private let content = CALayer()
     private var timer: Timer?
 
@@ -102,7 +110,6 @@ final class TownView: NSView {
             timer?.invalidate()
             timer = nil
             guard let window, window.occlusionState.contains(.visible) else { return }
-            let interval = ProcessInfo.processInfo.isLowPowerModeEnabled ? 30 : reduceMotion ? 1 : 1.0 / 8
             timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.renderFrame() }
             }
@@ -110,14 +117,25 @@ final class TownView: NSView {
         }
     }
 
+    private var interval: TimeInterval {
+        if ProcessInfo.processInfo.isLowPowerModeEnabled { return 30 }
+        if reduceMotion { return 1 }
+        let model = town(), now = Date()
+        let busy = !model.deliveries.isEmpty || model.state.buildings.contains { $0.start != nil && !$0.done }
+            || model.state.buildings.contains { $0.end.map { now.timeIntervalSince($0) < 1 } ?? false }
+        return busy ? 1.0 / 15 : 0.5
+    }
+
     func renderFrame() {
         guard let window, bounds.width > 0 else { return }
         let backing = window.backingScaleFactor
         let pw = Int(bounds.width * backing), ph = Int(bounds.height * backing)
-        let fit = SceneRenderer.fit(physicalWidth: pw, physicalHeight: ph)
+        let fit = PixelEngine.fit(physicalWidth: pw, physicalHeight: ph)
         let model = town()
         model.tick()
-        let frame = renderer.render(model.state, at: Date(), width: fit.width, height: fit.height, reduceMotion: reduceMotion)
+        let now = Date()
+        let frame = engine.frame(model.state, deliveries: model.deliveries, at: now, width: fit.width, height: fit.height,
+                                 dusk: PixelEngine.isDusk(now), reduceMotion: reduceMotion)
         let w = fit.width * fit.scale, h = fit.height * fit.scale
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -126,6 +144,7 @@ final class TownView: NSView {
                                width: CGFloat(w) / backing, height: CGFloat(h) / backing)
         CATransaction.commit()
         setAccessibilityLabel(model.summary)
+        if let timer, timer.timeInterval != interval { reschedule() }
     }
 
     static func cgImage(_ img: PixelImage) -> CGImage? {

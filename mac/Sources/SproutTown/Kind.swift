@@ -24,6 +24,18 @@ public enum BuildingKind: String, Codable, CaseIterable {
         }
     }
 
+    /// Generator kind it is drawn as (JS/pixelgen.js KINDS has six); shops without their own art yet borrow the closest.
+    public var art: String {
+        switch self {
+        case .cottage: return "cottage"
+        case .photoStudio, .cinema: return "photo"
+        case .bookstore, .postOffice: return "book"
+        case .warehouse, .generalStore: return "store"
+        case .workshop: return "smithy"
+        case .designOffice, .recordShop: return "clock"
+        }
+    }
+
     public var displayName: String {
         switch self {
         case .cottage: return "굴뚝집"
