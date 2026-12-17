@@ -8,6 +8,12 @@ mac/scripts/bundle.sh           # macOS 13 이상, Apple Silicon·Intel 범용 �
 open mac/.build/Sprout.app      # 마을 창과 메뉴 막대의 집 아이콘
 ```
 
+## 설치와 업데이트
+
+[GitHub Releases](https://github.com/zzzRYT/sprout/releases)에서 **Sprout-macOS.zip**을 내려받아 압축을 푼다. 이전 앱을 종료하고 응용 프로그램 폴더에 새 앱을 넣은 뒤 **우클릭 → 열기**를 선택한다. 임시 서명 빌드이므로 업데이트할 때마다 **전체 디스크 접근**에서 이전 Sprout을 제거하고 새 앱에 다시 권한을 부여한다.
+
+릴리스 버전은 `mac/VERSION` 한 곳에서 관리한다. `v` 뒤에 해당 버전을 붙인 태그를 푸시하면 범용 앱을 빌드해 배포한다. 수동 실행은 **Release Sprout Mac**에서 기존 태그를 입력한다. 태그와 앱 버전이 다르면 빌드가 중단된다.
+
 ## 처음 열 때
 
 1. **집 하나 만들기**를 누르면 모든 화면에 움직이는 배경화면이 켜진다. 별빛을 따라 자재가 도착하고 주민이 첫 굴뚝집을 짓는다. 첫 집은 한 번만 주며 정리 수와 업종별 집계에 영향을 주지 않는다. 휴지통 접근 권한도 필요 없다.
@@ -78,6 +84,12 @@ open mac/.build/Sprout.app      # 마을 창과 메뉴 막대의 집 아이콘
 5. 저전력 모드에서도 마을이 계속 움직인다. 동작 줄이기를 켜면 정지 그림으로 바뀐다. 예시 마을 탭의 [예시 정리 30개 반영]으로 운반부터 착공까지를 바로 볼 수 있다.
 
 ## 스크린샷 (As-is / To-be)
+
+앱 렌더러로 화면 밖에서 그린 배경화면 비교다. 새 버전은 위에서부터 들꽃 골짜기, 강 건너 나루, 언덕 너머의 낮과 황혼을 보여 준다.
+
+| As-is · 초기 마을 | To-be · 지역 확장과 원경 |
+| --- | --- |
+| ![초기 배경화면](docs/screenshots/wallpaper.png) | ![세 지역의 낮과 황혼](docs/screenshots/regions.png) |
 
 - 아래 그림은 이전 버전에서 앱 엔진으로 화면 밖에 그린 예시다. 실제 데스크탑 스크린샷은 화면 기록 권한이 없어 찍지 못했고, 실제 모습은 위 "로컬에서 배경화면 모드 확인" 절차로 본다.
 - 다시 만들기: `mac/scripts/bundle.sh && mac/.build/Sprout.app/Contents/MacOS/Sprout --screenshots mac/docs/screenshots` (예시 마을, 임시 저장소 사용. 내 마을과 휴지통은 건드리지 않는다). 창 그림은 라이트 모드로 그린다.
