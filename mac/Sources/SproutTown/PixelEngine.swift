@@ -52,6 +52,7 @@ public final class PixelEngine {
     private var lastLedger: ArraySlice<Building>?
     private var lastLand: Land?
     private var lastMonuments: [Landmark]?
+    private var lastHeight: Int?
     private static let planner = PixelEngine()
 
     static func mergeSite(in town: TownState, region: Land, kinds: [LandmarkKind]) -> MergeSite? {
@@ -137,7 +138,6 @@ public final class PixelEngine {
             "clearing": town.projects.map { project in
                 min(1, max(0, t.timeIntervalSince(project.start) / project.end.timeIntervalSince(project.start)))
             },
-            "open": town.openLands.map(\.rawValue),
             "flights": deliveries.filter { run in
                 run.target.map { town.buildings[$0].isStarter == true && town.buildings[$0].land == town.land } ?? false
             }.map { run -> [String: Any] in
@@ -151,13 +151,25 @@ public final class PixelEngine {
         // Keep the next sites and their full street in view. A street fits
         // at most four houses. The rest stay in the saved construction queue.
         let ledger = town.buildings.prefix(town.scheduled.count + 16)
-        if lastLand != town.land || lastLedger != ledger || lastMonuments != town.monuments {
+        if lastLand != town.land || lastLedger != ledger || lastMonuments != town.monuments || lastHeight != height {
+            lastHeight = height
             lastLand = town.land
             lastLedger = ledger
             lastMonuments = town.monuments
             var addresses = [Int: Int]()
-            let local = ledger.filter { $0.land == town.land }
-            for b in local where addresses[b.lot] == nil { addresses[b.lot] = addresses.count }
+            // Hillside terraces move ten pixels up per ten streets, starting
+            // 21 pixels below the origin. Cull only lots guaranteed to be
+            // above the canvas. Rebuilds of visible lots retain their history.
+            let origin = 72 + (height - 320 + 1) / 2
+            let lotBound = 4 * (16 + 10 * max(1, (origin + 39) / 10))
+            var local: [Building] = []
+            for b in ledger where b.land == town.land {
+                if addresses[b.lot] == nil {
+                    guard addresses.count < lotBound else { continue }
+                    addresses[b.lot] = addresses.count
+                }
+                local.append(b)
+            }
             let landmarks = town.monuments.filter { $0.land == town.land }
             var collapse = [Int: Double]()
             for lm in landmarks {

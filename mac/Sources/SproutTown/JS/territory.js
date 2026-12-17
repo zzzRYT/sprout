@@ -16,23 +16,46 @@
         if (bridge && x >= 43 && x <= 52)
           return C('wood', a === 43 || a === 51 ? 1 : b%2 ? 4 : 3);
         if (b === 44 || b === 49) return C('stone',h < .25 ? 1 : 2);
-        return C('sky',h < .12 ? 1 : 0);
+        return C('sky',h < .05 ? 1 : 0);
       }
       if (o.land === 'river' && (x < -2 || y < -2)) {
         const shore = Math.min(x,y) + 14 + Math.sin(depth/10)*3;
-        if (shore < 1) return C(shore > -2 ? 'cream' : 'sky', shore > -2 ? 2 : h < .07 ? 1 : 0);
+        if (shore < 1) {
+          if (shore > -2) return C('cream',2);
+          if (shore > -3) return C('sky',2);
+          return C('sky',ihash(a>>2,b>>2,23)<.08 ? 1 : 0);
+        }
       }
-      if (depth < (bridge ? 7 : forest ? 109 : 156))
-        return C('grass',h < .03 ? 3 : h < .2 ? 1 : 2);
+      if (depth < (bridge ? 7 : forest ? 109 : 156)) {
+        const furrow = Math.sin(x/7) + Math.sin(y/12) + .28*Math.sin(depth/3);
+        return C('grass', h < .025 ? 3 : furrow > 1.24 ? 1 : 2);
+      }
       const c = base(x,y);
       if (o.land === 'hill' && P.RAMP.grass.includes(c))
-        return C('ochre', h < .17 ? 2 : 3);
+        return C('ochre', ihash(a>>3,b>>2,2)<.17 && (a-b)%4===0 ? 2 : 3);
       return c;
     };
   }
 
   function clearing(sc,o,t) {
     const [forest=0,bridge=0] = o.clearing;
+    // Sliding highlights stay inside the stream, clear of the planks.
+    for (let i=0; i<40; i++) {
+      const x=(ihash(i,36)*124+t*2)%124-30, y=45+3*ihash(i,50);
+      if (x+y<8 || (x>41 && x<53)) continue;
+      for(let k=0;k<3;k++) sc.sprites.push({type:'px',x:x+k*.25,y:y-k*.25,z:0,
+        col:C('sky',i%5===0?2:1),bias:1});
+    }
+    if (o.land==='river') {
+      const leg=60+23*Math.sin(t/14);
+      for(const [x,y] of [[leg,-28],[-29,128-leg]]) {
+        sc.sprites.push({type:'grid', x,y,z:.5+.5*Math.sin(t*2),ax:8,bias:2,
+          rows:['........kggg....','.......wk.......','......wwkw......','.....wwwkww.....',
+            '....wwwwkwww....','...wwwwwkwwww...','..wwwwwwkwwwww..','........k.......',
+            'knnnnnnnnnnnnnnk','.kuuuuuuuuuuuuk.','..kkkkkkkkkkkk..','..bb..bb...bbb..'],
+          map:{k:['ink',1],g:['tile',3],w:['cream',4],n:['wood',4],u:['wood',2],b:['sky',2]}});
+      }
+    }
     if (forest < 1) {
       for (let i=0; i<58; i++) {
         const f = (i+.5)/58, dx = 222*(f-.5), depth = 117 + 31*ihash(i,16);
@@ -75,7 +98,7 @@
   // region's terrain, individual roof seeds and completed landmark skyline.
   function distant(sc,rr,buf,o,neighbours,t) {
     const dark = sc.time === 'dusk';
-    neighbours.forEach(({ land, roofs, towers }, index) => {
+    neighbours.forEach(({ land, roofs, towers, count }, index) => {
       const centre = Math.round(sc.w*(index ? .835 : .165));
       const base = sc.horizonY-30, river = land==='river', hill = land==='hill';
       const put = (x,y,c) => {
@@ -84,12 +107,18 @@
         const i=y*sc.w+x;
         if (!rr.cls[i] && !rr.ghost[i]) buf[i]=c;
       };
-      const profile = x => Math.round((hill ? -6 : 0)+.004*x*x + 1.5*Math.sin(x/9));
+      const profile = x => Math.round((hill ? -5 : 0)+.006*x*x+1.5*Math.sin(x/9)+1.2*Math.sin(x/5));
       for (let x=-59; x<=59; x++) {
         const h = profile(x);
         for(let y=h; y<18; y++) {
-          const col = dark ? C('hillDusk',y<h+3 ? 3:1) : C(hill?'ochre':'sage',y<h+2 ? 3:2);
-          put(x,y,river && y>=6 && y<11 ? C(dark?'slate':'sky', (x+Math.floor(t*4)+y*11)%19<3 ? 2:1) : col);
+          const edge = h+2+Math.floor(1.5*Math.sin(x/5));
+          const slope = y < edge || (y<edge+3 && P.bayer(x,y)>.65);
+          const foot = y > 10+Math.floor(1.8*Math.sin(x/6))-Math.floor(3*ihash(x>>1,centre));
+          const wheat = hill && (y-h<4 || (y<10 && ((x+y*2+80)%18)<6));
+          const col = dark ? C('hillDusk',foot?0:slope?3:1) :
+            foot ? C('sage',1) : C(wheat?'ochre':'sage',slope?3:2);
+          const water = river && y>=6 && y<11 && Math.abs(x)<39;
+          put(x,y,water ? C(dark?'slate':'sky', (x+Math.floor(t*4)+y*11+80)%19<3 ? 2:1) : col);
         }
       }
       const wall = C(dark?'slate':'pale',dark?2:3), shadow=C(dark?'ink':'slate',dark?1:2);
@@ -108,7 +137,11 @@
         for(let v=0;v<h;v++) for(let dx=-(v>>2);dx<=v>>2;dx++)
           put(x+dx,profile(x)-h+v,C(dark?'ink':'sage',dark?1:1+(dx<0)));
       }
-      const completed = towers.filter(tower => tower.end <= o.now);
+      const completed = towers.filter(tower => tower.end <= o.now).reverse();
+      for(let i=0;i<Math.min(12,Math.floor(count/6));i++) {
+        const x=-33+6*i;
+        tower(x,2,7+i%3,C('slate',2),i);
+      }
       for(let i=0;i<roofs.length;i++) {
         const seed=roofs[i], x=(i%2?-1:1)*(9+8*(i>>1));
         tower(x,3,4+seed%4,C(dark?'slate':seed%2?'tile2':'slate',dark?1:2),seed);

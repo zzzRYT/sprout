@@ -131,4 +131,32 @@ final class TerritoryTests: XCTestCase {
         XCTAssertTrue(site.lines.allSatisfy { $0 < 14 })
         XCTAssertEqual(site.consumed.sorted(), shops.buildings.filter { site.lines.contains(lines[$0.lot].line) }.map(\.serial))
     }
+
+    func testLateGameSpecialisationAndOfflineReplay() throws {
+        let groups: [(BuildingKind, LandmarkKind)] = [(.bookstore, .cathedral), (.workshop, .castle)]
+        for (kind, goal) in groups {
+            var instant = town(744, identity: kind)
+            var interrupted = instant
+            instant.advance(to: epoch + 86400)
+            interrupted.advance(to: epoch + 1600)
+            interrupted = try JSONDecoder().decode(TownState.self, from: JSONEncoder().encode(interrupted))
+            interrupted.advance(to: epoch + 86400)
+            XCTAssertEqual(instant.built, 744)
+            XCTAssertEqual(instant.population, 44)
+            XCTAssertEqual(instant.monuments, interrupted.monuments)
+            XCTAssertEqual(instant.buildings, interrupted.buildings)
+            let landmark = try XCTUnwrap(instant.monuments.first { $0.type.size == .l })
+            XCTAssertEqual(landmark.type, goal)
+            XCTAssertEqual(landmark.identity, kind)
+            XCTAssertEqual(landmark.lines.count, 2)
+            let sources = instant.monuments.flatMap(\.consumed)
+            XCTAssertEqual(Set(sources).count, sources.count)
+            for lm in instant.monuments {
+                let needed = lm.type.threshold
+                let completed = instant.buildings.filter { $0.end! <= lm.ordered }.count
+                let population = (1...completed).reduce(1) { $0 + Rules.arrivals(built: $1) }
+                XCTAssertGreaterThanOrEqual(population, needed)
+            }
+        }
+    }
 }

@@ -5,6 +5,7 @@ import SproutTown
 @MainActor
 final class TownModel: ObservableObject {
     private(set) var state: TownState
+    private var cachedSummary: String?
     /// Material runs still flying or lying on their lot; dropped once that building is done.
     private(set) var deliveries: [Delivery] = []
     private(set) var holding = false
@@ -15,6 +16,7 @@ final class TownModel: ObservableObject {
     func setSpeed(_ rate: TownSpeed, at wall: Date = Date()) {
         guard rate != state.speed else { return }
         objectWillChange.send()
+        tick(wall)
         state.setSpeed(rate, at: wall, holding: holding)
         save()
     }
@@ -103,6 +105,7 @@ final class TownModel: ObservableObject {
         guard let delivery = next.startFirstCottage(at: next.clock, flyingWith: Self.timing) else { return }
         try next.save(to: url)
         objectWillChange.send()
+        cachedSummary = nil
         state = next
         deliveries.append(delivery)
     }
@@ -117,6 +120,7 @@ final class TownModel: ObservableObject {
         guard next.demolish(serial: serial, at: next.clock) else { return false }
         try next.save(to: url)
         objectWillChange.send()
+        cachedSummary = nil
         state = next
         deliveries.removeAll { run in run.target.map { state.buildings[$0].serial == serial } ?? false }
         return true
@@ -135,17 +139,21 @@ final class TownModel: ObservableObject {
     }
 
     private func save() {
+        cachedSummary = nil
         do { try state.save(to: url) } catch { NSLog("Sprout: could not save town: \(error)") }
     }
 
     var summary: String {
+        if let cachedSummary { return cachedSummary }
         let scheduled = state.scheduled
         let b = scheduled.filter { $0.demolition == nil && $0.mergedInto == nil && $0.land == state.land }
         let cottages = b.filter { $0.done && $0.design.kind == .cottage }.count
         let shops = b.filter { $0.done && $0.design.kind != .cottage }.count
         let active = b.filter { $0.start != nil && !$0.done }.count
         let queued = state.buildings.count - scheduled.count
-        return "굴뚝집 \(cottages)채 · 가게 \(shops)채 · 공사 중 \(active)곳 · 대기 \(queued)채 · 주민 \(state.population)명"
+        let text = "굴뚝집 \(cottages)채 · 가게 \(shops)채 · 공사 중 \(active)곳 · 대기 \(queued)채 · 주민 \(state.population)명"
+        cachedSummary = text
+        return text
     }
 }
 
@@ -341,7 +349,7 @@ final class TownView: NSView {
         content.frame = CGRect(x: CGFloat((pw - w) / 2) / backing, y: CGFloat((ph - h) / 2) / backing,
                                width: CGFloat(w) / backing, height: CGFloat(h) / backing)
         CATransaction.commit()
-        setAccessibilityLabel(previewStart == nil ? model.summary : "황혼의 광장에서 사진관을 짓는 모습")
+        setAccessibilityLabel(previewStart == nil ? model.state.land.title + " · " + model.summary : "황혼의 광장에서 사진관을 짓는 모습")
         if frames.rate != 0 && frames.rate != frameRate { reschedule() }
     }
 

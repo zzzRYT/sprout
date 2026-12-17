@@ -120,6 +120,7 @@ public struct TownState: Codable {
     // Advance the shared simulation once, even with several displays.
     private var wallClock: Date?
     private var selectedSpeed: TownSpeed?
+    private var streetsFrozen: Bool?
     public var speed: TownSpeed { selectedSpeed ?? .normal }
 
     public func gameTime(at wall: Date, holding: Bool = false) -> Date {
@@ -346,6 +347,8 @@ public struct TownState: Codable {
     // An older town did not record its historical context. Preserve exactly
     // the row it displayed immediately before its first edit in this version.
     private mutating func freezeLegacyBuildings() {
+        guard streetsFrozen != true else { return }
+        streetsFrozen = true
         for i in scheduled.indices where buildings[i].done && buildings[i].street == nil {
             buildings[i].street = .init(through: buildings.count, time: clock)
         }
@@ -362,10 +365,24 @@ public struct TownState: Codable {
         return buildings[..<low]
     }
 
-    mutating func startQueued(at t: Date) {
+    /// Orders start in serial order but can finish out of order. The lifetime
+    /// completion count tells us when the backwards search can stop.
+    private var workers: [Int] {
         let assigned = scheduled
-        var busy = Set(assigned.lazy.filter { !$0.done }.compactMap(\.worker))
-        var i = assigned.count
+        let active = assigned.count - built
+        if active <= 0 { return [] }
+        var result = [Int]()
+        for i in assigned.indices.reversed() where !buildings[i].done {
+            result.append(i)
+            if result.count == active { break }
+        }
+        return result.reversed()
+    }
+
+    mutating func startQueued(at t: Date) {
+        var i = scheduled.count
+        guard i < buildings.count, i - built < slots else { return }
+        var busy = Set(workers.compactMap { buildings[$0].worker })
         while busy.count < slots && i < buildings.count {
             guard let worker = (0..<population).first(where: { !busy.contains($0) }) else { break }
             busy.insert(worker)
@@ -385,11 +402,12 @@ public struct TownState: Codable {
         if (population >= 2 && clearings == nil) || (population >= 3 && landmarks == nil) { develop(at: clock) }
         startQueued(at: clock)
         while true {
-            let completion = scheduled.lazy.filter { !$0.done }.compactMap(\.end).min()
+            let active = workers
+            let completion = active.compactMap { buildings[$0].end }.min()
             let merge = monuments.last?.end
             let nextMerge = merge.flatMap { $0 > clock ? $0 : nil }
             guard let t = [completion, nextMerge].compactMap({ $0 }).min(), t <= now else { break }
-            for i in scheduled.indices where !buildings[i].done && buildings[i].end == t {
+            for i in active where buildings[i].end == t {
                 buildings[i].done = true
                 buildings[i].street = .init(through: buildings.count, time: t)
                 built += 1

@@ -54,7 +54,7 @@
     });
     // Use half-blocks with an alley on the opposite street first. Keep
     // intact pairs of streets available for a future two-row landmark.
-    const order = [2,3,8,12,11,13,4,7,6,9];
+    const order = [2,3,8,12,11,13,6,9,4,7];
     for (const type of kinds) {
       const spec = P.LANDMARKS[type];
       if (spec.size === 'L') {
@@ -415,7 +415,9 @@
       if (now >= d.start && now < d.end) busy.add(o.population-1);
     }
     root.Territory.clearing(sc,o,t);
-    if (o.clearing.some(p => p>0 && p<1)) busy.add(o.population-1);
+    if (o.clearing.some(p => p>0 && p<1)) {
+      for (let i=o.population-1; i>=0; i--) if (!busy.has(i)) { busy.add(i); break; }
+    }
     Life.walk(sc, o.townSeed, t, Math.min(48,o.population), busy);
     Life.fountain(sc, t);
     Life.gauges(sc);

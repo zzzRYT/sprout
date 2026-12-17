@@ -212,7 +212,7 @@ enum Screenshots {
             CGImageDestinationAddImage(target, cg, nil)
             guard CGImageDestinationFinalize(target) else { throw CocoaError(.fileWriteUnknown) }
         }
-        for (name, offset) in [("clearing", 359.3), ("merge", 719.3)] {
+        for (name, offset) in [("clearing", 359.3), ("merge", 719.3), ("manor", 1439.3)] {
             for i in 0..<150 {
                 town.advance(to: start + offset + Double(i) / 15)
                 try render(String(format: "%@/f%03d", name, i), town)
