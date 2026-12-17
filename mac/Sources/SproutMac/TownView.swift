@@ -31,10 +31,31 @@ final class TownModel: ObservableObject {
 
     var notify: ((String) -> Void)?
     private(set) var latestNews: String?
-    private var milestones: [Int] {
-        [state.built, state.scheduled.count, state.monuments.count,
-         state.monuments.filter { $0.end <= state.clock }.count, state.openLands.count,
-         state.projects.filter { $0.end <= state.clock }.count]
+    private struct Milestones: Equatable {
+        let built, scheduled, mergers, completed, lands, cleared: Int
+    }
+
+    private var milestones: Milestones {
+        Milestones(built: state.built, scheduled: state.scheduled.count, mergers: state.monuments.count,
+                   completed: state.monuments.filter { $0.end <= state.clock }.count,
+                   lands: state.openLands.count, cleared: state.projects.filter { $0.end <= state.clock }.count)
+    }
+
+    func visit(_ land: Land) {
+        guard state.land != land, state.openLands.contains(land) else { return }
+        tick()
+        objectWillChange.send()
+        state.select(land)
+        latestNews = "새 발주는 \(land.title)에 배정돼요."
+        save()
+    }
+
+    var landNews: String {
+        if let latestNews { return latestNews }
+        if state.projects.isEmpty { return "주민 2명이 모이면 숲을 개간해요." }
+        if state.projects.count == 1 { return "주민 3명이 모이면 다리를 놓고 이웃집을 합쳐요." }
+        if state.openLands.count == 1 { return "중형 이상 랜드마크가 완성되면 새 지역이 열려요." }
+        return "새 발주는 선택한 지역에 배정돼요."
     }
 
     private let url: URL
@@ -54,9 +75,9 @@ final class TownModel: ObservableObject {
         deliveries.removeAll { d in state.clock.timeIntervalSince(d.start) > 10 && d.target.map { state.buildings[$0].done } ?? true }
         let after = milestones
         guard before != after else { return }
-        if before[4] < after[4] {
+        if before.lands < after.lands {
             latestNews = "다리가 열렸어요. 강 건너 나루와 언덕 너머로 떠날 수 있어요."
-        } else if let lm = state.monuments.last, before[2] != after[2] || before[3] != after[3] {
+        } else if let lm = state.monuments.last, before.mergers != after.mergers || before.completed != after.completed {
             latestNews = lm.end <= state.clock ? "\(lm.name) 완공!" : "이웃 \(lm.consumed.count)채를 합쳐 \(lm.name)을 지어요."
         } else if let project = state.projects.last, project.start <= state.clock && project.end > state.clock {
             latestNews = "\(project.title) 공사를 시작했어요."
@@ -70,7 +91,7 @@ final class TownModel: ObservableObject {
 
     func accept(_ items: [TownState.Item]) -> Int {
         objectWillChange.send()
-        state.tick(at: Date(), holding: holding)
+        tick()
         let n = state.accept(items, at: state.clock, flyingWith: Self.timing).credited
         save()
         return n
@@ -106,6 +127,7 @@ final class TownModel: ObservableObject {
     func reset() {
         objectWillChange.send()
         deliveries = []
+        latestNews = nil
         let rate = state.speed
         state = make()
         state.setSpeed(rate, at: state.clock)

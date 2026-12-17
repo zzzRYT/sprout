@@ -65,8 +65,8 @@ public enum LandmarkKind: String, Codable, CaseIterable {
     static func preferences(for kind: BuildingKind?) -> [LandmarkKind] {
         switch kind {
         case .bookstore, .recordShop: return [.cathedral, .chapel, .townhall, .guild]
-        case .photoStudio: return [.cathedral, .guild, .chapel, .manor]
-        case .cinema: return [.castle, .townhall, .market, .manor]
+        case .photoStudio: return [.cathedral, .guild, .chapel, .townhall]
+        case .cinema: return [.castle, .townhall, .market, .keep]
         case .generalStore, .warehouse: return [.castle, .market, .guild, .keep]
         case .workshop: return [.castle, .keep, .guild, .market]
         case .designOffice: return [.castle, .guild, .townhall, .keep]
@@ -167,8 +167,18 @@ extension TownState {
         guard existing.count < available.count else { return }
         let identity = leadingKind
         let preferred = LandmarkKind.preferences(for: identity)
-        let kinds = (preferred + available.reversed().filter { !preferred.contains($0) })
-            .filter { kind in available.contains(kind) && !existing.contains { $0.type == kind } }
+        // Common housing milestones precede specialisation. Save the
+        // other blocks for this trade instead of consuming every unlocked
+        // type in threshold order regardless of the leading kind.
+        let catalogue = preferred.isEmpty ? Array(available.reversed()) : preferred + [.manor, .great]
+        let kinds = catalogue.filter { kind in
+            guard available.contains(kind), !existing.contains(where: { $0.type == kind }) else { return false }
+            // A demolition must not trigger a replacement on an unrelated
+            // street when only the first of its lots has been rebuilt.
+            guard let retired = monuments.last(where: { $0.type == kind }) else { return true }
+            let current = lots
+            return retired.consumed.allSatisfy { current[buildings[$0 - 1].lot].canDemolish }
+        }
         guard !kinds.isEmpty else { return }
         for region in [land] + openLands.filter({ $0 != land }) {
             guard let site = PixelEngine.mergeSite(in: self, region: region, kinds: kinds) else { continue }

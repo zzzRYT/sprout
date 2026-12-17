@@ -234,12 +234,13 @@ enum Main {
     @MainActor
     static func main() {
         let args = CommandLine.arguments
-        guard let i = args.firstIndex(where: { ["--screenshots", "--record", "--record-edit"].contains($0) }), i + 1 < args.count else {
+        guard let i = args.firstIndex(where: { ["--screenshots", "--record", "--record-edit", "--record-growth"].contains($0) }), i + 1 < args.count else {
             return SproutApp.main()
         }
         let dir = URL(fileURLWithPath: args[i + 1])
         do {
             switch args[i] {
+            case "--record-growth": try Screenshots.growth(to: dir)
             case "--record": try Screenshots.record(to: dir)
             case "--record-edit": try Screenshots.recordEdit(to: dir)
             default: try Screenshots.write(to: dir)
@@ -271,6 +272,7 @@ struct MenuContent: View {
         Text(model.wallpaperStatus)
         Divider()
         WallpaperControls()
+        RegionPicker(town: model.town(model.wallpaperTown))
         Divider()
         AppOptions()
     }

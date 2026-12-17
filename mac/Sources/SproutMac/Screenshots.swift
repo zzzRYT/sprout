@@ -191,4 +191,48 @@ enum Screenshots {
         restored.advance(to: now + 90)
         try still(restored, "rebuilt")
     }
+
+    /// Fixed synthetic cleanups. No NSApplication, windows, file watches or live stores.
+    static func growth(to dir: URL) throws {
+        let engine = PixelEngine()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var town = TownState(key: TownState.demoKey, now: start)
+        // Folders also contribute one material. Keep each trade below its shop
+        // threshold for a reproducible timeline of 24 one-minute houses.
+        town.accept(Array(repeating: .init(.bookstore, .s), count: 8)
+                    + Array(repeating: .init(nil, .s), count: 64), at: start)
+        func render(_ name: String, _ state: TownState, dusk: Bool = false) throws {
+            let url = dir.appendingPathComponent(name + ".png")
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let image = engine.frame(state, at: state.clock, width: 512, height: 320, dusk: dusk,
+                                     reduceMotion: false, speed: state.speed)
+            guard let cg = TownView.cgImage(image),
+                  let target = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)
+            else { throw CocoaError(.fileWriteUnknown) }
+            CGImageDestinationAddImage(target, cg, nil)
+            guard CGImageDestinationFinalize(target) else { throw CocoaError(.fileWriteUnknown) }
+        }
+        for (name, offset) in [("clearing", 359.3), ("merge", 719.3)] {
+            for i in 0..<150 {
+                town.advance(to: start + offset + Double(i) / 15)
+                try render(String(format: "%@/f%03d", name, i), town)
+            }
+        }
+        town.advance(to: start + 1460)
+        for land in [Land.river, .hill] {
+            guard town.select(land) else { throw CocoaError(.fileReadCorruptFile) }
+            town.accept(Array(repeating: .init(land == .river ? .warehouse : .workshop, .s),
+                              count: land == .river ? 30 : 21), at: town.clock)
+            town.advance(to: town.clock + 2400)
+        }
+        for land in Land.allCases {
+            town.select(land)
+            try render(land.rawValue, town)
+            try render(land.rawValue + "-dusk", town, dusk: true)
+        }
+        town.setSpeed(.quadruple, at: town.clock)
+        _ = town.accept(Array(repeating: .init(.cinema, .l), count: 300), at: town.clock, flyingWith: engine)
+        town.tick(at: town.clock + 0.30)
+        try render("queue", town)
+    }
 }

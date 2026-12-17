@@ -181,7 +181,7 @@
   }
 
   function sceneKey(o) {
-    return [o.W,o.H,o.time,o.townSeed,o.land,JSON.stringify(landmarks)].join('|');
+    return [o.W,o.H,o.time,o.townSeed,o.land,o.clearing.filter(v=>v===1).length,JSON.stringify(landmarks)].join('|');
   }
 
   function setup(o) {
@@ -190,7 +190,7 @@
     sc.oy = 72 + Math.round((o.H - 320) / 2);
     sc.horizonY = sc.oy + 7;
     sc.clouds = [[o.W*.18,sc.horizonY*.38,26], [o.W*.62,sc.horizonY*.29,34], [o.W*.88,sc.horizonY*.5,20]];
-    sc.ground = S.townGround({ ...T, horizon:7 }, [], o.townSeed, o.time);
+    sc.ground = root.Territory.ground(S.townGround({ ...T, horizon:7 }, [], o.townSeed, o.time),o);
     Life.landscape(sc, o.townSeed);
     // The near edge of the forest winds through the fields below the wall.
     const rnd = P.rng(o.townSeed + 19);
@@ -384,6 +384,7 @@
     const o = JSON.parse(json), now = o.now;
     if (o.buildings) { ledger = o.buildings; landmarks = o.landmarks; neighbours = o.neighbours; }
     const list = o.buildings = occupants(ledger, now, o.reduce);
+    o.townSeed += {valley:0,river:5923,hill:10331}[o.land];
     if (o.replay) o.replay.free = [];
     sync(o);
     E.selectable = list.map(d => d.selectable ? d.serial : 0);
@@ -413,11 +414,14 @@
       }
       if (now >= d.start && now < d.end) busy.add(o.population-1);
     }
+    root.Territory.clearing(sc,o,t);
+    if (o.clearing.some(p => p>0 && p<1)) busy.add(o.population-1);
     Life.walk(sc, o.townSeed, t, Math.min(48,o.population), busy);
     Life.fountain(sc, t);
     Life.gauges(sc);
     const buf = E.rr.final.slice();
     Life.ambience(sc, E.rr, buf, t);
+    root.Territory.distant(sc,E.rr,buf,o,neighbours,t);
     P.overlay(sc, E.rr, buf);
     if (o.highlight) highlight(buf, o.highlight);
     if (o.stock) {

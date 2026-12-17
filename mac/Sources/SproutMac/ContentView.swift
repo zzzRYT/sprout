@@ -56,6 +56,22 @@ struct TownTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if !preview {
+                HStack(spacing: 12) {
+                    RegionPicker(town: town)
+                        .frame(width: 162)
+                    Text(town.landNews).font(.callout).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    let landmarks = town.state.monuments.filter { $0.land == town.state.land && $0.demolition == nil }
+                    if !landmarks.isEmpty {
+                        Menu("랜드마크 \(landmarks.count)") {
+                            ForEach(landmarks, id: \.serial) { lm in
+                                Text(lm.name + (lm.end > town.state.clock ? " · 공사 중" : ""))
+                            }
+                        }.fixedSize()
+                    }
+                }
+            }
             TownCanvas(town: town, preview: preview)
                 .aspectRatio(CGFloat(PixelEngine.width) / CGFloat(PixelEngine.height), contentMode: .fit)
                 .frame(maxWidth: .infinity)
@@ -183,6 +199,23 @@ struct ReviewTab: View {
                     self.items = []
                     self.error = "폴더를 읽지 못했어요: \(failure.localizedDescription)"
                 }
+            }
+        }
+    }
+}
+
+struct RegionPicker: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject var town: TownModel
+
+    var body: some View {
+        Picker("지역", selection: Binding(get: { town.state.land }, set: { land in
+            if model.town(model.wallpaperTown) === town { model.editingWallpaper = false }
+            town.visit(land)
+        })) {
+            ForEach(Land.allCases, id: \.self) { region in
+                let locked = !town.state.openLands.contains(region)
+                Text(region.title + (locked ? " · 잠김" : "")).tag(region).disabled(locked)
             }
         }
     }
