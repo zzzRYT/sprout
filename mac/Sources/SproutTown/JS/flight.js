@@ -291,6 +291,20 @@
       }
       line(x+2,y-8,x+width-2,y-8,'h');
     }
+    // Undispatched materials wait by the launch point. Keep their count
+    // separate from the two progress trays, which count only landings.
+    if (stock.queued) {
+      const label = 'X'+stock.queued, right = w-9, left = right-label.length*4-4;
+      const top = y-27;
+      for (let j=0; j<11; j++) {
+        const inset = j===0 || j===10 ? 2 : 0;
+        line(left-22+inset,top+j,right-inset,top+j,j===10 ? 'u' : 'k');
+      }
+      for (let i=0; i<Math.min(3,stock.queued); i++) {
+        stamp(recipes.cottage[(stock.total+i)%3],left-15+i*6,top+(i===1?2:6));
+      }
+      P.text(buf,w,h,left+2,top+3,label,pal.y);
+    }
     const held = count(stock.total, null, 3);
     if (held || pending.length) {
       tray(22,45);
@@ -326,7 +340,7 @@
     // A filled tray travels a second, shorter arc. The pile at the site
     // remains there through the queue and is consumed as each part pops.
     for (const d of ledger) {
-      if (!d.supplied || d.selectable || d.demolition != null || now < d.ordered-stock.transfer) continue;
+      if (!d.supplied || d.selectable || d.merge != null || d.demolition != null || now < d.ordered-stock.transfer) continue;
       const house = d.kind === 'cottage', n = house ? 3 : 10;
       const { to, used } = destination(d), recipe = recipes[d.kind];
       const time = still ? 1 : limit(1+(now-d.ordered)/stock.transfer);

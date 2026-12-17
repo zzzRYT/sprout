@@ -7,6 +7,36 @@ final class TownModel: ObservableObject {
     private(set) var state: TownState
     /// Material runs still flying or lying on their lot; dropped once that building is done.
     private(set) var deliveries: [Delivery] = []
+    private(set) var holding = false
+    var effectiveSpeed: TownSpeed { holding ? .quadruple : state.speed }
+
+    func gameTime(at wall: Date) -> Date { state.gameTime(at: wall, holding: holding) }
+
+    func setSpeed(_ rate: TownSpeed, at wall: Date = Date()) {
+        guard rate != state.speed else { return }
+        objectWillChange.send()
+        state.setSpeed(rate, at: wall, holding: holding)
+        save()
+    }
+
+    // Settle the elapsed interval at the previous rate on each edge.
+    // Only the selected speed should survive a relaunch during a press.
+    func hold(_ pressed: Bool, at wall: Date = Date()) {
+        guard holding != pressed else { return }
+        tick(wall)
+        objectWillChange.send()
+        holding = pressed
+        if !pressed { save() }
+    }
+
+    var notify: ((String) -> Void)?
+    private(set) var latestNews: String?
+    private var milestones: [Int] {
+        [state.built, state.scheduled.count, state.monuments.count,
+         state.monuments.filter { $0.end <= state.clock }.count, state.openLands.count,
+         state.projects.filter { $0.end <= state.clock }.count]
+    }
+
     private let url: URL
     private let make: () -> TownState
 
@@ -19,38 +49,51 @@ final class TownModel: ObservableObject {
 
     /// Publishes only when a building started or finished, not on every animation frame.
     func tick(_ now: Date = Date()) {
-        let before = (state.built, state.buildings.filter { $0.start != nil }.count)
-        state.advance(to: now)
-        deliveries.removeAll { d in now.timeIntervalSince(d.start) > 10 && d.target.map { state.buildings[$0].done } ?? true }
-        if before != (state.built, state.buildings.filter { $0.start != nil }.count) {
-            save()
-            objectWillChange.send()
+        let before = milestones
+        state.tick(at: now, holding: holding)
+        deliveries.removeAll { d in state.clock.timeIntervalSince(d.start) > 10 && d.target.map { state.buildings[$0].done } ?? true }
+        let after = milestones
+        guard before != after else { return }
+        if before[4] < after[4] {
+            latestNews = "다리가 열렸어요. 강 건너 나루와 언덕 너머로 떠날 수 있어요."
+        } else if let lm = state.monuments.last, before[2] != after[2] || before[3] != after[3] {
+            latestNews = lm.end <= state.clock ? "\(lm.name) 완공!" : "이웃 \(lm.consumed.count)채를 합쳐 \(lm.name)을 지어요."
+        } else if let project = state.projects.last, project.start <= state.clock && project.end > state.clock {
+            latestNews = "\(project.title) 공사를 시작했어요."
+        } else {
+            latestNews = nil
         }
+        if let latestNews { notify?(latestNews) }
+        save()
+        objectWillChange.send()
     }
 
     func accept(_ items: [TownState.Item]) -> Int {
         objectWillChange.send()
-        let n = state.accept(items, at: Date(), flyingWith: Self.timing).credited
+        state.tick(at: Date(), holding: holding)
+        let n = state.accept(items, at: state.clock, flyingWith: Self.timing).credited
         save()
         return n
     }
 
     func startFirstCottage() throws {
         var next = state
-        guard let delivery = next.startFirstCottage(at: Date(), flyingWith: Self.timing) else { return }
+        next.tick(at: Date(), holding: holding)
+        guard let delivery = next.startFirstCottage(at: next.clock, flyingWith: Self.timing) else { return }
         try next.save(to: url)
         objectWillChange.send()
         state = next
         deliveries.append(delivery)
     }
 
-    func demolish(_ selection: Building, at now: Date) throws -> Bool {
+    func demolish(_ selection: EditSelection, at now: Date) throws -> Bool {
         let serial = selection.serial
         // A second display may have retired the selection, or the demo may
         // have been reset (reusing a serial) while confirmation was open.
-        guard state.buildings.contains(where: { $0.serial == serial && $0.ordered == selection.ordered }) else { return false }
+        guard EditSelection(serial, in: state) == selection else { return false }
         var next = state
-        guard next.demolish(serial: serial, at: now) else { return false }
+        next.tick(at: now, holding: holding)
+        guard next.demolish(serial: serial, at: next.clock) else { return false }
         try next.save(to: url)
         objectWillChange.send()
         state = next
@@ -63,7 +106,9 @@ final class TownModel: ObservableObject {
     func reset() {
         objectWillChange.send()
         deliveries = []
+        let rate = state.speed
         state = make()
+        state.setSpeed(rate, at: state.clock)
         save()
     }
 
@@ -72,11 +117,12 @@ final class TownModel: ObservableObject {
     }
 
     var summary: String {
-        let b = state.lots.filter { $0.demolition == nil }
+        let scheduled = state.scheduled
+        let b = scheduled.filter { $0.demolition == nil && $0.mergedInto == nil && $0.land == state.land }
         let cottages = b.filter { $0.done && $0.design.kind == .cottage }.count
         let shops = b.filter { $0.done && $0.design.kind != .cottage }.count
         let active = b.filter { $0.start != nil && !$0.done }.count
-        let queued = b.filter { $0.start == nil }.count
+        let queued = state.buildings.count - scheduled.count
         return "굴뚝집 \(cottages)채 · 가게 \(shops)채 · 공사 중 \(active)곳 · 대기 \(queued)채 · 주민 \(state.population)명"
     }
 }
@@ -106,7 +152,7 @@ final class TownView: NSView {
         tracking = nil
         if enabled {
             let model = town()
-            let bar = WallpaperEditor(exit: exit) { [weak self, weak model] selection in
+            let bar = WallpaperEditor(town: model, exit: exit) { [weak self, weak model] selection in
                 guard let self, let model, self.town() === model else { return false }
                 let changed = try model.demolish(selection, at: self.clock())
                 self.renderFrame()
@@ -144,12 +190,12 @@ final class TownView: NSView {
         if before != editor.highlight { renderFrame() }
     }
 
-    func building(at location: CGPoint) -> Building? {
+    func building(at location: CGPoint) -> EditSelection? {
         guard content.frame.contains(location) else { return nil }
         let x = Int((location.x - content.frame.minX) * canvasSize.width / content.frame.width)
         let y = Int(canvasSize.height) - 1 - Int((location.y - content.frame.minY) * canvasSize.height / content.frame.height)
         return engine.buildingSerial(x: x, y: y).flatMap { serial in
-            town().state.buildings.first { $0.serial == serial && $0.canDemolish }
+            EditSelection(serial, in: town().state)
         }
     }
 
@@ -199,7 +245,7 @@ final class TownView: NSView {
 
     private var playingLesson: Bool {
         guard tutorial, let first = town().state.buildings.first, first.isStarter == true, let end = first.end else { return false }
-        return clock().timeIntervalSince(end) < 1
+        return town().gameTime(at: clock()).timeIntervalSince(end) < 1
     }
 
     private var reduceMotion: Bool {
@@ -235,8 +281,10 @@ final class TownView: NSView {
 
     private var frameRate: Int {
         if reduceMotion { return 1 }
-        let model = town(), now = clock()
-        let busy = previewStart != nil || model.state.isDelivering(at: now) || model.state.buildings.contains { building in
+        let model = town(), now = model.gameTime(at: clock())
+        let developing = model.state.monuments.contains { now < ($0.demolition ?? $0.end) + Rules.collapseDuration }
+            || model.state.projects.contains { now < $0.end }
+        let busy = developing || previewStart != nil || model.state.isDelivering(at: now) || model.state.scheduled.contains { building in
             if let date = building.demolition { return now.timeIntervalSince(date) < Rules.collapseDuration }
             if let end = building.end { return now.timeIntervalSince(end) < 1 }
             return false
@@ -251,15 +299,17 @@ final class TownView: NSView {
         let pw = Int(bounds.width * backing), ph = Int(bounds.height * backing)
         let fit = PixelEngine.fit(physicalWidth: pw, physicalHeight: ph)
         let model = town()
-        let now = presentation ?? clock()
-        model.tick(clock())
+        let wall = clock()
+        model.tick(wall)
+        let now = model.gameTime(at: presentation ?? wall)
         let frame: PixelImage
         if let previewStart {
-            frame = engine.constructionPreview(seconds: reduceMotion ? 12 : max(0, now.timeIntervalSince(previewStart)),
+            frame = engine.constructionPreview(seconds: reduceMotion ? 12 : max(0, wall.timeIntervalSince(previewStart)),
                                                width: fit.width, height: fit.height)
         } else {
             frame = engine.frame(model.state, deliveries: model.deliveries, at: now, width: fit.width, height: fit.height,
-                                 dusk: PixelEngine.isDusk(now), reduceMotion: reduceMotion, highlight: editor?.highlight)
+                                 dusk: PixelEngine.isDusk(wall), reduceMotion: reduceMotion, highlight: editor?.highlight,
+                                 speed: model.effectiveSpeed)
         }
         canvasSize = CGSize(width: fit.width, height: fit.height)
         let w = fit.width * fit.scale, h = fit.height * fit.scale

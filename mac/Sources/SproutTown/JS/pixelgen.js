@@ -165,7 +165,7 @@
     b.w = r.int(K.w[si][0], K.w[si][1]); b.d = r.int(K.d[si][0], K.d[si][1]);
     b.nf = r.int(K.f[si][0], K.f[si][1]);
     r.pick([14, 15]); r.pick([12, 13]); // preserve v1 seed stream through floor-height draws
-    
+
     b.wall = r.wpick(WALLS); b.wall2 = r.chance(0.25) ? r.wpick(WALLS) : b.wall; // upper floors may differ
     b.groundStone = b.biz ? r.chance(0.7) : r.chance(0.3);
     b.timber = r.chance(kind === 'store' ? 0.5 : 0.8);
@@ -1342,8 +1342,395 @@
     }
   }
 
+  // ---------------------------------------------------------------- landmarks (np-sprout-landmarks)
+  // Every landmark is assembled from the cottage generator's own volumes (same walls, timber, windows,
+  // roofs, chimneys) plus a few stone parts, so it sits next to ordinary houses without a second style.
+  // Shape is decided only by (type, seed), exactly like genBuilding: save those two and the look is frozen.
+  Object.assign(FACE_CLASS, { o1: 'L', o2: 'L', o3: 'R', o4: 'R' });
+  const LANDMARKS = {
+    great:     { name: '합벽 큰집', size: 'S', pop: 3,  w: 27, d: 13 },
+    manor:     { name: '안뜰 저택', size: 'M', pop: 5,  w: 36, d: 18 },
+    chapel:    { name: '교회당',    size: 'S', pop: 7,  w: 24, d: 17 },
+    market:    { name: '시장 회관', size: 'S', pop: 10, w: 26, d: 14 },
+    guild:     { name: '길드 회관', size: 'S', pop: 14, w: 24, d: 14 },
+    townhall:  { name: '시청',      size: 'M', pop: 19, w: 36, d: 15 },
+    keep:      { name: '영주 성채', size: 'M', pop: 25, w: 30, d: 19 },
+    cathedral: { name: '대성당',    size: 'L', pop: 32, w: 36, d: 38 },
+    castle:    { name: '성',        size: 'L', pop: 44, w: 44, d: 40 },
+  };
+
+  function genLandmark(type, seed, X = 0, Y = 0) {
+    const r = rng((seed * 2654435761) ^ hashStr('landmark/' + type));
+    const out = [], sprites = [], smoke = [];
+    const uid = 5000 + (hashStr(type + seed) % 4000);
+    const owner = { uid, lod: 0, seed, smoke };
+    const wall = r.wpick(WALLS);
+    const roof = r.wpick([['tile', 5], ['tile2', 3], ['slate', 1.5]]);
+    const spireMat = roof === 'slate' ? 'tile' : 'slate';
+    const tm = r.wpick([['wood', 6], ['oxblood', 3]]);
+    const style = r.pick(['k', 'x', 'slash', 'mixed']);
+
+    // a cottage volume with a chosen massing; everything not overridden comes from the seed
+    function vol(x, y, o) {
+      const b = genBuilding('cottage', 'L', seed * 31 + out.length + 1);
+      Object.assign(b, {
+        w: 12, d: 10, nf: 2, gh: 24, fh: 19, knee: 0, wall, wall2: wall, roofMat: roof, timber: true,
+        timberMat: tm, timberStyle: style, gableFront: false, roofType: 'gable', k: 3, jetty: 0, jetty2: 0,
+        dormers: 0, lean: false, groundStone: true, tilt: false, sag: false, halfHip: false,
+      }, o);
+      b.feat = {};
+      b.chim = { pos: r.f(), side: r.chance(0.5) ? 1 : -1, n: o.chim === undefined ? 1 : o.chim, mat: 'stone' };
+      b.uid = uid;
+      const p = buildPieces(b, X + x, Y + y, { front: 'py' });
+      out.push(...p); smoke.push(...b.smoke);
+      return b;
+    }
+    const piece = (planes, faces) => { const pc = new Piece(planes, faces, { b: owner, X: 0, Y: 0, swap: false, step: 0 }); out.push(pc); return pc; };
+    const flat = (mat, off = 0) => { const f = { t: 'mat', mat, off }; return { px: f, py: f, pz: f }; };
+    // axis-aligned box in local coordinates
+    const box = (x0, y0, z0, x1, y1, z1, faces) => piece(boxPlanes(X + x0, Y + y0, z0, X + x1, Y + y1, z1), faces);
+    const solid = (x0, y0, z0, x1, y1, z1, mat, off) => box(x0, y0, z0, x1, y1, z1, flat(mat, off));
+
+    // painted box: paint(tx, face, Wpx, h) draws on the two visible faces
+    function panel(x0, y0, z0, x1, y1, z1, mat, paint, top = 'stone') {
+      const h = Math.max(1, Math.round(z1 - z0));
+      const make = (Wpx, cls, face) => {
+        const tx = new Tex(Math.max(1, Math.round(Wpx)), h, cls, face === 'px' ? -1 : 1);
+        if (mat === 'stone') ashlar(tx, 0, null, 0, h); else tx.fill(mat, 0);
+        if (paint) paint(tx, face, tx.w, h);
+        return tx;
+      };
+      return box(x0, y0, z0, x1, y1, z1, {
+        py: { t: 'wall', tex: make(2 * (x1 - x0), 'L', 'py'), u0: X + x0, z0 },
+        px: { t: 'wall', tex: make(2 * (y1 - y0), 'R', 'px'), u0: Y + y1, z0 },
+        pz: { t: 'mat', mat: top },
+      });
+    }
+    // round-headed (or pointed) opening, lit at dusk
+    function arch(tx, u, v, w, h, o = {}) {
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+        const fromTop = h - 1 - j, edge = Math.min(i, w - 1 - i);
+        const cut = o.pointed ? (w >> 1) - edge - fromTop * 0.5 : (w >= 4 ? 2 : 1) - edge - fromTop;
+        if (cut > 0) continue;
+        if (o.door) tx.put(u + i, v + j, 'door', i % 2 ? -1 : 0);
+        else if (o.dark) tx.raw(u + i, v + j, C('ink', 0), C('ink', 0));
+        else glassPix(tx, u + i, v + j, tx.cls, j === h - 3 && i === 0 ? 2 : 0, 0);
+      }
+      if (o.door) tx.put(u + w - 2, v + (h >> 1), 'gold', 1);
+      if (o.sill !== false && !o.door && !o.dark) for (let i = -1; i <= w; i++) tx.put(u + i, v - 1, 'cream', 0);
+    }
+    function row(tx, n, v, w, h, o) {
+      const gap = tx.w / n;
+      for (let i = 0; i < n; i++) arch(tx, Math.round(gap * (i + 0.5) - w / 2), v, w, h, o);
+    }
+    function rose(tx, cu, cv, R) {
+      for (let dv = -R - 1; dv <= R + 1; dv++) for (let du = -R - 1; du <= R + 1; du++) {
+        const d = Math.hypot(du, dv);
+        if (d <= R) { if (du === 0 || dv === 0 || Math.abs(du) === Math.abs(dv)) tx.put(cu + du, cv + dv, 'cream', 1); else glassPix(tx, cu + du, cv + dv, tx.cls, 1, 0); }
+        else if (d <= R + 1.2) tx.put(cu + du, cv + dv, 'cream', 1);
+      }
+    }
+    function merlons(x0, y0, x1, y1, z, sides = 'xXyY') {
+      const at = (x, y) => solid(x, y, z, x + 1.5, y + 1.5, z + 4, 'stone');
+      for (let x = x0; x <= x1 - 1.5 + 1e-6; x += 3) { if (sides.includes('y')) at(x, y0); if (sides.includes('Y')) at(x, y1 - 1.5); }
+      for (let y = y0 + 3; y <= y1 - 4.5 + 1e-6; y += 3) { if (sides.includes('x')) at(x0, y); if (sides.includes('X')) at(x1 - 1.5, y); }
+    }
+    // curtain wall / stone tower body with arrow slits and a walk
+    function rampart(x0, y0, x1, y1, z1, sides, z0 = 0) {
+      panel(x0, y0, z0, x1, y1, z1, 'stone', (tx, face, w, h) => {
+        for (let u = 6; u < w - 4; u += 11) for (let v = h - 14; v < h - 8; v++) tx.raw(u, v, C('ink', 0), C('ink', 0));
+      });
+      merlons(x0, y0, x1, y1, z1, sides);
+    }
+    const OCT = [112.5, 67.5, 22.5, -22.5, 157.5, 202.5, 247.5, 292.5];
+    const octId = i => ['o1', 'o2', 'o3', 'o4'][i] || 'o4';
+    function prism(cx, cy, R, z0, z1, mat, pat) {
+      const planes = OCT.map((a, i) => {
+        const nx = Math.cos(a * Math.PI / 180), ny = Math.sin(a * Math.PI / 180);
+        return [nx, ny, 0, nx * (X + cx) + ny * (Y + cy) + R, octId(i)];
+      });
+      planes.push([0, 0, 1, z1, 'pz'], [0, 0, -1, -z0, 'nz']);
+      const f = off => ({ t: 'mat', mat, off, pat, z0: 0 });
+      return piece(planes, { o1: f(0), o2: f(0), o3: f(0), o4: f(-1), pz: { t: 'mat', mat: 'stone' } });
+    }
+    function cone(cx, cy, R, z0, k, mat) {
+      const planes = OCT.map((a, i) => {
+        const nx = Math.cos(a * Math.PI / 180), ny = Math.sin(a * Math.PI / 180);
+        return [k * nx, k * ny, 1, z0 + k * (nx * (X + cx) + ny * (Y + cy) + R), octId(i)];
+      });
+      planes.push([0, 0, -1, -z0, 'nz']);
+      const f = off => ({ t: 'mat', mat, off, pat: 'rows' });
+      piece(planes, { o1: f(1), o2: f(0), o3: f(0), o4: f(-1) });
+      const top = z0 + k * R;
+      solid(cx - 0.25, cy - 0.25, top - 2, cx + 0.25, cy + 0.25, top + 4, 'gold');
+      return top + 4;
+    }
+    function turret(cx, cy, R, h, o = {}) {
+      prism(cx, cy, R, o.z0 || 0, h, o.mat || 'stone', 'brick');
+      prism(cx, cy, R + 0.6, h - 3, h, 'stone');
+      for (let z = h - 14; z > (o.z0 || 0) + 10; z -= 18) { solid(cx - 0.5, cy + R - 0.4, z, cx + 0.5, cy + R + 0.1, z + 6, 'ink'); solid(cx + R - 0.4, cy - 0.5, z, cx + R + 0.1, cy + 0.5, z + 6, 'ink'); }
+      return cone(cx, cy, R + 1, h, o.k || 5, o.roof || spireMat);
+    }
+    // round or square tower with a pointed roof
+    function tower(square, cx, cy, R, h, mat) {
+      if (!square) return turret(cx, cy, R, h, { k: 5, roof: mat });
+      panel(cx - R, cy - R, 0, cx + R, cy + R, h, 'stone', (tx, face, w, hh) => { row(tx, 1, hh - 16, 3, 8, {}); });
+      solid(cx - R - 0.5, cy - R - 0.5, h, cx + R + 0.5, cy + R + 0.5, h + 2, 'stone', 1);
+      return pyramid(cx - R, cy - R, cx + R, cy + R, h + 2, 5, mat);
+    }
+    function pyramid(x0, y0, x1, y1, z0, k, mat, finial = true) {
+      const cx = X + (x0 + x1) / 2, cy = Y + (y0 + y1) / 2, hw = (x1 - x0) / 2, hd = (y1 - y0) / 2, H = k * Math.min(hw, hd);
+      const kx = H / hw, ky = H / hd, zt = z0 + H;
+      const f = off => ({ t: 'mat', mat, off, pat: 'rows' });
+      piece([[kx, 0, 1, zt + kx * cx, 'sx'], [-kx, 0, 1, zt - kx * cx, 'sxn'], [0, ky, 1, zt + ky * cy, 'sy'], [0, -ky, 1, zt - ky * cy, 'syn'], [0, 0, -1, -z0, 'nz']],
+        { sx: f(0), sy: f(0), sxn: f(0), syn: f(0) });
+      if (finial) solid((x0 + x1) / 2 - 0.25, (y0 + y1) / 2 - 0.25, zt - 2, (x0 + x1) / 2 + 0.25, (y0 + y1) / 2 + 0.25, zt + 5, 'gold');
+      return zt + 5;
+    }
+    function flag(x, y, z, col) {
+      sprites.push({ type: 'grid', x: X + x, y: Y + y, z, rows: ['kccccc.', 'kcccccc', 'kcccc..', 'k......', 'k......', 'k......'], map: { k: ['ink', 1], c: [col, 3] }, bias: 30, lm: 1 });
+    }
+    function banner(x, y, z, col, len = 16) {
+      solid(x - 0.5, y, z - len, x + 2.5, y + 0.5, z, col, 0);
+      solid(x + 0.5, y + 0.25, z - len + 5, x + 1.5, y + 0.75, z - 4, 'gold', 1);
+      solid(x - 1, y, z, x + 3, y + 1, z + 1, 'wood', 0);
+    }
+    // stepped gable (Treppengiebel) standing just proud of a street-facing gable
+    function stepped(x0, x1, y, ze, k, mat) {
+      const w = x1 - x0, n = 5, sw = w / (2 * n + 1);
+      for (let i = 0; i <= n; i++) {
+        const z1 = Math.round(ze + k * sw * (i + 1) + 3), a = x0 + i * sw, z = x1 - i * sw;
+        panel(a, y, i ? Math.round(ze + k * sw * i + 3) : ze - 2, z, y + 1.5, z1, mat, (tx, face, tw, th) => {
+          if (face === 'py' && i < n - 1) row(tx, Math.max(1, Math.round((tw - 4) / 8)), 3, 3, Math.min(th - 4, 6), {});
+        }, 'cream');
+        solid(a - 0.3, y - 0.2, z1, a + Math.min(sw, z - a) + 0.3, y + 1.8, z1 + 1.5, 'cream', 0);
+        if (i < n) solid(z - sw - 0.3, y - 0.2, z1, z + 0.3, y + 1.8, z1 + 1.5, 'cream', 0);
+      }
+    }
+
+    const flagCol = r.pick(['red', 'blue', 'green', 'gold']);
+    const spire = r.pick(['needle', 'needle', 'pyr']);
+    const side = r.chance(0.5) ? 1 : 0;
+
+    const make = {
+      // two cottages knocked through: one long house with a cross gable
+      great() {
+        const nf = r.pick([2, 2, 3]), gs = r.chance(0.6);
+        vol(0, 0, { w: 27, d: 11, nf, groundStone: gs, jetty: r.pick([0, 1]), dormers: r.pick([0, 1]), chim: 1, roofType: r.pick(['gable', 'gable', 'hip']) });
+        const gw = r.pick([10, 11, 12]), gx = [1, 27 - gw - 1, (27 - gw) / 2][r.int(0, 2)];
+        vol(gx, 3, { w: gw, d: 10, nf, groundStone: gs, gableFront: true, chim: 0, jetty: 1, wall: r.wpick(WALLS), roofType: r.pick(['gable', 'halfhip']), halfHip: false });
+        if (r.chance(0.5)) turret(side ? 26.5 : 0.5, 11, 2.2, 24 + nf * 19 - 6, { mat: wall, k: 5 });
+      },
+      // three cottages around a yard: hall behind, two gabled wings, gate wall, stair turret
+      manor() {
+        const nf = r.pick([2, 3]);
+        vol(0, 0, { w: 36, d: 9, nf, dormers: r.pick([1, 2]), chim: 1, wall2: r.wpick(WALLS) });
+        vol(0, 8, { w: 10, d: 10, nf: 2, gableFront: true, jetty: 1, chim: side });
+        vol(26, 8, { w: 10, d: 10, nf: 2, gableFront: true, jetty: 1, chim: 1 - side });
+        const gate = (tx, face, w) => { if (face === 'py') arch(tx, (w >> 1) - 5, 0, 10, 15, { dark: true }); };
+        panel(10, 16, 0, 26, 18, 19, 'stone', gate);
+        pyramid(14, 15.5, 22, 18.5, 19, 4, roof);
+        turret(side ? 26 : 10, 9, 3, 24 + nf * 19 + 2, { mat: 'stone' });
+      },
+      chapel() {
+        const nx = side ? 9 : 0, tx0 = side ? 0 : 15, ze = 36;
+        vol(nx, 0, { w: 15, d: 17, nf: 1, gh: ze, gableFront: true, k: 4, chim: 0, timber: false, wall: 'cream', wall2: 'cream' });
+        panel(nx, 0, 0, nx + 15.25, 17.25, ze, 'stone', (tx, face, w) => {
+          if (face === 'py') { arch(tx, (w >> 1) - 5, 0, 10, 17, { door: true }); rose(tx, w >> 1, 27, 5); }
+          else row(tx, 3, 8, 5, 19, { pointed: true });
+        });
+        panel(nx, 17.25, ze - 1, nx + 15.25, 17.75, ze + 1, 'cream');
+        // bell tower
+        const th = r.pick([66, 72, 78]);
+        panel(tx0, 9, 0, tx0 + 9, 18, th, r.pick(['stone', 'stone', 'cream']), (tx, face, w, h) => {
+          arch(tx, (w >> 1) - 4, h - 17, 8, 13, { dark: true });
+          arch(tx, (w >> 1) - 2, h - 36, 4, 10, { pointed: true });
+          arch(tx, (w >> 1) - 3, 0, 6, 13, face === 'py' ? { door: true } : {});
+        });
+        solid(tx0 - 0.5, 8.5, th, tx0 + 9.5, 18.5, th + 2, 'stone', 1);
+        const top = spire === 'needle' ? cone(tx0 + 4.5, 13.5, 5, th + 2, 8, spireMat) : pyramid(tx0, 9, tx0 + 9, 18, th + 2, 6, spireMat);
+        solid(tx0 + 3.5, 13.25, top - 2, tx0 + 5.5, 13.75, top - 1, 'gold');
+      },
+      // open timber arcade on posts, hall above, ridge turret (stalls underneath)
+      market() {
+        const h = 19, nx = r.pick([3, 4]);
+        solid(0, 0, 0, 26, 14, 1.5, 'stone', 0);
+        for (let i = 0; i <= nx; i++) for (const y of [0, 12.5]) {
+          const x = i * (24.5 / nx);
+          solid(x, y, 0, x + 1.5, y + 1.5, h, 'wood', 0);
+          solid(x - 1, y, h - 4, x + 2.5, y + 1.5, h - 2, 'wood', -1);
+        }
+        solid(0, 6, 0, 1.5, 7.5, h, 'wood', 0); solid(24.5, 6, 0, 26, 7.5, h, 'wood', 0);
+        for (let i = 0; i < 3; i++) {
+          const x = 3 + i * 7.5;
+          solid(x, 6, 1.5, x + 4, 9, 6, 'wood', 0);
+          for (let k = 0; k < 6; k++) solid(x + 0.4 + (k % 3) * 1.2, 6.5 + (k > 2 ? 1.3 : 0), 6, x + 1.2 + (k % 3) * 1.2, 7.3 + (k > 2 ? 1.3 : 0), 7.5, r.pick(['red', 'green', 'gold', 'tile2']), 0);
+          for (let k = 0; k < 4; k++) solid(x + k, 9, 11, x + k + 1, 12, 12, k % 2 ? 'cream' : r.pick(['red', 'blue', 'green']), 0);
+        }
+        // the hall sits on the posts: an ordinary upper storey lifted onto them
+        const n0 = out.length;
+        const hall = vol(0, 0, { w: 26, d: 14, nf: 1, gh: 21, knee: 0, groundStone: false, chim: 0, roofType: r.pick(['hip', 'halfhip', 'gable']), k: 2, dormers: 0 });
+        if (r.chance(0.5)) vol(r.pick([1, 8.5, 16]), 4, { w: 9, d: 11, nf: 1, gh: 21, groundStone: false, chim: 0, gableFront: true, k: 3, wall: hall.wall });
+        lift(out.slice(n0), h);
+        solid(10.5, 5, h + 33, 15.5, 9, h + 47, 'wood', 0);
+        solid(11.5, 8.5, h + 37, 14.5, 9.25, h + 44, 'ink', 0);
+        pyramid(10, 4.5, 16, 9.5, h + 47, 5, spireMat);
+      },
+      // tall trade house with stepped gable and banners
+      guild() {
+        const nf = r.pick([3, 3, 4]), gw = r.pick([15, 16]), gx = side ? 24 - gw : 0, ze = 24 + (nf - 1) * 19;
+        const w2 = r.pick(['rose', 'ochre', 'cream']), bk = r.pick(['rose', 'ochre', 'sage']);
+        vol(gx, 0, { w: gw, d: 13, nf, gableFront: true, k: 3, chim: 1, wall: w2, wall2: w2, timber: false });
+        stepped(gx, gx + gw, 13.25, ze, 3, bk);
+        panel(gx, 13, 0, gx + gw, 14.5, 25, 'stone', (tx, face, w) => { if (face === 'py') { arch(tx, (w >> 1) - 6, 0, 12, 19, { door: true }); arch(tx, 3, 6, 5, 11, {}); arch(tx, w - 8, 6, 5, 11, {}); } }, 'cream');
+        for (let f = 1; f < nf; f++) panel(gx, 13, 24 + (f - 1) * 19, gx + gw, 14, 24 + f * 19, bk, (tx, face, w) => { if (face === 'py') row(tx, 4, 5, 3, 10, {}); solidLine(tx, 0); }, 'cream');
+        banner(gx + 2, 14.75, 40, flagCol === 'gold' ? 'red' : flagCol); banner(gx + gw - 4, 14.75, 40, flagCol === 'gold' ? 'red' : flagCol);
+        // weigh-house annex
+        vol(side ? 0 : gw - 0.5, 1, { w: 24 - gw + 0.5, d: 11, nf: 2, chim: 0 });
+        flag(gx + gw / 2, 13.5, ze + 3 * gw / 2 + 12, flagCol);
+      },
+      townhall() {
+        const nf = 2, ze = 24 + 19, tx = r.pick([14, 14, 2, 26]), ends = r.pick(['turrets', 'turrets', 'gables', 'one']);
+        vol(0, 0, { w: 36, d: 14, nf, dormers: r.pick([0, 2]), chim: 1, roofType: ends === 'gables' ? 'gable' : r.pick(['gable', 'hip']), timber: r.chance(0.65), wall2: wall });
+        const bays = r.pick([5, 6, 7]);
+        panel(0, 14, 0, 36, 15, 24, 'stone', (tx2, face, w) => { if (face === 'py') row(tx2, bays, 0, Math.floor(w / bays) - 3, 19, { dark: true }); }, 'cream');
+        const th = r.pick([84, 96, 108]);
+        panel(tx, 9, 0, tx + 8, 17, th, r.pick(['stone', 'cream']), (tx2, face, w, h) => {
+          if (face === 'py') arch(tx2, (w >> 1) - 5, 0, 10, 19, { door: true });
+          row(tx2, 2, 28, 3, 9, {}); row(tx2, 2, 46, 3, 9, {});
+          clock(tx2, w >> 1, h - 11, 6);
+        });
+        solid(tx - 0.5, 8.5, th, tx + 8.5, 17.5, th + 2, 'stone', 1);
+        let top;
+        if (spire === 'needle') {
+          panel(tx + 1, 10, th + 2, tx + 7, 16, th + 14, 'cream', (tx2, face, w) => arch(tx2, (w >> 1) - 3, 2, 6, 8, { dark: true }));
+          top = cone(tx + 4, 13, 4.5, th + 14, 6, spireMat);
+        } else top = pyramid(tx, 9, tx + 8, 17, th + 2, 7, spireMat);
+        flag(tx + 4, 13, top + 3, flagCol);
+        if (ends === 'turrets') for (const x of [2.5, 33.5]) turret(x, 13.5, 2.5, ze + 12, { z0: 20, mat: wall, k: 6 });
+        else if (ends === 'one') turret(tx > 14 ? 3 : 33, 13, 3, ze + 18, { mat: 'stone', k: 6 });
+      },
+      keep() {
+        const h = r.pick([60, 72, 84]), square = r.chance(0.4), roofed = r.chance(0.5), ax = side ? 0 : 21;
+        const cap = r.chance(0.35) ? roof : spireMat;
+        rampart(side ? 21 : 0, 11, side ? 30 : 9, 14, 22, 'yY');
+        panel(7, 3, 0, 23, 16, h, 'stone', (tx, face, w, hh) => {
+          if (face === 'py') arch(tx, (w >> 1) - 6, 0, 12, 20, { door: true });
+          row(tx, r.pick([2, 3]), hh - 20, 4, 10, {}); row(tx, 2, hh - 42, 3, 9, {});
+        });
+        merlons(7, 3, 23, 16, h, 'xXyY');
+        if (roofed) pyramid(9, 5, 21, 14, h + 1, r.pick([3, 5]), cap);
+        const tall = r.pick([0, 1, 3]);
+        let flagAt;
+        [[7, 3], [23, 3], [23, 16], [7, 16]].forEach(([x, y], i) => {
+          const top = tower(square, x, y, 3, h + (i === tall ? 26 : 10), cap);
+          if (i === tall) flagAt = [x, y, top];
+        });
+        rampart(ax, 11, ax + 9, 14, 22, 'yY');
+        vol(ax, 0, { w: 9, d: 11, nf: 2, gableFront: true, chim: 1 });
+        flag(flagAt[0], flagAt[1], flagAt[2] + 3, flagCol);
+      },
+      // two lots deep: west front with towers, nave and lower aisle
+      cathedral() {
+        const th = r.pick([80, 90, 100]), ze = 52, plan = r.pick(['twin', 'twin', 'uneven', 'single']), fleche = r.chance(0.5);
+        const bays = r.pick([4, 5, 6]);
+        vol(8, 2, { w: 20, d: 32, nf: 1, gh: ze, gableFront: true, k: 3, chim: 0, timber: false, wall: 'cream', wall2: 'cream', roofMat: roof });
+        panel(8, 2, 0, 28.25, 34.25, ze, 'stone', (tx, face, w) => {
+          if (face === 'px') row(tx, bays, 30, 6, 18, { pointed: true });
+          else { rose(tx, w >> 1, 38, plan === 'single' ? 7 : 9); arch(tx, (w >> 1) - 7, 0, 14, 24, { door: true }); }
+        });
+        panel(28, 4, 0, 34, 30, 26, 'stone', (tx, face) => { row(tx, face === 'px' ? bays + 1 : 1, 6, 4, 15, { pointed: true }); });
+        // single-pitch aisle roof falling away from the nave
+        piece([[2, 0, 1, 40 + 2 * (X + 28), 'sx'], [-1, 0, 0, -(X + 28), 'nx'], [1, 0, 0, X + 35, 'px'], [0, 1, 0, Y + 30.5, 'py'], [0, -1, 0, -(Y + 3.5), 'ny'], [0, 0, -1, -26, 'nz']],
+          { sx: { t: 'mat', mat: roof, off: 0, pat: 'rows' }, px: { t: 'fascia', mat: 'wood' }, py: { t: 'mat', mat: roof, off: -1 } });
+        for (let y = 4; y <= 30; y += 26 / bays) { solid(34, y, 0, 36, y + 1.5, 22, 'stone', 0); solid(34, y, 22, 35, y + 1.5, 28, 'stone', 1); pyramid(34, y, 35, y + 1.5, 28, 8, 'stone', false); }
+        const westTower = (x, h, tall) => {
+          panel(x, 30, 0, x + 9, 38, h, 'stone', (tx, face, w, hh) => {
+            arch(tx, (w >> 1) - 4, hh - 21, 8, 16, { dark: true });
+            arch(tx, (w >> 1) - 2, hh - 44, 5, 14, { pointed: true });
+            arch(tx, (w >> 1) - 2, 22, 5, 14, { pointed: true });
+            if (face === 'py') arch(tx, (w >> 1) - 4, 0, 8, 15, { door: true });
+          });
+          solid(x - 0.5, 29.5, h, x + 9.5, 38.5, h + 2, 'stone', 1);
+          if (!tall) { pyramid(x, 30, x + 9, 38, h + 2, 4, roof); return; }
+          for (const [px, py] of [[x, 30], [x + 7.5, 30], [x, 36.5], [x + 7.5, 36.5]]) pyramid(px, py, px + 1.5, py + 1.5, h + 2, 10, spireMat, false);
+          if (spire === 'needle') cone(x + 4.5, 34, 4.5, h + 2, 8, spireMat); else pyramid(x + 0.5, 30.5, x + 8.5, 37.5, h + 2, 9, spireMat);
+        };
+        const first = side ? 27 : 0, other = side ? 0 : 27;
+        westTower(first, plan === 'single' ? th + 12 : th, true);
+        if (plan === 'twin') westTower(other, th, true);
+        else if (plan === 'uneven') westTower(other, th - 24, false);
+        else westTower(other, 40, false);
+        if (fleche) { panel(15, 10, ze + 18, 21, 16, ze + 40, 'cream', (tx, face, w) => arch(tx, (w >> 1) - 2, 8, 4, 9, { dark: true })); cone(18, 13, 3.5, ze + 40, 8, spireMat); }
+      },
+      // a whole back block: curtain wall, four round towers, gatehouse, keep and great hall
+      castle() {
+        const wh = r.pick([22, 26, 30]), th = wh + r.pick([16, 22]), kh = r.pick([64, 76, 88]), tr = r.pick([4, 4.5]);
+        const square = r.chance(0.4), kx = side ? 23 : 7, hx = side ? 7 : 23, gx = r.pick([10, 16, 22]), cap = r.chance(0.35) ? roof : spireMat;
+        rampart(4, 2, 40, 5, wh, 'yY'); rampart(2, 4, 5, 36, wh, 'xX');
+        tower(square, 4, 4, tr, th, cap);
+        // keep in one back corner, great hall in the other
+        panel(kx, 7, 0, kx + 14, 21, kh, 'stone', (tx, face, w, hh) => { row(tx, 3, hh - 18, 4, 9, {}); row(tx, 2, hh - 38, 3, 9, {}); });
+        merlons(kx, 7, kx + 14, 21, kh);
+        const tx0 = r.pick([kx, kx + 14]), top = turret(tx0, 7, 3, kh + 16, { k: 5, roof: cap });
+        pyramid(kx + 2, 9, kx + 12, 19, kh + 1, r.pick([3, 5]), roof);
+        flag(tx0, 7, top + 3, flagCol);
+        tower(square, 40, 4, tr, th, cap);
+        // great hall and lodging along the inner walls
+        vol(hx, 6, { w: 14, d: 11, nf: r.pick([2, 3]), gableFront: r.chance(0.5), chim: 1, dormers: 1 });
+        vol(side ? 7 : 29, 19, { w: 9, d: 13, nf: 2, gableFront: true, chim: 1, wall: r.wpick(WALLS) });
+        vol(side ? 27 : 7, 24, { w: 10, d: 9, nf: 1, knee: 5, gableFront: true, k: 2, chim: 1 });
+        solid(21, 27, 0, 25, 31, 5, 'stone', 0); solid(22, 28, 5, 24, 30, 5.5, 'blue', 2);
+        rampart(39, 4, 42, 36, wh, 'xX');
+        rampart(4, 35, gx - 1, 38, wh, 'yY'); rampart(gx + 13, 35, 40, 38, wh, 'yY');
+        // gatehouse
+        panel(gx, 33, 0, gx + 12, 40, wh + 12, 'stone', (tx, face, w) => {
+          if (face === 'py') { arch(tx, (w >> 1) - 7, 0, 14, 20, { dark: true }); for (let u = (w >> 1) - 6; u < (w >> 1) + 7; u += 3) for (let v = 9; v < 18; v++) tx.put(u, v, 'wood', 0); }
+          row(tx, 2, wh + 1, 3, 7, {});
+        });
+        merlons(gx, 33, gx + 12, 40, wh + 12);
+        turret(gx, 39, 3, th - 2, { k: 5, roof: cap }); turret(gx + 12, 39, 3, th - 2, { k: 5, roof: cap });
+        tower(square, 4, 36, tr, th, cap); tower(square, 40, 36, tr, th, cap);
+        banner(gx + 3, 40.25, wh + 8, flagCol === 'gold' ? 'red' : flagCol, 12); banner(gx + 7.5, 40.25, wh + 8, flagCol === 'gold' ? 'red' : flagCol, 12);
+      },
+    };
+    function clock(tx, cu, cv, R) {
+      for (let dv = -R - 1; dv <= R + 1; dv++) for (let du = -R - 1; du <= R + 1; du++) {
+        const d = Math.hypot(du, dv);
+        if (d <= R - 1) tx.raw(cu + du, cv + dv, C('cream', 4), C('cream', 3));
+        else if (d <= R + 0.4) tx.put(cu + du, cv + dv, 'gold', 0);
+      }
+      for (let i = 0; i < R - 1; i++) tx.raw(cu, cv + i, C('ink', 0));
+      for (let i = 1; i < R - 2; i++) tx.raw(cu + i, cv, C('ink', 0));
+    }
+    function solidLine(tx, v) { for (let u = 0; u < tx.w; u++) tx.put(u, v, 'cream', 0); }
+    // raise a finished volume: shift its planes up by dz and move wall textures with it
+    function lift(pcs, dz) {
+      for (const pc of pcs) {
+        for (let i = 0; i < pc.P.length; i += 4) pc.P[i + 3] += pc.P[i + 2] * dz;
+        const faces = {};
+        for (const k in pc.faces) {
+          const f = { ...pc.faces[k] };
+          for (const key of ['z0', 'zc']) if (f[key] !== undefined) f[key] += dz;
+          faces[k] = f;
+        }
+        pc.faces = faces;
+      }
+    }
+
+    make[type]();
+    // construction stage = storey band of the part, so every landmark rises bottom-up in at most 6 pops
+    for (const pc of out) {
+      const z0 = pieceBBox(pc)[2];
+      pc.step = 1 + Math.min(5, Math.max(0, Math.floor((z0 + 2) / 18)));
+      pc.b = owner;
+    }
+    const L = LANDMARKS[type];
+    return { type, seed, X, Y, w: L.w, d: L.d, pieces: out, sprites, smoke };
+  }
+
   return {
-    RAMPS, RAMP, HEX, RGB, IDX, C, MAT, NIGHT, KINDS, SIZES, rng, hashStr, ihash, bayer,
+    LANDMARKS, genLandmark, RAMPS, RAMP, HEX, RGB, IDX, C, MAT, NIGHT, KINDS, SIZES, rng, hashStr, ihash, bayer,
     genBuilding, adapt, buildPieces, heightOf, Scene, render, post, overlay, signRows, makePiece: (pl, f, m) => new Piece(pl, f, m), projectBox, pieceBBox, text, SPR, SPRC, luma, LIGHT,
   };
 });

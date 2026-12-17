@@ -14,19 +14,18 @@ final class FirstRunTests: XCTestCase {
         XCTAssertEqual(first.start, now + engine.handoff(.cottage, count: flight.count))
         XCTAssertTrue(first.isStarter == true)
         XCTAssertEqual(town.accepted, 0)
-        XCTAssertEqual(town.dayAccepted, 0)
         XCTAssertTrue(town.perKind.isEmpty)
 
         town = try JSONDecoder().decode(TownState.self, from: JSONEncoder().encode(town))
         XCTAssertNil(town.startFirstCottage(at: now, flyingWith: engine))
         town.advance(to: try XCTUnwrap(first.end))
         XCTAssertEqual(town.built, 1)
-        let batch = Array(repeating: TownState.Item(nil, .s), count: Rules.perJob)
+        let batch = Array(repeating: TownState.Item(nil, .s), count: 99)
         for _ in 0..<2 {
-            XCTAssertEqual(town.accept(batch, at: now + 20), Rules.perJob)
+            XCTAssertEqual(town.accept(batch, at: now + 20), 99)
         }
-        XCTAssertEqual(town.accepted, Rules.perDay)
-        XCTAssertEqual(town.buildings.count, 1 + Rules.perDay / 3)
+        XCTAssertEqual(town.accepted, 198)
+        XCTAssertEqual(town.buildings.count, 1 + 198 / 3)
         XCTAssertEqual(town.buildings[1].duration, 60)
     }
 

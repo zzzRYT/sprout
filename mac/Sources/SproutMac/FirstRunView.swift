@@ -43,7 +43,7 @@ struct FirstRunView: View {
                             Text("첫 굴뚝집을 짓고 있어요").font(.title2.bold())
                             Text("별빛을 따라 자재가 도착하면 주민이 집을 지어요.")
                             if first.isStarter == true {
-                                Text("첫 집은 선물이에요. 정리 한도는 그대로예요.").foregroundStyle(gold)
+                                Text("첫 집은 선물이에요. 모아 둔 자재는 그대로예요.").foregroundStyle(gold)
                             }
                         }
                     } else {

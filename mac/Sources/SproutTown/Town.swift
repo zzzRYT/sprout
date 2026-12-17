@@ -47,7 +47,10 @@ public struct Building: Codable, Identifiable, Equatable {
     }
     var street: StreetSnapshot?
     var supplied: Bool?
-    public var canDemolish: Bool { done && demolition == nil }
+    var region: Land?
+    public var land: Land { region ?? .valley }
+    public internal(set) var mergedInto: Int?
+    public var canDemolish: Bool { done && demolition == nil && mergedInto == nil }
     public var id: Int { serial }
     public var duration: TimeInterval { isStarter == true ? 7.2 : Rules.duration(design.kind, design.tier) }
 
@@ -60,8 +63,7 @@ public struct Building: Codable, Identifiable, Equatable {
 public enum Rules {
     public static let collapseDuration: TimeInterval = 1.2
     public static let collapseSpacing: TimeInterval = 0.30
-    public static let perJob = 30
-    public static let perDay = 60
+    public static let simultaneousFlights = 4
 
     /// Concurrent construction slots S = 1 + ⌊(P−1)/4⌋ (§5.1).
     public static func slots(population: Int) -> Int { 1 + (population - 1) / 4 }
@@ -85,6 +87,10 @@ public enum Rules {
     }
 }
 
+public enum TownSpeed: Int, CaseIterable, Codable {
+    case normal = 1, double = 2, quadruple = 4
+}
+
 /// One persisted town: tallies, buildings and the construction clock (§3–§5).
 public struct TownState: Codable {
     public struct Item {
@@ -102,12 +108,35 @@ public struct TownState: Codable {
     public private(set) var accepted = 0
     public private(set) var perKind: [BuildingKind: Int] = [:]
     var tierBuckets: [BuildingKind: [Tier]] = [:]
-    var day = Int.min
-    var dayAccepted = 0
-    public private(set) var buildings: [Building] = []
+    public internal(set) var buildings: [Building] = []
+    // Absent in pre-territory saves. The original town is always the valley.
+    var landmarks: [Landmark]?
+    var clearings: [Clearing]?
+    var selectedLand: Land?
     public private(set) var built = 0
     public private(set) var population = 1
     public private(set) var clock: Date
+    // Older saves used the same timeline for the town and the wall clock.
+    // Advance the shared simulation once, even with several displays.
+    private var wallClock: Date?
+    private var selectedSpeed: TownSpeed?
+    public var speed: TownSpeed { selectedSpeed ?? .normal }
+
+    public func gameTime(at wall: Date, holding: Bool = false) -> Date {
+        let elapsed = max(0, wall.timeIntervalSince(wallClock ?? clock))
+        return clock.addingTimeInterval(elapsed * Double(holding ? 4 : speed.rawValue))
+    }
+
+    public mutating func tick(at wall: Date, holding: Bool = false) {
+        let previous = wallClock ?? clock
+        advance(to: gameTime(at: wall, holding: holding))
+        wallClock = max(previous, wall)
+    }
+
+    public mutating func setSpeed(_ speed: TownSpeed, at wall: Date, holding: Bool = false) {
+        tick(at: wall, holding: holding)
+        selectedSpeed = speed
+    }
 
     // Counts are authoritative once a parcel has landed. Keep only recent
     // timings, with no file names, URLs or identifiers, for interrupted flights.
@@ -117,6 +146,53 @@ public struct TownState: Codable {
         let arrival: Date
     }
     var parcels: [Parcel]?
+    private var parcelHead: Int?
+    private var pendingParcels: ArraySlice<Parcel>? { parcels?.dropFirst(parcelHead ?? 0) }
+    private var retiredByKind: [BuildingKind: Int]?
+    // Keep the bridge to JavaScript bounded regardless of the backlog.
+    // Retire landed parcels only after the last sparkle and transfer.
+    struct MaterialWindow {
+        let items: ArraySlice<Parcel>
+        let queued: Int
+        let byKind: [BuildingKind: Int]
+    }
+
+    func materialWindow(at time: Date, flight: TimeInterval) -> MaterialWindow? {
+        guard let parcels = pendingParcels else { return nil }
+        let visible = parcels.prefix { $0.arrival.timeIntervalSince(time) <= flight }
+        var counts = retiredByKind ?? perKind
+        if retiredByKind == nil {
+            for p in parcels { if let kind = p.kind { counts[kind, default: 0] -= 1 } }
+        }
+        for p in visible { if let kind = p.kind { counts[kind, default: 0] += 1 } }
+        return MaterialWindow(items: visible, queued: parcels.count - visible.count, byKind: counts)
+    }
+
+    private mutating func retireParcels(at now: Date) {
+        guard let pending = pendingParcels else { return }
+        if retiredByKind == nil {
+            retiredByKind = perKind
+            for p in pending {
+                if let kind = p.kind { retiredByKind?[kind, default: 0] -= 1 }
+            }
+        }
+        var head = pending.startIndex
+        for parcel in pending {
+            guard now.timeIntervalSince(parcel.arrival) > Self.hold + 1 else { break }
+            if let kind = parcel.kind { retiredByKind?[kind, default: 0] += 1 }
+            head += 1
+        }
+        guard head > pending.startIndex else { return }
+        // Amortize compaction instead of moving thousands of entries on
+        // every landing. The JSON array remains compatible with old towns.
+        if head >= pending.endIndex - head {
+            parcels = Array(pending[head...])
+            parcelHead = nil
+        } else {
+            parcelHead = head
+        }
+    }
+
     static let hold: TimeInterval = 0.38
     static let transfer: TimeInterval = 0.92
     public func isDelivering(at time: Date) -> Bool {
@@ -131,8 +207,7 @@ public struct TownState: Codable {
 
     public var slots: Int { Rules.slots(population: population) }
 
-    /// Credits one confirmed cleanup: at most 30 per cleanup and 60 per local day, rotated across families
-    /// from the day's start family. Returns how many items were credited.
+    /// Credit every item. Keep the existing family rotation and order thresholds.
     /// `delivery` delays the start of buildings ordered now until the materials have flown in from the Trash.
     @discardableResult
     public mutating func accept(_ items: [Item], at now: Date, delivery: TimeInterval = 0, calendar: Calendar = .current) -> Int {
@@ -143,16 +218,15 @@ public struct TownState: Codable {
                          firstArrival: TimeInterval?) -> Int {
         advance(to: now)
         let today = Rules.daySerial(now, calendar: calendar)
-        if today > day {
-            day = today
-            dayAccepted = 0
+        var lots = availableLots()
+        if firstArrival != nil && parcels == nil {
+            parcels = []
+            retiredByKind = perKind
         }
-        let take = min(items.count, Rules.perJob, max(0, Rules.perDay - dayAccepted))
-        for item in Self.rotate(items, day: today).prefix(take) {
+        for item in Self.rotate(items, day: today) {
             accepted += 1
             var delay = delivery
             if let firstArrival {
-                if parcels == nil { parcels = [] }
                 let earliest = clock.addingTimeInterval(firstArrival)
                 var arrival = earliest
                 if let last = parcels?.last {
@@ -160,22 +234,28 @@ public struct TownState: Codable {
                     let full = last.number % 3 == 0 || (last.kind.map { perKind[$0, default: 0] % 10 == 0 } ?? false)
                     arrival = max(earliest, last.arrival.addingTimeInterval(0.14 + (full ? Self.hold : 0)))
                 }
+                if let queue = pendingParcels, queue.count >= Rules.simultaneousFlights {
+                    let previous = queue[queue.endIndex - Rules.simultaneousFlights]
+                    arrival = max(arrival, previous.arrival.addingTimeInterval(firstArrival))
+                }
                 parcels?.append(Parcel(number: accepted, kind: item.kind, arrival: arrival))
                 delay = arrival.timeIntervalSince(clock) + Self.hold + Self.transfer
             }
-            if accepted % 3 == 0 { order(.cottage, .s, delivery: delay, supplied: firstArrival != nil) }
+            if accepted % 3 == 0 {
+                appendOrder(.cottage, .s, delivery: delay, supplied: firstArrival != nil, lots: &lots)
+            }
             guard let kind = item.kind else { continue }
             perKind[kind, default: 0] += 1
+            if firstArrival == nil { retiredByKind?[kind, default: 0] += 1 }
             tierBuckets[kind, default: []].append(item.tier)
             if perKind[kind]! % 10 == 0 {
                 // Lower median of the ten (5th of S<M<L), then clear that kind's bucket (§3.2).
-                order(kind, tierBuckets[kind]!.sorted()[4], delivery: delay, supplied: firstArrival != nil)
+                appendOrder(kind, tierBuckets[kind]!.sorted()[4], delivery: delay, supplied: firstArrival != nil, lots: &lots)
                 tierBuckets[kind] = []
             }
         }
-        dayAccepted += take
         startQueued(at: clock)
-        return take
+        return items.count
     }
 
     static func rotate(_ items: [Item], day: Int) -> [Item] {
@@ -205,21 +285,49 @@ public struct TownState: Codable {
     /// Lifetime completions, migration and cleanup credits never rewind.
     @discardableResult
     public mutating func demolish(serial: Int, at now: Date) -> Bool {
-        guard let i = buildings.firstIndex(where: { $0.serial == serial }), buildings[i].canDemolish else { return false }
         advance(to: now)
-        let last = buildings.compactMap(\.demolition).max()
-        buildings[i].demolition = max(clock, last?.addingTimeInterval(Rules.collapseSpacing) ?? clock)
+        let last = (buildings.compactMap(\.demolition) + monuments.compactMap(\.demolition)).max()
+        let time = max(clock, last?.addingTimeInterval(Rules.collapseSpacing) ?? clock)
+        if serial < 0 {
+            guard let i = monuments.firstIndex(where: { $0.serial == serial && $0.land == land }),
+                  monuments[i].end <= clock, monuments[i].demolition == nil else { return false }
+            landmarks?[i].demolition = time
+        } else {
+            guard let i = buildings.firstIndex(where: { $0.serial == serial && $0.land == land }),
+                  buildings[i].canDemolish else { return false }
+            buildings[i].demolition = time
+        }
         return true
     }
 
-    mutating func order(_ kind: BuildingKind, _ tier: Tier, delivery: TimeInterval = 0, starter: Bool = false, supplied: Bool = false) {
-        freezeLegacyBuildings()
-        let serial = buildings.count + 1, current = lots
-        let previous = current.first { b in
-            guard let date = b.demolition else { return false }
+    // Resolve available addresses once per cleanup, not once per order.
+    private struct Lots {
+        var free: ArraySlice<Building>
+        var next: Int
+    }
+
+    private func availableLots() -> Lots {
+        let current = lots
+        return Lots(free: current.filter {
+            guard $0.land == land else { return false }
+            let retirement = $0.mergedInto.flatMap { id in monuments.first { $0.serial == id }?.demolition }
+            guard let date = $0.demolition ?? retirement else { return false }
             return clock.timeIntervalSince(date) >= Rules.collapseDuration
-        }
-        let lot = previous?.lot ?? current.count
+        }[...], next: current.count)
+    }
+
+    mutating func order(_ kind: BuildingKind, _ tier: Tier, delivery: TimeInterval = 0, starter: Bool = false) {
+        freezeLegacyBuildings()
+        var addresses = availableLots()
+        appendOrder(kind, tier, delivery: delivery, starter: starter, supplied: false, lots: &addresses)
+    }
+
+    private mutating func appendOrder(_ kind: BuildingKind, _ tier: Tier, delivery: TimeInterval,
+                                      starter: Bool = false, supplied: Bool, lots: inout Lots) {
+        let serial = buildings.count + 1
+        let previous = lots.free.popFirst()
+        let lot = previous?.lot ?? lots.next
+        if previous == nil { lots.next += 1 }
         let generation = previous.map { ($0.generation ?? 0) + 1 } ?? 0
         var design = Design(key: key, serial: serial, kind: kind, tier: tier, generation: generation)
         if generation > 0 {
@@ -231,25 +339,41 @@ public struct TownState: Codable {
             }
         }
         buildings.append(Building(serial: serial, design: design, lot: lot, ordered: clock.addingTimeInterval(delivery),
-                                  generation: generation == 0 ? nil : generation, isStarter: starter ? true : nil, supplied: supplied ? true : nil))
+                                  generation: generation == 0 ? nil : generation, isStarter: starter ? true : nil, supplied: supplied ? true : nil,
+                                  region: previous?.land ?? land))
     }
 
     // An older town did not record its historical context. Preserve exactly
     // the row it displayed immediately before its first edit in this version.
     private mutating func freezeLegacyBuildings() {
-        for i in buildings.indices where buildings[i].done && buildings[i].street == nil {
+        for i in scheduled.indices where buildings[i].done && buildings[i].street == nil {
             buildings[i].street = .init(through: buildings.count, time: clock)
         }
     }
 
+    // Work is assigned in serial order. The unassigned suffix may contain
+    // thousands of future sites and does not need a scan on every frame.
+    public var scheduled: ArraySlice<Building> {
+        var low = 0, high = buildings.count
+        while low < high {
+            let mid = low + (high - low) / 2
+            if buildings[mid].start == nil { high = mid } else { low = mid + 1 }
+        }
+        return buildings[..<low]
+    }
+
     mutating func startQueued(at t: Date) {
-        while buildings.filter({ $0.start != nil && !$0.done }).count < slots,
-              let i = buildings.firstIndex(where: { $0.start == nil }) {
-            let busy = Set(buildings.filter { $0.start != nil && !$0.done }.compactMap(\.worker))
+        let assigned = scheduled
+        var busy = Set(assigned.lazy.filter { !$0.done }.compactMap(\.worker))
+        var i = assigned.count
+        while busy.count < slots && i < buildings.count {
+            guard let worker = (0..<population).first(where: { !busy.contains($0) }) else { break }
+            busy.insert(worker)
             let start = max(t, buildings[i].ordered)
             buildings[i].start = start
             buildings[i].end = start.addingTimeInterval(buildings[i].duration)
-            buildings[i].worker = (0..<population).first { !busy.contains($0) }
+            buildings[i].worker = worker
+            i += 1
         }
     }
 
@@ -257,18 +381,22 @@ public struct TownState: Codable {
     /// at the moment a slot frees. A clock that moved backwards never rewinds progress (§5.3).
     public mutating func advance(to now: Date) {
         freezeLegacyBuildings()
-        if let first = parcels?.first, now.timeIntervalSince(first.arrival) > Self.hold + 1 {
-            parcels?.removeAll { now.timeIntervalSince($0.arrival) > Self.hold + 1 }
-        }
+        retireParcels(at: now)
+        if (population >= 2 && clearings == nil) || (population >= 3 && landmarks == nil) { develop(at: clock) }
         startQueued(at: clock)
-        while let t = buildings.filter({ $0.start != nil && !$0.done }).compactMap(\.end).min(), t <= now {
-            for i in buildings.indices where buildings[i].start != nil && !buildings[i].done && buildings[i].end == t {
+        while true {
+            let completion = scheduled.lazy.filter { !$0.done }.compactMap(\.end).min()
+            let merge = monuments.last?.end
+            let nextMerge = merge.flatMap { $0 > clock ? $0 : nil }
+            guard let t = [completion, nextMerge].compactMap({ $0 }).min(), t <= now else { break }
+            for i in scheduled.indices where !buildings[i].done && buildings[i].end == t {
                 buildings[i].done = true
                 buildings[i].street = .init(through: buildings.count, time: t)
                 built += 1
                 population += Rules.arrivals(built: built)
             }
             clock = max(clock, t)
+            develop(at: clock)
             startQueued(at: t)
         }
         clock = max(clock, now)

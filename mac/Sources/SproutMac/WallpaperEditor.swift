@@ -1,5 +1,24 @@
 import AppKit
 import SproutTown
+import SwiftUI
+
+struct EditSelection: Equatable {
+    let serial: Int
+    let ordered: Date
+    let name: String
+
+    init?(_ serial: Int, in town: TownState) {
+        self.serial = serial
+        if let b = town.buildings.first(where: { $0.serial == serial && $0.land == town.land && $0.canDemolish }) {
+            ordered = b.ordered
+            name = b.design.kind.displayName
+        } else if let lm = town.monuments.first(where: { $0.serial == serial && $0.land == town.land &&
+            $0.demolition == nil && $0.end <= town.clock }) {
+            ordered = lm.ordered
+            name = lm.name
+        } else { return nil }
+    }
+}
 
 /// Inline confirmation keeps the selected silhouette visible. No app activation
 /// or permission to monitor global mouse/keyboard events is needed.
@@ -10,11 +29,11 @@ final class WallpaperEditor: NSStackView {
     private let confirm = NSButton(title: "철거", target: nil, action: nil)
     private let finish = NSButton(title: "편집 종료", target: nil, action: nil)
     private let exit: () -> Void
-    private let commit: (Building) throws -> Bool
-    private var selected: Building?
+    private let commit: (EditSelection) throws -> Bool
+    private var selected: EditSelection?
     private(set) var highlight: Int?
 
-    init(exit: @escaping () -> Void, commit: @escaping (Building) throws -> Bool) {
+    init(town: TownModel, exit: @escaping () -> Void, commit: @escaping (EditSelection) throws -> Bool) {
         self.exit = exit
         self.commit = commit
         super.init(frame: .zero)
@@ -36,7 +55,8 @@ final class WallpaperEditor: NSStackView {
         cancel.action = #selector(clear)
         confirm.action = #selector(approve)
         finish.action = #selector(endEditingMode)
-        [label, cancel, confirm, finish].forEach { addArrangedSubview($0) }
+        let speed = NSHostingView(rootView: SpeedControls(town: town))
+        [label, cancel, confirm, speed, finish].forEach { addArrangedSubview($0) }
         clear()
     }
 
@@ -44,21 +64,21 @@ final class WallpaperEditor: NSStackView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    func hover(_ building: Building?) {
+    func hover(_ building: EditSelection?) {
         guard selected == nil, highlight != building?.serial else { return }
         highlight = building?.serial
         if let building {
-            label.stringValue = "마을 편집   ·   \(building.design.kind.displayName)  #\(building.serial)   ·   클릭하여 철거 선택"
+            label.stringValue = "마을 편집   ·   \(building.name)  #\(abs(building.serial))   ·   클릭하여 철거 선택"
         } else {
             clear()
         }
     }
 
-    func select(_ building: Building) {
-        guard selected == nil, building.canDemolish else { return }
+    func select(_ building: EditSelection) {
+        guard selected == nil else { return }
         selected = building
         highlight = building.serial
-        label.stringValue = "\(building.design.kind.displayName) #\(building.serial)  ·  철거할까요? 잔해가 남고 되돌릴 수 없어요."
+        label.stringValue = "\(building.name) #\(abs(building.serial))  ·  철거할까요? 잔해가 남고 되돌릴 수 없어요."
         cancel.isHidden = false
         confirm.isHidden = false
     }

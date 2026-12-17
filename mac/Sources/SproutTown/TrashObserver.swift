@@ -107,7 +107,7 @@ public final class TrashObserver {
     }
 
     /// One cleanup is a run of Trash changes followed by `quiet` seconds without one; only then is the
-    /// Trash rescanned, so a long Finder move is one report and the per-cleanup cap applies to all of it.
+    /// Trash rescanned, so a long Finder move is one report containing every new item.
     func changed() {
         if pending == nil { onChange() }
         pending?.cancel()

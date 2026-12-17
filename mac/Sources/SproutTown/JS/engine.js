@@ -37,12 +37,57 @@
     for (const d of list) {
       const b = P.genBuilding(d.kind, d.size, d.seed);
       while (count && x + b.w > line(li).start + LINE) { li++; x = line(li).start; count = 0; }
-      out.push({ line: li, x });
+      out.push({ line: li, x, width: b.w });
       x += b.w;
       if (!count && line(li).passage && b.nf > 1) x += 10;
       count++;
     }
     return out;
+  }
+
+  // Use the actual 1.5x frontages and the first generation on each lot.
+  // Never reserve speculative space at the open end of a street.
+  function mergeSite(lots, kinds) {
+    const rows = Array.from({length: 14}, () => []), placed = place(lots);
+    placed.forEach(({line: li, x, width}, i) => {
+      if (li < rows.length) rows[li].push({ ...lots[i], x, width });
+    });
+    // Use half-blocks with an alley on the opposite street first. Keep
+    // intact pairs of streets available for a future two-row landmark.
+    const order = [2,3,8,12,11,13,4,7,6,9];
+    for (const type of kinds) {
+      const spec = P.LANDMARKS[type];
+      if (spec.size === 'L') {
+        for (let a = 0; a < rows.length; a++) {
+          const A = line(a);
+          if (A.passage) continue;
+          const b = rows.findIndex((_, i) => i !== a && line(i).i === A.i && line(i).j === A.j);
+          if (b < a || line(b).passage || !rows[a].length || !rows[b].length ||
+              placed.at(-1).line <= b) continue;
+          const block = rows[a].concat(rows[b]);
+          if (block.every(d => d.ready)) return JSON.stringify({
+            type, lines: [a,b], x: A.start + (LINE-spec.w)/2, consumed: block.map(d => d.serial)
+          });
+        }
+        continue;
+      }
+      for (const li of order) {
+        const row = rows[li];
+        for (let i = 0; i < row.length; i++) {
+          const consumed = [];
+          let width = 0;
+          for (const d of row.slice(i)) {
+            if (!d.ready || !d.cottage) break;
+            width += d.width;
+            consumed.push(d.serial);
+            if (width >= spec.w && consumed.length >= 2) return JSON.stringify({
+              type, lines: [li], x: row[i].x + (width-spec.w)/2, consumed
+            });
+          }
+        }
+      }
+    }
+    return null;
   }
 
   let E = null;
@@ -122,9 +167,9 @@
       if (li >= 14) S.hillside(E.sc, it, li, L);
       else S.addItem(E.sc, it, E.T);
       it.rubble = [];
-      if (list[it.n].demolition != null) {
+      if (list[it.n].demolition != null || list[it.n].merge != null) {
         it.top = Math.max(...it.pieces.map(p => (p.bb ??= P.pieceBBox(p))[5]));
-        it.rubble = root.Collapse.rubble(it);
+        if (list[it.n].merge == null) it.rubble = root.Collapse.rubble(it);
         E.sc.add(it.rubble);
       }
       E.items[it.n] = it;
@@ -133,6 +178,10 @@
     }
     E.lines[li] = { items, sig: sig(members, list) };
     return [...gone, ...items.flatMap(it => it.pieces)];
+  }
+
+  function sceneKey(o) {
+    return [o.W,o.H,o.time,o.townSeed,o.land,JSON.stringify(landmarks)].join('|');
   }
 
   function setup(o) {
@@ -150,7 +199,7 @@
       sc.staticSprites.push({ type: 'tree', x: (depth + dx) / 2, y: (depth - dx) / 2, z: 0,
         r: rnd.int(2, 4), h: rnd.int(2, 4), kind: 'fir', bias: 1 });
     }
-    E = { key: [o.W, o.H, o.time, o.townSeed].join('|'), sc, T, rr: null, lines: [], items: [], sites: [], keys: [], placed: [], flights: new Map(),
+    E = { landmarks: landmarks.map(d => root.LandmarkArt.build(sc,d,line)), key: sceneKey(o), sc, T, rr: null, lines: [], items: [], sites: [], keys: [], placed: [], flights: new Map(),
       trees: sc.staticSprites.filter(s => s.type === 'tree' && s.x + s.y > 12),
       fixed: sc.staticSprites.filter(s => s.type !== 'tree') };
   }
@@ -162,7 +211,7 @@
   function sync(o) {
     const list = o.buildings;
     // a shorter list (a reset town) would leave stale lines behind, so it starts over too
-    const fresh = !E || E.key !== [o.W, o.H, o.time, o.townSeed].join('|') || list.length < E.placed.length;
+    const fresh = !E || E.key !== sceneKey(o) || list.length < E.placed.length;
     if (fresh) setup(o);
     const layout = list.map(signature).join(',');
     if (!fresh && E.layout === layout) return;
@@ -190,6 +239,11 @@
   // Sets this building's pieces for time `now` and returns whether its picture changed since the last bake.
   function state(n, d, { now, replay, reduce: still, collapseDuration }) {
     const it = E.items[n];
+    if (d.merge != null && now >= d.merge) {
+      E.sites[n] = null;
+      const age = still ? collapseDuration : now-d.merge;
+      return change(n, root.Collapse.frame(it, age, E.sc, collapseDuration));
+    }
     if (d.demolition != null && now >= d.demolition) {
       E.sites[n] = null;
       const age = still ? collapseDuration : now - d.demolition;
@@ -292,16 +346,19 @@
   function pick(x, y) {
     if (!E || x < 0 || x >= E.rr.W || y < 0 || y >= E.rr.H) return 0;
     const i = y * E.rr.W + x;
-    return E.rr.ghost[i] ? 0 : E.selectable[E.rr.bid[i] - 1] || 0;
+    if (E.rr.ghost[i]) return 0;
+    const id = E.rr.bid[i];
+    if (id < -1) return E.landmarks.find(it => it.b.uid === id && it.selectable)?.d.serial || 0;
+    return E.selectable[id - 1] || 0;
   }
 
   function highlight(buf, serial) {
-    const n = E.selectable.indexOf(serial);
-    if (n < 0) return;
-    const { W, H, bid } = E.rr, box = region(E.items[n].pieces, 0);
+    const it = serial < 0 ? E.landmarks.find(it => it.selectable && it.d.serial === serial) : E.items[E.selectable.indexOf(serial)];
+    if (!it) return;
+    const { W, H, bid } = E.rr, box = region(it.pieces, 0);
     for (let y = Math.max(0, box[1]); y < Math.min(H, box[3]); y++) {
       for (let x = Math.max(0, box[0]); x < Math.min(W, box[2]); x++) {
-        const i = y*W+x, id = n+1;
+        const i = y*W+x, id = it.b.uid;
         if (bid[i] !== id) continue;
         if (bid[i-1] !== id || bid[i+1] !== id || bid[i-W] !== id || bid[i+W] !== id)
           buf[i] = P.C('gold', 3);
@@ -312,7 +369,7 @@
   }
 
   function sprite(serial) {
-    const it = E.items[E.selectable.indexOf(serial)];
+    const it = serial < 0 ? E.landmarks.find(it => it.d.serial === serial) : E.items[E.selectable.indexOf(serial)];
     const centre = it.b.toWorld(it.b.w/2, it.b.d/2, 0);
     const scene = new P.Scene(160, 192, Math.round(80 - 2*(centre[0]-centre[1])), Math.round(158-centre[0]-centre[1]));
     scene.add(it.pieces);
@@ -322,10 +379,10 @@
     return rr.final;
   }
 
-  let ledger = [];
+  let ledger = [], landmarks = [], neighbours = [];
   function frame(json) {
     const o = JSON.parse(json), now = o.now;
-    if (o.buildings) ledger = o.buildings;
+    if (o.buildings) { ledger = o.buildings; landmarks = o.landmarks; neighbours = o.neighbours; }
     const list = o.buildings = occupants(ledger, now, o.reduce);
     if (o.replay) o.replay.free = [];
     sync(o);
@@ -345,7 +402,18 @@
         S.smokeSprites(sc, site.b, t * .5, o.time === 'dusk');
       }
     }
-    Life.walk(sc, o.townSeed, t, o.population, busy);
+    for (const it of E.landmarks) {
+      const d = it.d;
+      it.selectable = d.demolition == null && now >= d.end;
+      const replaced = d.demolition != null && !d.consumed.every(id => list.some(b => b.serial === id));
+      const key = root.LandmarkArt.frame(it,sc,o,replaced);
+      if (it.key !== key) {
+        it.key = key;
+        redraw(region(it.pieces,it.top));
+      }
+      if (now >= d.start && now < d.end) busy.add(o.population-1);
+    }
+    Life.walk(sc, o.townSeed, t, Math.min(48,o.population), busy);
     Life.fountain(sc, t);
     Life.gauges(sc);
     const buf = E.rr.final.slice();
@@ -362,6 +430,17 @@
       });
     }
     for (const f of o.flights) flightFrame(buf, f, o);
+    if (o.speed) {
+      const { line, px } = F.painter(buf, sc.w, sc.h);
+      const x = sc.w - 31, y = 18;
+      for (let j = -5; j <= 5; j++) {
+        const inset = Math.abs(j) === 5 ? 2 : 0;
+        line(x+inset, y+j, x+21-inset, y+j, j === 5 ? 's' : 'i');
+      }
+      for (const dx of [3,7]) for (let j = -2; j <= 2; j++)
+        px(x+dx+2-Math.abs(j), y+j, o.speed > 1 ? 'y' : 'a');
+      P.text(buf, sc.w, sc.h, x+12, y-2, o.speed+'X', P.C('cream', 4));
+    }
     for (const k of E.flights.keys()) if (!o.flights.some(f => f.start === k)) E.flights.delete(k);
     return buf;
   }
@@ -379,5 +458,5 @@
   function palette() { return P.RGB; }
   function handoff(kind, count) { return F.plan(FLIGHT, kind, count, [0, 0], [0, 0]).handoff; }
 
-  root.SproutEngine = { frame, sprite, arrival: () => .22 + F.variants.comet.duration, pick, squareFrame, palette, handoff, place, line: n => Object.assign({}, line(n)) };
+  root.SproutEngine = { mergeSite, frame, sprite, arrival: () => .22 + F.variants.comet.duration, pick, squareFrame, palette, handoff, place, line: n => Object.assign({}, line(n)) };
 })(this);

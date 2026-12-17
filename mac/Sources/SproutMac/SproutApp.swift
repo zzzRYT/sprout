@@ -53,8 +53,7 @@ final class AppModel: ObservableObject {
         let n = mine.accept(items)
         let count = mine.state.accepted
         let cottages = count / 3 - start / 3
-        let result = n == 0 ? "오늘 정리 한도에 도달했어요" :
-            "+\(n)개" + (cottages > 0 ? "  ·  굴뚝집 \(cottages)채 발주" : "")
+        let result = "+\(n)개" + (cottages > 0 ? "  ·  굴뚝집 \(cottages)채 발주" : "")
         lastTrashResult = result
         wallpaper.showFeedback("내 마을  ·  \(result)  ·  다음 굴뚝집 \(count % 3)/3")
         wallpaper.refresh()
@@ -82,8 +81,10 @@ final class AppModel: ObservableObject {
         guard let first = mine.state.buildings.first, first.isStarter == true,
               let start = first.start, let end = first.end else { return }
         // Keep the lesson in sync even when every window is covered.
-        for time in [start, end] where time > Date() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + time.timeIntervalSinceNow + 0.1) { [weak self] in
+        let now = mine.gameTime(at: Date())
+        for time in [start, end] where time > now {
+            let delay = time.timeIntervalSince(now) / Double(mine.effectiveSpeed.rawValue)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.1) { [weak self] in
                 self?.mine.tick()
                 self?.wallpaper.refresh()
             }
@@ -136,6 +137,12 @@ final class AppModel: ObservableObject {
     func town(_ id: TownID) -> TownModel { id == .mine ? mine : demo }
 
     func start() {
+        for id in [TownID.mine, .demo] {
+            town(id).notify = { [weak self] text in
+                guard let self, self.wallpaperTown == id else { return }
+                self.wallpaper.showFeedback(text)
+            }
+        }
         checkTrashAccess()
         wallpaper.setEnabled(wallpaperOn)
         refreshStarter()

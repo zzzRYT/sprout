@@ -110,7 +110,7 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(town.buildings.map(\.start), [t0 + 2.5, t0 + 102.3])
     }
 
-    func testCapsAndDoubleTally() {
+    func testEveryCleanupCountsInFullAndKeepsBothTallies() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "Asia/Seoul")!
         let t0 = Date(timeIntervalSince1970: 1_797_300_000)
@@ -118,20 +118,20 @@ final class RulesTests: XCTestCase {
         let photos = Array(repeating: TownState.Item(.photoStudio, .m), count: 100)
         XCTAssertEqual([100, 18, 40, 5].enumerated().map { i, n in
             town.accept(Array(photos.prefix(n)), at: t0, calendar: cal)
-        }, [30, 18, 12, 0])
-        XCTAssertEqual(town.accepted, 60)
-        XCTAssertEqual(town.buildings.filter { $0.design.kind == .cottage }.count, 20)
-        XCTAssertEqual(town.buildings.filter { $0.design.kind == .photoStudio }.count, 6)
-        XCTAssertEqual(town.accept(photos, at: t0.addingTimeInterval(86400), calendar: cal), 30)
+        }, [100, 18, 40, 5])
+        XCTAssertEqual(town.accepted, 163)
+        XCTAssertEqual(town.buildings.filter { $0.design.kind == .cottage }.count, 54)
+        XCTAssertEqual(town.buildings.filter { $0.design.kind == .photoStudio }.count, 16)
+        XCTAssertEqual(town.accept(photos, at: t0.addingTimeInterval(86400), calendar: cal), 100)
     }
 
     func testPlainFoldersOnlyCountTowardCottages() {
         var town = TownState(key: Data(count: 16), now: .distantPast)
         let n = town.accept(Array(repeating: .init(nil, .s), count: 40), at: Date(timeIntervalSince1970: 1_797_300_000))
-        XCTAssertEqual(n, 30, "the per-cleanup cap applies to folders too")
-        XCTAssertEqual(town.accepted, 30)
+        XCTAssertEqual(n, 40)
+        XCTAssertEqual(town.accepted, 40)
         XCTAssertTrue(town.perKind.isEmpty)
-        XCTAssertEqual(town.buildings.map(\.design.kind), Array(repeating: .cottage, count: 10))
+        XCTAssertEqual(town.buildings.map(\.design.kind), Array(repeating: .cottage, count: 13))
     }
 
     func testMacExampleInstallersAndZips() {
