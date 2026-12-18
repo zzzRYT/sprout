@@ -14,4 +14,5 @@ scripts/pr-evidence/scenarios.json에 없으면 시나리오를 먼저 추가한
 
 ## 확인
 
+- [ ] 결정·정책이 새로 생기거나 바뀌었으면 `docs/decisions/`(README · log · versions)를 갱신 (없으면 해당 없음)
 - [ ] `npm run typecheck && npm run lint && npm run check:no-photo-deletion && npm test`
