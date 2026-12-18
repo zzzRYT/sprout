@@ -4,12 +4,11 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
-    @State var tab = 0
-    var showTutorial = true
+    @State private var tab = 0
 
     var body: some View {
         VStack(spacing: 12) {
-            if showTutorial && model.needsTutorial {
+            if model.needsTutorial {
                 FirstRunView(town: model.mine)
             } else {
                 HStack(spacing: 18) {
@@ -38,13 +37,9 @@ struct ContentView: View {
 
 struct TownCanvas: NSViewRepresentable {
     @ObservedObject var town: TownModel
-    let preview: Bool
     var tutorial = false
     func makeNSView(context: Context) -> TownView { TownView(tutorial: tutorial) { [town] in town } }
-    func updateNSView(_ view: TownView, context: Context) {
-        view.showConstructionPreview(preview)
-        view.reschedule()
-    }
+    func updateNSView(_ view: TownView, context: Context) { view.reschedule() }
 }
 
 struct TownTab: View {
@@ -52,33 +47,30 @@ struct TownTab: View {
     @ObservedObject var town: TownModel
     let isDemo: Bool
     @State private var result: String?
-    @State private var preview = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if !preview {
-                HStack(spacing: 12) {
-                    RegionPicker(town: town)
-                        .frame(width: 162)
-                    Text(town.landNews).font(.callout).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                    let landmarks = town.state.monuments.filter { $0.land == town.state.land && $0.demolition == nil }
-                    if !landmarks.isEmpty {
-                        Menu("랜드마크 \(landmarks.count)") {
-                            ForEach(landmarks, id: \.serial) { lm in
-                                Text(lm.name + (lm.end > town.state.clock ? " · 공사 중" : ""))
-                            }
-                        }.fixedSize()
-                    }
+            HStack(spacing: 12) {
+                RegionPicker(town: town)
+                    .frame(width: 162)
+                Text(town.landNews).font(.callout).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                let landmarks = town.state.monuments.filter { $0.land == town.state.land && $0.demolition == nil }
+                if !landmarks.isEmpty {
+                    Menu("랜드마크 \(landmarks.count)") {
+                        ForEach(landmarks, id: \.serial) { lm in
+                            Text(lm.name + (lm.end > town.state.clock ? " · 공사 중" : ""))
+                        }
+                    }.fixedSize()
                 }
             }
-            TownCanvas(town: town, preview: preview)
+            TownCanvas(town: town)
                 .aspectRatio(CGFloat(PixelEngine.width) / CGFloat(PixelEngine.height), contentMode: .fit)
                 .frame(maxWidth: .infinity)
             HStack {
-                Text(preview ? "황혼의 광장 · 사진관 공사 30배속" : town.summary).font(.headline)
+                Text(town.summary).font(.headline)
                 Spacer()
-                if !preview { SpeedControls(town: town) }
+                SpeedControls(town: town)
             }
             Text(isDemo ? "예시 마을은 내 파일과 연결되지 않아요. 합성 입력으로만 자라요."
                         : "Finder에서 휴지통으로 버린 파일과 폴더만 종류와 크기로 세어 마을에 반영해요(폴더는 통째로 1개). Sprout은 파일을 옮기거나 지우지 않고, 이름·경로도 저장하지 않아요. 휴지통에서 되돌려도 지은 집은 그대로예요.")
@@ -97,20 +89,14 @@ struct TownTab: View {
             }
             if isDemo {
                 HStack {
-                    Button(preview ? "예시 마을로 돌아가기" : "별빛 공사 보기") {
-                        preview.toggle()
-                        result = nil
-                    }
                     Button("예시 정리 30개 반영") {
                         let n = town.accept(TownState.demoBatch)
                         result = "예시 \(n)개를 마을에 반영했어요."
                     }
-                    .disabled(preview)
                     Button("예시 마을 처음부터") {
                         town.reset()
                         result = nil
                     }
-                    .disabled(preview)
                     if let result { Text(result).foregroundStyle(.secondary) }
                 }
             }

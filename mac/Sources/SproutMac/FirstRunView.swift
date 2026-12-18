@@ -23,7 +23,7 @@ struct FirstRunView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TownCanvas(town: town, preview: false, tutorial: true)
+            TownCanvas(town: town, tutorial: true)
                 .aspectRatio(1.6, contentMode: .fit)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             Rectangle().fill(gold).frame(height: 3)

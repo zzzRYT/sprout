@@ -1,25 +1,21 @@
 /* Sprout | Transport study. The same clock drives the inline preview and exports.
  * No input files. Counts here select a presentation fixture only.
- * Mac port: plans and paints take the canvas size and launch point (plan.from); a plan with `from` skips the
- * study's Dock vignette; only the original square preview uses recipe-sized bundles. */
+ * Mac port: plans and paints take the canvas size and launch point (plan.from). Only the approved
+ * starlight-trail variant is kept. */
 (function(root,make){
   if(typeof module==='object' && module.exports) module.exports=make(require('./pixelgen.js'),require('./scenes.js'),require('./life.js'));
   else root.Flight=make(root.PixelGen,root.Scenes,root.TownLife);
 })(typeof self!=='undefined'?self:this,function(P,S,Life){
   'use strict';
-  const {C}=P, W=512, H=320, source=[487,297], center=[256,160];
+  const {C}=P, W=512, H=320;
   const variants={
-    comet:{name:'별빛 궤적', duration:1.56, delay:.14, note:'별 하나가 지붕 위로 길을 내고 재료가 꼬리를 따라옵니다.'},
-    shower:{name:'가운데서 사뿐히', duration:2.96, delay:.14, note:'화면 한가운데에서 잠시 모였다가 잎사귀처럼 떨어집니다.'},
-    magnet:{name:'자석 마당', duration:1.18, delay:.08, note:'아래쪽에서 살짝 흩어졌다가 빈터로 빠르게 모입니다.'},
-    post:{name:'종이비행기 우편', duration:2.38, delay:.19, note:'종이 날개가 짐을 싣고 내려와 마당 위에서 풀어 줍니다.'}
+    comet:{name:'별빛 궤적', duration:1.56, delay:.14, note:'별 하나가 지붕 위로 길을 내고 재료가 꼬리를 따라옵니다.'}
   };
   const recipes={
     cottage:['wood','stone','tile'], photo:['glass','wood','tile','stone'],
     book:['paper','wood','tile','stone'], store:['wood','iron','stone','tile'],
     smithy:['iron','stone','wood'], clock:['brass','stone','glass','tile']
   };
-  const names={wood:'목재',tile:'기와',stone:'돌',glass:'유리',paper:'종이',iron:'철',brass:'황동'};
   const pal={k:C('ink',0),i:C('ink',1),s:C('slate',2),v:C('slate',3),a:C('slate',4),w:C('pale',4),
     b:C('blue',1),c:C('sky',0),l:C('sky',1),m:C('sky',2),r:C('tile',2),t:C('tile',3),
     o:C('tile2',3),u:C('wood',1),n:C('wood',2),h:C('wood',4),e:C('cream',3),g:C('gold',2),y:C('gold',3),
@@ -31,9 +27,7 @@
     glass:['....kkkkk.','..kkwmllck','kkwwmlwlck','kwmlwwlcbk','klmwwlccbk','klwwlccbbk','kwmlccbbkk','klccbbkk..','kbbbkk....','.kkk......'],
     paper:['..kkkkkkkk.','.kwwwwwwwek','kwweeeweesk','kwwwwwwwesk','keeeeeeewik','kiikkkkiik.','kkkkkkkkk..'],
     iron:['...kkkkkkk..','..kwwwaavsk.','.kavaavvssk.','kaavvvssisk.','kvvvsssiik..','ksssiiikk...','.kkkkkk.....'],
-    brass:['...kkk...','.kkgygkk.','.kyyyyok.','kgykuuyok','kyyuuugok','kogguogok','.koyggnk.','.kkogokk.','...kkk...'],
-    plane:['..............kkkkk','...........kkkwwwk.','.......kkkkwwwwak..','...kkkkwwwwaaawk...','kkkwwwwaaawwwwk....','.kkkaaiiiwwwwk.....','....kssivvwwk......','.....kisviivk......','.....kvik.kik......','.....kk....kk......'],
-    bin:['....iiiiiiii...','..iiwwwwwwwai..','.iwaavvvvvaawi.','.iwisiiiisivwi.','.iaaaaaaaaavvi.','..iwvavavavsi..','..iwvavavavsi..','..iwvavavavsi..','..iwvavavavsi..','..iavavavavsi..','..iavavavavsi..','...ivvvvvvsi...','...iaaaaaasi...','....iiiiiii....']
+    brass:['...kkk...','.kkgygkk.','.kyyyyok.','kgykuuyok','kyyuuugok','kogguogok','.koyggnk.','.kkogokk.','...kkk...']
   };
   const mix=(a,b,u)=>a+(b-a)*u, limit=u=>Math.max(0,Math.min(1,u)), smooth=t=>t*t*(3-2*t);
   const pi=Math.PI, arc=t=>4*t*(1-t);
@@ -65,7 +59,7 @@
     return {px,line,stamp,star};
   }
   // A fixture places the future shop and the walk on an open square.
-  function square({kind='photo',size='M',seed=7,time='dusk',width=W,height=H}={}){
+  function square({kind='photo',size='M',seed=7,time='dusk',width=W,height=H,duration}={}){
     const sc=new P.Scene(width,height,Math.round(width/2),81+Math.round((height-H)/2)), st=[], built=[];
     sc.time=time; sc.horizonY=sc.oy+17; sc.haze=[145,92];
     sc.clouds=[[width*.17,sc.horizonY*.37,24],[width*.79,sc.horizonY*.52,35],[width*.65,sc.horizonY*.29,14]];
@@ -129,7 +123,7 @@
     const b=P.genBuilding(kind,size,seed); b.uid=2001; P.adapt([{b,x:0}]); b.corner=true;
     const it={b,X:70-b.w/2,Y:92-b.d,front:'py'};
     it.pieces=P.buildPieces(b,it.X,it.Y,{lod:0,front:'py'});sc.add(it.pieces);
-    const site=S.makeSite(it,0,[95,98,0]);
+    const site=S.makeSite(it,0,[95,98,0],duration);
     site.to=[70,97,0];
     const target=[sc.ox+2*(77-98),sc.oy+77+98-3];
     for(const pc of it.pieces)pc.hidden=true;
@@ -152,8 +146,8 @@
   }
   // Wall time only for flights. Reuse the last landing point as the pile on the ground.
   function plan(variant,kind,count,target,from){
-    const cfg=variants[variant], r=recipes[kind], n=from ? count : Math.min(5,Math.max(r.length,count));
-    const items=Array.from({length:n},(_,i)=>{
+    const cfg=variants[variant], r=recipes[kind];
+    const items=Array.from({length:count},(_,i)=>{
       const launch=.22+i*cfg.delay, land=launch+cfg.duration;
       return {i,from,material:r[i%r.length],launch,land,to:[target[0]+(i%3)*9-5,target[1]+(i%3)*4-7*Math.floor(i/3)]};
     });
@@ -161,7 +155,7 @@
     return {items,last,handoff:last+.26,variant,count,from};
   }
   function position(variant,item,u){
-    const {i,to}=item, a=item.from||source, b=to, side=i%2?1:-1;
+    const {i,to}=item, a=item.from, b=to;
     u=limit(u);
     if(variant==='comet'){
       const t=.38*u+.62*smooth(u);
@@ -172,59 +166,10 @@
       const bend = Math.min(32, Math.max(0,(a[0]-b[0])*.25));
       return [mix(a[0],b[0],t)+bend*arc(t),mix(a[1],b[1],t)-(Math.min(217,lift)-i*3)*arc(t)];
     }
-    if(variant==='shower'){
-      const t=u*variants.shower.duration;
-      if(t<.94){const v=1-(1-t/.94)**2;return [mix(a[0],center[0],v),mix(a[1],center[1],v)-28*arc(v)];}
-      if(t<=1.14)return center.slice();
-      const v=(t-1.14)/1.82;
-      return [mix(center[0],b[0],smooth(v))+side*Math.sin(v*3*pi)*arc(v)*(14+i*3),mix(center[1],b[1],v**1.36)];
-    }
-    if(variant==='magnet'){
-      const launch=[a[0]-32-i*12,254-i%3*16];
-      if(u<.36){const t=u/.36;const [x,y]=at(a,launch,1-(1-t)**2);return [x,y-12*arc(t)];}
-      const v=(u-.36)/.64,t=v*v*(2-v);
-      return [mix(launch[0],b[0],t),mix(launch[1],b[1],t)-arc(t)*(12+side*16)];
-    }
-    // Folded paper gliders carry each piece over the canal, then release.
-    const p=[b[0]+8,b[1]-41];
-    if(u<.8){
-      const v=u/.8;
-      return [mix(a[0],p[0],v)+16*Math.sin(pi*v),mix(a[1],p[1],v)-arc(v)*(87+i%2*13)+Math.sin(4*pi*v)*13];
-    }
-    const v=(u-.8)*5;
-    return [mix(p[0],b[0],v),mix(p[1],b[1],v*v)];
   }
   function paint(buf,plan,w,used,size=[W,H]){
-    const {items,variant,count}=plan, cfg=variants[variant], {px,line,star,stamp}=painter(buf,...size), a=plan.from||source;
-    // Dock vignette (never rendered by the wallpaper port).
-    if(!plan.from){
-    for(let y=293;y<319;y++){
-      const pad=(y<295 || y>316)?3:0;
-      line(444+pad,y,506-pad,y,y===293?'v':y===318?'k':'i');
-    }
-    for(let j=0;j<2;j++){
-      const x=455+j*12;
-      for(let y=302;y<312;y++)line(x-4,y,x+4,y,j?'d':'b');
-      if(j)star(x,306,2,'f');else{line(x-2,304,x+2,304,'m');line(x-2,307,x+1,307,'a');}
-    }
-    line(475,298,475,314,'s'); stamp('bin',487,306);
-    if(count===30){line(449,291,469,291,'k');for(let j=283;j<291;j++)line(449,j,469,j,'i');P.text(buf,W,H,452,285,'X30',pal.y);}
-    }
+    const {items,variant}=plan, cfg=variants[variant], {px,line,star,stamp}=painter(buf,...size), a=plan.from;
     if(w<items.at(-1).launch+.22)star(a[0],a[1],Math.round(3*Math.sin(pi*limit(w/(items.at(-1).launch+.22)))),'y');
-    if(variant==='shower' && w>=1 && w<items.at(-1).launch+1.45){
-      for(let k=0;k<8;k++){
-        const a=k*pi/4+w*1.8,r=14+3*Math.sin(9*w);
-        star(256+r*Math.cos(a),160+r*.6*Math.sin(a),k%2,'l');
-      }
-    }
-    if(variant==='magnet' && w>.37 && w<plan.last){
-      for(let j=0;j<2;j++){
-        const r=5+((1-(w*2+j/2)%1)*24);
-        for(let k=0;k<22;k++){
-          const a=k*2*pi/22;px(217+Math.cos(a)*r,256+Math.sin(a)*r/2,'m');
-        }
-      }
-    }
     if(variant==='comet'){
       const lead=items[0],u=(w-lead.launch)/cfg.duration;
       if(u>0 && u<1.49){
@@ -250,20 +195,11 @@
       const {i,launch,land,material}=it;
       if(w<launch || i<used)continue;
       const u=limit((w-launch)/cfg.duration), [x,y]=position(variant,it,u);
-      if(variant==='post' && u<.95){
-        const q=limit((u-.8)/.15), [ax,ay]=position(variant,it,Math.min(u,.8));
-        if(!q)line(x,y-9,x,y-3,'e');
-        if(u>.012)stamp('plane',ax-q*37,ay-11-q*24);
-        if(q<.2)for(let j=1;j<=5;j++)px(ax+10+3*j,ay-15+Math.sin(w*8+j)*2,'w');
-      }
-      if(variant==='magnet' && u>.4 && u<1)line(x+6,y,x+6+12*u,y,'l');
-      if(variant==='shower' && u>0 && u<1)star(x+7,y-5,Math.floor(w*8+i)%3===0?1:0,'m');
       if(u===1)line(x-5,y+4,x+5,y+4,'i');
-      if(u<1 && u>0 && variant!=='post'){
-        for(const [a,b] of [[0,-5],[-5,2],[4,3]])px(x+a,y+b,variant==='comet'?'y':'m');
+      if(u<1 && u>0){
+        for(const [a,b] of [[0,-5],[-5,2],[4,3]])px(x+a,y+b,'y');
       }
       stamp(material,x,y);
-      if(count===30 && u<1){line(x-3,y+3,x+3,y+3,'g');px(x,y+3,'w');}
       if(w>=land && w<land+.24){
         const z=(w-land)/.24;star(x+6,y-7-z*5,Math.round((1-z)*2));px(x-6-z*4,y+1,'e');
       }
@@ -373,5 +309,5 @@
     }
     return {route,frame,state,start,finish,walk,total:finish+1.1,stage,buildSpeed};
   }
-  return {W,H,variants,recipes,names,source,center,plan,position,square,player,paint,painter,stock};
+  return {W,H,variants,recipes,plan,position,square,player,paint,painter,stock};
 });

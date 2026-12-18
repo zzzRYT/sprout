@@ -94,7 +94,7 @@ final class TownModel: ObservableObject {
     func accept(_ items: [TownState.Item]) -> Int {
         objectWillChange.send()
         tick()
-        let n = state.accept(items, at: state.clock, flyingWith: Self.timing).credited
+        let n = state.accept(items, at: state.clock, flyingWith: Self.timing)
         save()
         return n
     }
@@ -166,7 +166,6 @@ final class TownView: NSView {
     private let frames = FrameClock()
     private var coverageTimer: Timer?
     private let desktop: Bool
-    private var previewStart: Date?
     private var tracking: NSTrackingArea?
     private(set) var editor: WallpaperEditor?
     private var canvasSize = CGSize.zero
@@ -227,12 +226,6 @@ final class TownView: NSView {
         return engine.buildingSerial(x: x, y: y).flatMap { serial in
             EditSelection(serial, in: town().state)
         }
-    }
-
-    func showConstructionPreview(_ show: Bool) {
-        guard show != (previewStart != nil) else { return }
-        previewStart = show ? Date() : nil
-        reschedule()
     }
 
     init(desktop: Bool = false, tutorial: Bool = false, recordingClock: (() -> Date)? = nil, town: @escaping @MainActor () -> TownModel) {
@@ -314,7 +307,7 @@ final class TownView: NSView {
         let model = town(), now = model.gameTime(at: clock())
         let developing = model.state.monuments.contains { now < ($0.demolition ?? $0.end) + Rules.collapseDuration }
             || model.state.projects.contains { now < $0.end }
-        let busy = developing || previewStart != nil || model.state.isDelivering(at: now) || model.state.scheduled.contains { building in
+        let busy = developing || model.state.isDelivering(at: now) || model.state.scheduled.contains { building in
             if let date = building.demolition { return now.timeIntervalSince(date) < Rules.collapseDuration }
             if let end = building.end { return now.timeIntervalSince(end) < 1 }
             return false
@@ -332,15 +325,9 @@ final class TownView: NSView {
         let wall = clock()
         model.tick(wall)
         let now = model.gameTime(at: presentation ?? wall)
-        let frame: PixelImage
-        if let previewStart {
-            frame = engine.constructionPreview(seconds: reduceMotion ? 12 : max(0, wall.timeIntervalSince(previewStart)),
-                                               width: fit.width, height: fit.height)
-        } else {
-            frame = engine.frame(model.state, deliveries: model.deliveries, at: now, width: fit.width, height: fit.height,
+        let frame = engine.frame(model.state, deliveries: model.deliveries, at: now, width: fit.width, height: fit.height,
                                  dusk: PixelEngine.isDusk(wall), reduceMotion: reduceMotion, highlight: editor?.highlight,
                                  speed: model.effectiveSpeed)
-        }
         canvasSize = CGSize(width: fit.width, height: fit.height)
         let w = fit.width * fit.scale, h = fit.height * fit.scale
         CATransaction.begin()
@@ -349,7 +336,7 @@ final class TownView: NSView {
         content.frame = CGRect(x: CGFloat((pw - w) / 2) / backing, y: CGFloat((ph - h) / 2) / backing,
                                width: CGFloat(w) / backing, height: CGFloat(h) / backing)
         CATransaction.commit()
-        setAccessibilityLabel(previewStart == nil ? model.state.land.title + " · " + model.summary : "황혼의 광장에서 사진관을 짓는 모습")
+        setAccessibilityLabel(model.state.land.title + " · " + model.summary)
         if frames.rate != 0 && frames.rate != frameRate { reschedule() }
     }
 

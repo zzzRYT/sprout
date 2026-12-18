@@ -11,9 +11,7 @@ final class TownSpeedTests: XCTestCase {
         var town = TownState(key: TownState.demoKey, now: start)
         let batch = Array(repeating: TownState.Item(.bookstore, .s), count: 500)
         for _ in 0..<2 {
-            let receipt = town.accept(batch, at: start, flyingWith: engine)
-            XCTAssertEqual(receipt.credited, 500)
-            XCTAssertEqual(receipt.delivery?.count, 500)
+            XCTAssertEqual(town.accept(batch, at: start, flyingWith: engine), 500)
         }
         XCTAssertEqual(town.accepted, 1000)
         XCTAssertEqual(town.perKind[.bookstore], 1000)

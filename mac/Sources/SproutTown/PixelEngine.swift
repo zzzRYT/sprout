@@ -35,10 +35,9 @@ public extension TownState {
 
     /// One incoming parcel per credited item. A cottage and a shop can
     /// share the same threshold-crossing item without a second launch.
-    mutating func accept(_ items: [Item], at now: Date, flyingWith engine: PixelEngine) -> (credited: Int, delivery: Delivery?) {
-        let index = buildings.count
-        let n = credit(items, at: now, delivery: 0, calendar: .current, firstArrival: engine.arrival)
-        return (n, n == 0 ? nil : Delivery(start: now, count: n, target: index < buildings.count ? index : nil))
+    @discardableResult
+    mutating func accept(_ items: [Item], at now: Date, flyingWith engine: PixelEngine) -> Int {
+        credit(items, at: now, delivery: 0, calendar: .current, firstArrival: engine.arrival)
     }
 }
 
@@ -115,7 +114,7 @@ public final class PixelEngine {
 
     /// A free-running, synthetic demonstration, independent of the saved construction clock.
     public func constructionPreview(seconds: TimeInterval, width: Int, height: Int) -> PixelImage {
-        pixels(engine.invokeMethod("squareFrame", withArguments: [seconds, width, height]), width, height)
+        pixels(engine.invokeMethod("squareFrame", withArguments: [seconds, width, height, Rules.duration(.photoStudio, .m)]), width, height)
     }
 
     /// The renderer retains the frontmost owner of each pixel in the last frame.
@@ -192,7 +191,7 @@ public final class PixelEngine {
             }
             input["buildings"] = local.map { b -> [String: Any] in
                 ["kind": b.design.kind.art, "size": b.design.size, "seed": b.design.seed, "worker": b.worker ?? -1,
-                 "starterDuration": b.isStarter == true ? b.duration : 0,
+                 "duration": b.duration, "starter": b.isStarter == true,
                  "through": b.street?.through ?? 0, "frozen": b.street?.time.timeIntervalSince1970 ?? 0,
                  "supplied": b.supplied == true, "ordered": b.ordered.timeIntervalSince1970,
                  "business": b.design.kind.rawValue,

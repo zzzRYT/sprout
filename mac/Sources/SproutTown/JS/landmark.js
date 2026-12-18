@@ -37,7 +37,7 @@
       warehouse: 'ochre', generalStore: 'moss', workshop: 'red', designOffice: 'slate', postOffice: 'tile2' };
     for (const [x,y,z] of flags) it.flags.push({ type:'grid', x,y,z, ax:0, bias:30,
       map: { k:['ink',1], c:[colour[d.identity] || 'red', 2], g:['gold',3] } });
-    it.site = S.makeSite(it, d.start, b.toWorld(-2,b.d+2,0), d.end-d.start);
+    it.site = S.makeSite(it, d.start, b.toWorld(-2,b.d+2,0), d.end-d.start, true);
     sc.add(it.pieces);
     if (d.demolition != null) { it.rubble = root.Collapse.rubble(it); sc.add(it.rubble); }
     return it;

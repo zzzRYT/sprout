@@ -256,7 +256,7 @@
     }
     let site = E.sites[n];
     if (!site || site.orderedStart !== d.start || site.replaySpeed !== replay?.speed) {
-      site = E.sites[n] = S.makeSite(it, d.start, undefined, d.starterDuration);
+      site = E.sites[n] = S.makeSite(it, d.start, undefined, d.duration, d.starter);
       site.orderedStart = d.start;
       site.replaySpeed = replay?.speed;
       if (replay && d.start >= replay.start) {
@@ -452,11 +452,11 @@
   }
 
   // Same seed, square, lot and build clock as the 30× construction study.
-  // This is a non-persisted preview. No orders or deliveries enter the town.
+  // A recording fixture only. No orders or deliveries enter the town.
   let preview;
-  function squareFrame(seconds, width, height) {
+  function squareFrame(seconds, width, height, duration) {
     if (!preview || preview.stage.sc.w !== width || preview.stage.sc.h !== height) {
-      preview = F.player({ seed: 7, kind: 'photo', size: 'M', time: 'dusk', speed: 30, width, height });
+      preview = F.player({ seed: 7, kind: 'photo', size: 'M', time: 'dusk', speed: 30, width, height, duration });
     }
     return preview.frame(seconds % preview.total);
   }

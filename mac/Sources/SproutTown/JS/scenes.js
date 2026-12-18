@@ -1,5 +1,4 @@
-/* Scene compositions shared by the Node driver and index.html: single buildings, contact sheets,
- * packed blocks, the desktop town and the construction animation. */
+/* Scene compositions from the art study: the desktop town and the construction animation. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./pixelgen.js'));
   else root.Scenes = factory(root.PixelGen);
@@ -7,112 +6,6 @@
   'use strict';
   const { C } = PG;
   let UID = 1;
-
-  // paved lot under a building; -1 = background
-  function lotGround(x0, y0, x1, y1) {
-    return (x, y) => {
-      if (x < x0 || y < y0 || x > x1 || y > y1) return -1;
-      const a = Math.floor(x), b = Math.floor(y), h = PG.ihash(a, b, 5);
-      const edge = x < x0 + 1 || y < y0 + 1 || x > x1 - 1 || y > y1 - 1;
-      return C('path', edge ? 1 : h < 0.2 ? 2 : 3);
-    };
-  }
-
-  function sceneFor(items, pad, opt = {}) {
-    // items: [{b, X, Y, front}] -> fit scene to their pieces
-    const pcs = [];
-    for (const it of items) {
-      it.b.uid = it.b.uid || UID++;
-      it.b.lod = it.lod | 0;
-      const p = PG.buildPieces(it.b, it.X, it.Y, { front: it.front || 'py', lod: it.lod | 0 });
-      it.pieces = p; pcs.push(...p);
-    }
-    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-    for (const pc of pcs) { pc.bb = PG.pieceBBox(pc); const s = PG.projectBox(pc.bb, 0, 0); x0 = Math.min(x0, s[0]); y0 = Math.min(y0, s[1]); x1 = Math.max(x1, s[2]); y1 = Math.max(y1, s[3]); }
-    const W = opt.W || (x1 - x0 + 2 * pad), H = opt.H || (y1 - y0 + 2 * pad);
-    const sc = new PG.Scene(W, H, opt.W ? Math.round(W / 2 - (x0 + x1) / 2) : pad - x0, opt.H ? H - pad - y1 : pad - y0);
-    sc.add(pcs);
-    return sc;
-  }
-
-  function flatten(sc, bg) {
-    const rr = PG.render(sc);
-    const out = PG.post(sc, rr);
-    if (bg !== undefined) for (let i = 0; i < out.length; i++) if (rr.cls[i] === 0) out[i] = bg;
-    return { W: sc.w, H: sc.h, buf: out, rr };
-  }
-
-  // blit helper for sheets
-  function blit(dst, DW, src, SW, SH, x, y) {
-    for (let j = 0; j < SH; j++) for (let i = 0; i < SW; i++) {
-      const X = x + i, Y = y + j; if (X < 0 || Y < 0 || X >= DW) continue;
-      dst[Y * DW + X] = src[j * SW + i];
-    }
-  }
-
-  function single(kind, size, seed, opt = {}) {
-    const b = PG.genBuilding(kind, size, seed);
-    PG.adapt([{ b, x: 0 }]);
-    const sc = sceneFor([{ b, X: 0, Y: 0, front: opt.front || 'py' }], 6, opt);
-    sc.ground = lotGround(-3, -3, b.w + 4, b.d + 5);
-    signSprite(sc, b);
-    return flatten(sc, opt.bg);
-  }
-
-  function test(outDir, png) {
-    const bg = C('pale', 4);
-    const cells = [];
-    const kinds = ['cottage', 'photo', 'book', 'store', 'smithy', 'clock'];
-    for (const k of kinds) for (const s of ['S', 'M', 'L']) cells.push(single(k, s, 3, { W: 96, H: 130, bg }));
-    const CW = 96, CH = 130, cols = 6, rows = 3;
-    const W = CW * cols, H = CH * rows, buf = new Uint8Array(W * H).fill(bg);
-    cells.forEach((c, i) => blit(buf, W, c.buf, c.W, c.H, (Math.floor(i / 3)) * CW, (i % 3) * CH));
-    png(outDir + '/test.png', W, H, buf, 3);
-  }
-
-  // ---- contact sheet: one kind, rows S/M/L, 8 seeds each
-  const LABEL = { cottage: 'COTTAGE', photo: 'PHOTO', book: 'BOOKS', store: 'STORE', smithy: 'SMITHY', clock: 'CLOCK' };
-  function sheet(kind, seeds, opt = {}) {
-    const bg = opt.bg !== undefined ? opt.bg : C('pale', 4), ink = C('ink', 1);
-    const CW = 104, CH = 186, top = 14, cols = seeds.length;
-    const W = CW * cols + 8, H = top + CH * 3 + 4, buf = new Uint8Array(W * H).fill(bg);
-    PG.text(buf, W, H, 6, 4, LABEL[kind] + '  S/M/L X ' + cols + ' SEEDS', ink);
-    ['S', 'M', 'L'].forEach((size, row) => {
-      seeds.forEach((seed, col) => {
-        const c = single(kind, size, seed, { W: CW, H: CH - 8, bg });
-        blit(buf, W, c.buf, c.W, c.H, 4 + col * CW, top + row * CH);
-        PG.text(buf, W, H, 4 + col * CW + 4, top + row * CH + CH - 9, size + ' #' + seed, C('stone', 1));
-      });
-    });
-    return { W, H, buf };
-  }
-
-  // ---- packed row: the same buildings alone vs wall-to-wall after adapt()
-  const MIX = [['cottage', 'S'], ['cottage', 'M'], ['photo', 'M'], ['cottage', 'S'], ['book', 'L'], ['store', 'M'], ['cottage', 'L'], ['clock', 'M'], ['smithy', 'S'], ['cottage', 'M'], ['photo', 'L'], ['book', 'S']];
-  function rowSpecs(seed, n) {
-    const r = PG.rng(seed * 31 + 7), list = [];
-    for (let i = 0; i < n; i++) { const m = MIX[(r.int(0, MIX.length - 1))]; list.push([m[0], m[1], seed * 100 + i]); }
-    return list;
-  }
-  function row(seed, n, packed, opt = {}) {
-    const specs = rowSpecs(seed, n);
-    const items = [];
-    let x = 0;
-    const row = specs.map(([k, sz, sd]) => ({ b: PG.genBuilding(k, sz, sd) }));
-    if (packed) { row.forEach(it => { it.x = x; x += it.b.w; }); PG.adapt(row, { gh: 24, fh: 19 }); }
-    else { row.forEach(it => { it.x = x; x += it.b.w + 6; }); row.forEach(it => PG.adapt([it])); }
-    const street = 12;
-    row.forEach(it => items.push({ b: it.b, X: it.x, Y: street - it.b.d }));
-    const sc = sceneFor(items, 8, opt);
-    items.forEach(it => signSprite(sc, it.b));
-    sc.ground = (gx, gy) => {
-      if (gy > street + 6 || gy < street - 20 || gx < -4 || gx > x + 4) return -1;
-      const a = Math.floor(gx), b = Math.floor(gy), h = PG.ihash(a, b, 5);
-      if (gy > street) return C('path', h < 0.22 ? 2 : h > 0.9 ? 4 : 3);
-      return C('grass', h < 0.1 ? 3 : 2);
-    };
-    return flatten(sc, opt.bg);
-  }
 
   // Two short streets per block. Reserve the southeast block for the market.
   const TOWN = { Lx:150, Ly:150, rowGap:25, street:6, cross:[44,94], crossW:6,
@@ -371,22 +264,14 @@
     const [x0, y0, z0, x1, y1, z1] = bb;
     return PG.makePiece([[1, 0, 0, x1, 'px'], [-1, 0, 0, -x0, 'nx'], [0, 1, 0, y1, 'py'], [0, -1, 0, -y0, 'ny'], [0, 0, 1, z1, 'pz'], [0, 0, -1, -z0, 'nz']], faces, { b, X: 0, Y: 0, swap: false, step: 0 });
   }
-  function renderTown(opts) {
-    const { sc } = town(opts);
-    const rr = PG.render(sc);
-    const out = PG.post(sc, rr, { frame: opts.frame | 0 });
-    return { W: sc.w, H: sc.h, buf: out, rr, sc };
-  }
-
   // ---------------------------------------------------------------- construction
-  // Real-time rule (captain): cottage ~60 s, shop S/M/L 180/240/300 s. Every part still pops in ~0.35 s
+  // The caller owns the build time `dur` (Rules.duration in Town.swift). Every part still pops in ~0.35 s
   // of wall-clock time, so the tempo feels snappy at any speed; `speed` only compresses the waits.
   const POP = 0.35, DUST = 0.6;
-  function duration(b) { return b.kind === 'cottage' ? 60 : { S: 180, M: 240, L: 300 }[b.size]; }
-  function makeSite(it, t0, from, starterDuration) {
+  function makeSite(it, t0, from, dur, starter) {
     const b = it.b, pcs = it.pieces;
     const steps = [...new Set(pcs.map(p => p.step))].sort((a, c) => a - c);
-    const dur = starterDuration || duration(b), walk = starterDuration ? 1.2 : Math.min(0.08 * dur, 8);
+    const walk = starter ? 1.2 : Math.min(0.08 * dur, 8);
     const stepT = {};
     steps.forEach((s, k) => { stepT[s] = t0 + walk + (dur * 0.92 - walk) * (steps.length === 1 ? 0 : k / (steps.length - 1)); });
     // anchor per step: bottom centre of that step's pieces
@@ -479,56 +364,5 @@
     return [Math.floor(x0 - 12), Math.floor(y0 - 26), Math.ceil(x1 + h * 1.4 + 12), Math.ceil(y1 + 10)];
   }
 
-  // ---- construction demo: a street where new lots fill one after another (sped up)
-  function demo(opt = {}) {
-    const seed = opt.seed || 11, W = opt.W || 416, H = opt.H || 256;
-    const plan = opt.plan || [['cottage', 'M', 0], ['book', 'M', 0], ['cottage', 'S', 0], ['clock', 'S', 0], ['cottage', 'M', 1], ['photo', 'M', 1], ['cottage', 'S', 1], ['smithy', 'M', 1]];
-    const row = plan.map(([k, sz], i) => ({ b: PG.genBuilding(k, sz, seed * 100 + i), build: plan[i][2] }));
-    let x = 0; row.forEach(it => { it.x = x; x += it.b.w; });
-    PG.adapt(row, { gh: 24, fh: 19 });
-    const street = 30;
-    const sc = new PG.Scene(W, H, 0, 0);
-    const items = row.map(it => ({ b: it.b, X: it.x, Y: street - it.b.d, build: it.build }));
-    // a finished row behind gives the street context
-    const back = rowSpecs(seed + 5, 9).map(([k, sz, sd]) => ({ b: PG.genBuilding(k, sz, sd) }));
-    let bx = -6; back.forEach(it => { it.x = bx; bx += it.b.w; });
-    PG.adapt(back, { gh: 24, fh: 19 });
-    back.forEach(it => items.push({ b: it.b, X: it.x, Y: street - 23 - it.b.d, build: 0 }));
-    for (const it of items) { it.b.uid = it.b.seed; it.b.lod = 0; it.pieces = PG.buildPieces(it.b, it.X, it.Y, { front: 'py', lod: 0 }); sc.add(it.pieces); }
-    // camera: centre on the lots that will be built
-    const nb = row.filter(it => it.build), cx = nb.length ? (nb[0].x + nb[nb.length - 1].x + nb[nb.length - 1].b.w) / 2 : x / 2, cy = street - 6;
-    sc.ox = Math.round(W * 0.5 - 2 * (cx - cy)); sc.oy = Math.round(H * 0.7 - (cx + cy));
-    sc.ground = (gx, gy) => {
-      const a = Math.floor(gx), b = Math.floor(gy), h = PG.ihash(a, b, 5);
-      if (gy >= street && gy < street + 6) return cobble(gx, gy);
-      if (gy >= street - 23 && gy < street - 18) return cobble(gx, gy);
-      if (gy >= street + 6 && gy < street + 7) return C('stone', 2);
-      return C('grass', h < 0.04 ? 3 : 2);
-    };
-    sc.sprites = [];
-    const trees = [[x + 4, street - 3], [x + 8, street + 12], [x * 0.55, street + 12], [x * 0.3, street - 11], [x * 0.8, street - 10], [x + 2, street - 9]];
-    const sites = [];
-    const speed = opt.speed || 30;
-    let tStart = 0.6 * speed; // sim seconds
-    items.forEach(it => {
-      if (!it.build) return;
-      const st = makeSite(it, tStart, [x + 14, street + 3, 0]);
-      sites.push(st);
-      tStart += st.dur * 0.55; // the next order arrives before this one finishes: overlapping sites
-    });
-    const total = (sites.length ? sites[sites.length - 1].end : 0) / speed + 1.6;
-    function frame(w) {
-      const t = w * speed;
-      sc.sprites = [];
-      for (const it of items) if (!it.build) { smokeSprites(sc, it.b, w * 0.5); signSprite(sc, it.b); }
-      for (const st of sites) { siteFrame(st, t, speed, sc); if (t > st.end) { smokeSprites(sc, st.b, w * 0.5); signSprite(sc, st.b); } }
-      for (const [tx, ty] of trees) sc.sprites.push({ type: 'tree', x: tx, y: ty, z: 0, r: 4, h: 3, seed: tx | 0, bias: 1 });
-      sc.frame = Math.floor(w * 8);
-      const rr = PG.render(sc);
-      return PG.post(sc, rr);
-    }
-    return { sc, items, sites, frame, total, speed };
-  }
-
-  return { tempo, hillside, lamp, bridgePieces, townGround, lotGround, sceneFor, flatten, blit, single, test, sheet, row, rowSpecs, LABEL, town, townLayout, renderTown, smokeSprites, mkBox, duration, makeSite, siteFrame, popScale, POP, demo, cobble, addItem, siteRegion, signSprite };
+  return { tempo, hillside, lamp, bridgePieces, townGround, town, townLayout, smokeSprites, mkBox, makeSite, siteFrame, popScale, POP, cobble, addItem, siteRegion, signSprite };
 });

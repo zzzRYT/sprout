@@ -40,7 +40,7 @@ public struct Building: Codable, Identifiable, Equatable {
     public internal(set) var generation: Int?
     public internal(set) var isStarter: Bool?
     // The append-only ledger plus this cut identifies the exact neighbours
-    // present at completion, including any earlier generations on their lots.
+    // present when construction started, including any earlier generations on their lots.
     struct StreetSnapshot: Codable, Equatable {
         let through: Int
         let time: Date
@@ -389,6 +389,7 @@ public struct TownState: Codable {
             let start = max(t, buildings[i].ordered)
             buildings[i].start = start
             buildings[i].end = start.addingTimeInterval(buildings[i].duration)
+            buildings[i].street = .init(through: buildings.count, time: start)
             buildings[i].worker = worker
             i += 1
         }
@@ -409,7 +410,7 @@ public struct TownState: Codable {
             guard let t = [completion, nextMerge].compactMap({ $0 }).min(), t <= now else { break }
             for i in active where buildings[i].end == t {
                 buildings[i].done = true
-                buildings[i].street = .init(through: buildings.count, time: t)
+                if buildings[i].street == nil { buildings[i].street = .init(through: buildings.count, time: t) }
                 built += 1
                 population += Rules.arrivals(built: built)
             }
