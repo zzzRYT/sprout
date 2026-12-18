@@ -41,6 +41,7 @@ open mac/.build/Sprout.app      # 마을 창과 메뉴 막대의 집 아이콘
 - **종류 분류**: 확장자 표(`Kind.swift`)가 먼저이고, 표에 없는 확장자는 등록된 UTType으로 정한다(`.ts`·`.css`는 설계 사무소).
 - **마을 크기**: 광장에서 가까운 거리부터 채운다. 처음 14줄에 이어 언덕 두 줄과 성벽 앞 원경에는 층·지붕·굴뚝·창을 작은 규격으로 직접 그린다. 원경은 한 단에 거리 10줄씩 양옆에서 가운데를 향해 채운다. 카메라가 고정돼 아주 큰 마을에서는 새 필지가 화면 위로 벗어날 수 있다. 공사·집계는 계속된다.
 - **저장**: 건물마다 종류·크기·시드·필지·세대·착공 및 철거 시각과 착공 당시 이웃을 재현할 수 있는 발주 순서와 시각을 저장한다. 정리 집계와 운반 중인 자재의 도착 예정 시각도 저장해 재실행 후 이어 간다. `town.json`을 읽지 못하면(형식이 바뀐 경우 등, 임시 그림 시절의 저장 파일 포함) 덮어쓰지 않고 `town.json.unreadable-<시각>`으로 옮겨 둔 뒤 새 마을을 시작한다.
+- **알려진 한계**: 골목이 있는 줄에서 첫 집이 혼자 착공하면 나중에 둘째 집을 발주해도 골목 위 다리방이 생기지 않아 골목이 빈 채로 남는다. 골목과 다리방 규칙은 0.4.0에서 다시 살펴본다.
 - **예시 마을**: 고정 합성 키와 합성 입력만 쓰는 별도 저장소(`demo-town.json`). **예시 정리 30개 반영**으로 합성 정리 1회를 넣고 **예시 마을 처음부터**로 되돌린다.
 - **다운로드 검토**: 직접 고른 폴더의 최상위 일반 파일 메타데이터(종류·크기·수정일)만 읽어 어떤 건물이 될지 보여 준다.
 - 앱은 사용자의 파일을 옮기거나 지우지 않는다(위에 적은 앱 자신의 PNG·`town.json`만 다룬다). 분석·외부 전송 없음. 공사는 앱을 꺼도 저장한 배속으로 이어지고, 다시 켜면 그동안의 준공과 이주를 순서대로 반영한다.
@@ -91,11 +92,7 @@ open mac/.build/Sprout.app      # 마을 창과 메뉴 막대의 집 아이콘
 | --- | --- |
 | ![초기 배경화면](docs/screenshots/wallpaper.png) | ![세 지역의 낮과 황혼](docs/screenshots/regions.png) |
 
-- 아래 그림은 이전 버전에서 앱 엔진으로 화면 밖에 그린 예시다. 실제 데스크탑 스크린샷은 화면 기록 권한이 없어 찍지 못했고, 실제 모습은 위 "로컬에서 배경화면 모드 확인" 절차로 본다.
-- 다시 만들기: `mac/scripts/bundle.sh && mac/.build/Sprout.app/Contents/MacOS/Sprout --screenshots mac/docs/screenshots` (예시 마을, 임시 저장소 사용. 내 마을과 휴지통은 건드리지 않는다).
+- 두 그림 모두 앱 엔진으로 화면 밖에 그린 예시다. 실제 데스크탑 스크린샷은 화면 기록 권한이 없어 찍지 못했고, 실제 모습은 위 "로컬에서 배경화면 모드 확인" 절차로 본다.
+- 다시 만들기: `mac/scripts/bundle.sh && mac/.build/Sprout.app/Contents/MacOS/Sprout --screenshots <폴더>` (예시 마을, 임시 저장소 사용. 내 마을과 휴지통은 건드리지 않는다). As-is 그림인 `docs/screenshots/wallpaper.png`를 덮어쓰지 않도록 `mac/docs/screenshots`가 아닌 폴더를 준다.
 - 편집 시연은 `mac/.build/Sprout.app/Contents/MacOS/Sprout --record-edit <폴더>`로 만든다. 임시 마을의 선택·확인·철거 과정을 앱에서 화면 밖에 20fps로 그리고 같은 필지의 전후와 재건 장면도 저장한다. 실제 데스크톱은 변경하지 않는다.
 - 영상용 프레임: `mac/.build/Sprout.app/Contents/MacOS/Sprout --record <폴더>`가 예시 마을에 정리 1회(3개, 30개, 30개 30배속, 30개 황혼)를 넣은 장면과 공사 없는 황혼 거리(`idle-dusk`), 광장에서 사진관 M 한 채를 짓는 합성 장면(`photo-square-30x`)를 20fps PNG로 각각 저장한다. 예: `ffmpeg -framerate 20 -i <폴더>/bulk30-day/f%04d.png -vf scale=1536:960:flags=neighbor -pix_fmt yuv420p bulk30.mp4`
-
-| 배경화면 프레임 (`PixelEngine`, 명령을 실행한 Mac의 주 디스플레이 픽셀 크기) |
-| --- |
-| ![배경화면](docs/screenshots/wallpaper.png) |
