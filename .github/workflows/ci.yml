@@ -19,3 +19,4 @@ jobs:
       - run: npm run lint
       - run: npm run check:no-photo-deletion
       - run: npm test -- --ci
+      - run: npm run test:scripts
