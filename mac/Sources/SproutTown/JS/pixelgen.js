@@ -182,7 +182,7 @@
     b.doorMat = r.pick(['door', 'door', 'green', 'blue', 'red']);
     b.doorPos = r.f();
     b.chim = { pos: r.f(), side: r.chance(0.5) ? 1 : -1, n: kind === 'cottage' ? 1 : r.chance(0.4) ? 1 : 0, mat: 'stone' };
-    if (kind === 'cottage') b.chim.n = 1, b.chim.big = true;
+    if (kind === 'cottage') { b.chim.n = 1; b.chim.big = true; }
     b.dormers = r.wpick([[0, 4], [1, 4], [2, si > 0 ? 2 : 0]]);
     b.dormerType = r.pick(['gable', 'gable', 'shed']);
     b.lean = kind === 'smithy' ? true : kind === 'cottage' && si === 2 ? r.chance(0.6) : r.chance(0.12);
@@ -257,8 +257,6 @@
     const lod = opt.lod | 0;
     const r = rng(b.seed * 7 + 13); // detail stream (stable regardless of adapt())
     const W = b.w, D = b.d, H = heightOf(b);
-    const wallMat = i => (i === 0 ? (b.groundStone ? 'stone' : b.wall) : (b.wall2 || b.wall));
-    const tm = b.timberMat;
     let step = 0;
     const SW = { px: 'py', py: 'px', sx: 'sy', sy: 'sx', hx: 'hy', hy: 'hx', pz: 'pz' };
     const CL = id => FACE_CLASS[swap ? (SW[id] || id) : id] || 'R';
@@ -461,7 +459,7 @@
 
   // kind-specific parts (canonical space)
   function feature(b, emit, g) {
-    const { W, Yt, Ze, k, lod, r, CL } = g;
+    const { W, Yt, Ze, k, lod, CL } = g;
     const f = b.feat;
     if (f.oriel) {
       const ow = f.oriel.w, ox = Math.round((1 + f.oriel.pos * (W - 2 - ow)) * 2) / 2;
@@ -472,7 +470,7 @@
       emit(boxPlanes(ox, y0 - 1, z0, ox + ow, y1, z1), { py: { t: 'wall', tex: t1, u0: ox, z0 }, px: { t: 'wall', tex: t2, u0: y1, z0 }, pz: { t: 'mat', mat: 'stone' } }, { feat: 1 });
       emit(boxPlanes(ox + 0.5, y0 - 1, z0 - 3, ox + ow - 0.5, y1 - 1, z0), { py: { t: 'mat', mat: 'stone', off: 0 }, px: { t: 'mat', mat: 'stone', off: -1 } }, { feat: 1 });
       // little roof: pyramid / hip
-      const cx = ox + ow / 2, cy = y0 + 0.5, kk = 4, zt = z1 + kk * ow / 2;
+      const cx = ox + ow / 2, kk = 4, zt = z1 + kk * ow / 2;
       emit([[kk, 0, 1, zt + kk * cx, 'sx'], [-kk, 0, 1, zt - kk * cx, 'sxn'], [0, kk, 1, zt + kk * (y1 - 1.5 + 0.0) - kk * 0.0 + 0, 'sy'], [0, -kk, 1, zt - kk * (y0 - 1), 'syn'], [0, 0, -1, -z1, 'nz'], [1, 0, 0, ox + ow + 0.5, 'px'], [-1, 0, 0, -(ox - 0.5), 'nx'], [0, 1, 0, y1 + 0.5, 'py']],
         { sx: { t: 'mat', mat: b.roofMat, off: -1, pat: 'rows' }, sy: { t: 'mat', mat: b.roofMat, off: 0, pat: 'rows' }, px: { t: 'fascia', mat: 'wood' }, py: { t: 'fascia', mat: 'wood' } }, { feat: 1 });
     }
@@ -663,7 +661,6 @@
       }
     }
     if (party) { if (timber && lod === 0) for (let i = 0; i < plan.n; i++) if (i % 2 === 0) brace(tx, plan.bays[i].a, plan.bays[i].z, h, tm, b.timberStyle, i); return tx; }
-    let skipTo = -1;
     if (ground && role === 'front' && b.feat.forge && lod < 2) {
       // open forge: a wide arch across two bays, dark inside, hearth glow (emissive, flickers at night)
       const i0 = plan.n > 2 ? (plan.door === 0 ? 1 : 0) : 0, i1 = Math.min(plan.n - 1, i0 + 1);
