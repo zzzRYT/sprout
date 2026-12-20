@@ -16,16 +16,18 @@ final class AppModel: ObservableObject {
             .appendingPathComponent("Sprout", isDirectory: true)
     }
 
-    /// The starter cottage is free. Further orders come from Finder cleanups.
+    /// The starter cottage is free. Every further building comes from a capture.
     let mine: TownModel
-    /// Separate store with fixed synthetic input; never fed from real files.
+    let capture: CaptureController
+    /// Separate store fed only with made-up captures, never the real screen.
     let demo: TownModel
     @Published private(set) var needsTutorial: Bool
 
-    init(support: URL = AppModel.supportDirectory) {
+    init(support: URL = AppModel.supportDirectory, capture: CaptureController? = nil) {
         mine = TownModel(url: support.appendingPathComponent("town.json")) {
             TownState(key: TownState.randomKey(), now: Date())
         }
+        self.capture = capture ?? CaptureController(support: support)
         let first = mine.state.buildings.first
         needsTutorial = first == nil || (first?.isStarter == true && !UserDefaults.standard.bool(forKey: "tutorialCompleted"))
         let defaults = UserDefaults.standard
@@ -37,25 +39,16 @@ final class AppModel: ObservableObject {
 
     private lazy var wallpaper = WallpaperController { [unowned self] in town(wallpaperTown) }
 
-    @Published private(set) var trashAccess = false
-    @Published private(set) var lastTrashResult: String?
-
-    private var accessTimer: Timer?
-
-    private lazy var trash = TrashObserver(onChange: { [weak self] in
-        MainActor.assumeIsolated { self?.wallpaper.showFeedback("휴지통 확인 중…") }
-    }) { [weak self] items in
-        MainActor.assumeIsolated { self?.received(items) }
+    private func captured(_ shot: CaptureFeatures, arrivingAfter seconds: TimeInterval) -> Int {
+        let building = mine.capture(shot, arrivingAfter: seconds)
+        wallpaper.showFeedback("캡처  ·  \(building.design.kind.displayName) \(building.design.size) 착공")
+        wallpaper.refresh()
+        return building.serial
     }
 
-    private func received(_ items: [TownState.Item]) {
-        let start = mine.state.accepted
-        let n = mine.accept(items)
-        let count = mine.state.accepted
-        let cottages = count / 3 - start / 3
-        let result = "+\(n)개" + (cottages > 0 ? "  ·  굴뚝집 \(cottages)채 발주" : "")
-        lastTrashResult = result
-        wallpaper.showFeedback("내 마을  ·  \(result)  ·  다음 굴뚝집 \(count % 3)/3")
+    private func settled(_ serial: Int, as shot: CaptureFeatures) {
+        guard let building = mine.settle(serial: serial, as: shot) else { return }
+        wallpaper.showFeedback("내용 확인  ·  \(building.design.kind.displayName) \(building.design.size)")
         wallpaper.refresh()
     }
 
@@ -143,29 +136,17 @@ final class AppModel: ObservableObject {
                 self.wallpaper.showFeedback(text)
             }
         }
-        checkTrashAccess()
+        capture.onCapture = { [weak self] in self?.captured($0, arrivingAfter: $1) ?? 0 }
+        capture.landing = { [weak self] serial, screen in
+            guard let self, self.wallpaperOn, self.wallpaperTown == .mine,
+                  let building = self.mine.state.buildings.first(where: { $0.serial == serial }) else { return nil }
+            return self.wallpaper.landing(lot: building.lot, on: screen)
+        }
+        capture.onSettle = { [weak self] in self?.settled($0, as: $1) }
+        capture.notify = { [weak self] in self?.wallpaper.showFeedback($0) }
+        capture.registerHotkeys()
         wallpaper.setEnabled(wallpaperOn)
         refreshStarter()
-        // A menu bar app may never become active again after System Settings.
-        // Refresh the existing watch in place, keeping its pending move batch.
-        accessTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.checkTrashAccess()
-            }
-        }
-        accessTimer?.tolerance = 0.5
-    }
-
-    func checkTrashAccess() {
-        let available = trash.refreshAccess()
-        guard available != trashAccess else { return }
-        trashAccess = available
-        wallpaper.refresh()
-        wallpaper.showFeedback(available ? "휴지통 연결됨  ·  다음 굴뚝집 \(mine.state.accepted % 3)/3" : "휴지통 접근 필요  ·  Sprout을 열어 확인하세요")
-    }
-
-    func openFullDiskAccessSettings() {
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
     }
 
     func exportStill() {
@@ -196,7 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        if started { AppModel.shared.checkTrashAccess() }
+        if started { AppModel.shared.capture.refreshPermission() }
     }
 
     // Wallpaper windows are always visible. Reopening the app from Finder or
@@ -234,13 +215,14 @@ enum Main {
     @MainActor
     static func main() {
         let args = CommandLine.arguments
-        guard let i = args.firstIndex(where: { ["--screenshots", "--record", "--record-edit", "--record-growth"].contains($0) }), i + 1 < args.count else {
+        guard let i = args.firstIndex(where: { ["--screenshots", "--record", "--record-edit", "--record-growth", "--record-captures"].contains($0) }), i + 1 < args.count else {
             return SproutApp.main()
         }
         let dir = URL(fileURLWithPath: args[i + 1])
         do {
             switch args[i] {
             case "--record-growth": try Screenshots.growth(to: dir)
+            case "--record-captures": try Screenshots.captures(to: dir)
             case "--record": try Screenshots.record(to: dir)
             case "--record-edit": try Screenshots.recordEdit(to: dir)
             default: try Screenshots.write(to: dir)
@@ -271,10 +253,24 @@ struct MenuContent: View {
         Button("마을 창 열기", action: openTown)
         Text(model.wallpaperStatus)
         Divider()
+        CaptureMenu(capture: model.capture)
+        Divider()
         WallpaperControls()
         RegionPicker(town: model.town(model.wallpaperTown))
         Divider()
         AppOptions()
+    }
+}
+
+struct CaptureMenu: View {
+    @ObservedObject var capture: CaptureController
+
+    var body: some View {
+        ForEach(CaptureAction.allCases) { action in
+            Button(action.title + (capture.hotkeys.shortcut(for: action).map { "  \($0.display)" } ?? "")) {
+                capture.perform(action)
+            }
+        }
     }
 }
 

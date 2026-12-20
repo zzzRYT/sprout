@@ -158,7 +158,9 @@
 
   // ---------------------------------------------------------------- building generator
   // Returns a parameter record. Shape is decided only by (kind, size, seed); neighbours adjust it in adapt().
-  function genBuilding(kind, size, seed) {
+  // `look` (what a capture showed) replaces the drawn walls, roof and door after every seeded draw and adds a
+  // detail for each other kind of content in it, so the footprint and all else stay those of (kind, size, seed).
+  function genBuilding(kind, size, seed, look) {
     const K = KINDS[kind], si = SIZES.indexOf(size);
     const r = rng((seed * 2654435761) ^ hashStr(kind + size));
     const b = { kind, size, si, seed, biz: kind !== 'cottage' };
@@ -203,6 +205,23 @@
     if (b.nf === 1) { b.knee = 5; b.k=2; b.dormers=0; }
     b.tilt = b.weather < 0.72;
     b.sag = ihash(seed, 6, 23) < 0.7;
+    if (look) {
+      b.wall = look.wall; b.wall2 = look.wall2 || look.wall; b.roofMat = look.roof; b.doorPos = look.door;
+      // A stone ground floor would hide the largest capture's colour: altogether on one storey, and wherever
+      // the floors above are painted differently.
+      if (b.nf === 1 || b.wall !== b.wall2) b.groundStone = false;
+      // One detail per other kind of content the capture showed.
+      // shortcut: a seed may draw the same detail on a building without that content, so it is a hint rather
+      // than a sign; make each exclusive once the pairing of contents and details is settled.
+      for (const o of look.ornaments || []) {
+        if (o === 'code') { b.timber = true; b.timberStyle = 'x'; }                       // cross braces
+        if (o === 'document' && b.nf > 1 && kind !== 'store') b.dormers = Math.max(1, b.dormers); // a dormer to read by
+        if (o === 'table' && kind !== 'store') b.win.shut = b.win.shut || 'green';       // rows of shutters
+        if (o === 'chat') b.win.box = true;                                               // flower boxes
+        if (o === 'design') { b.timber = true; b.timberMat = 'oxblood'; }                 // painted beams
+        if (o === 'media') b.doorMat = 'blue';                                            // a painted door
+      }
+    }
     return b;
   }
 

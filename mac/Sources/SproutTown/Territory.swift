@@ -61,7 +61,7 @@ public enum LandmarkKind: String, Codable, CaseIterable {
     }
 
     // Prefer the local trade's architectural family within the unlocked
-    // designs. A town with no classified files follows the population order.
+    // designs. A town with no captures from a listed app follows the population order.
     static func preferences(for kind: BuildingKind?) -> [LandmarkKind] {
         switch kind {
         case .bookstore, .recordShop: return [.cathedral, .chapel, .townhall, .guild]
@@ -143,10 +143,14 @@ extension TownState {
         return true
     }
 
+    /// The trade most counted captures belong to. A town whose leader holds under 40% of them has no one
+    /// trade to be known for and builds the general landmarks.
     var leadingKind: BuildingKind? {
         // Case order is the stable tie-breaker, including after JSON round trips.
-        BuildingKind.allCases.filter { perKind[$0, default: 0] > 0 }
+        let lead = BuildingKind.allCases.filter { perKind[$0, default: 0] > 0 }
             .max { perKind[$0, default: 0] < perKind[$1, default: 0] }
+        guard let lead, perKind[lead, default: 0] * 5 >= perKind.values.reduce(0, +) * 2 else { return nil }
+        return lead
     }
 
     // Public works run alongside the ordinary FIFO. They use a spare resident

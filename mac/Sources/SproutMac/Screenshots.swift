@@ -17,7 +17,7 @@ enum Screenshots {
                                          to: dir.appendingPathComponent("wallpaper.png"))
     }
 
-    /// The same offscreen renderer as the wallpaper, with a synthetic clock and no file observation.
+    /// The same offscreen renderer as the wallpaper, with a synthetic clock and made-up captures.
     static func record(to dir: URL) throws {
         let engine = PixelEngine()
         let width = PixelEngine.width, height = PixelEngine.height
@@ -39,19 +39,18 @@ enum Screenshots {
         try clip("photo-square-30x", frames: 250) { seconds in
             engine.constructionPreview(seconds: seconds, width: width, height: height)
         }
-        let clips: [(String, [TownState.Item], Bool, Bool)] = [
-            ("three-files-day", Array(repeating: .init(.photoStudio, .m), count: 3), false, false),
-            ("bulk30-day", TownState.demoBatch, false, false),
-            ("bulk30-dusk", TownState.demoBatch, true, false),
-            ("bulk30-timelapse30x", TownState.demoBatch, false, true),
+        let clips: [(String, [CaptureFeatures], Bool, Bool)] = [
+            ("one-capture-day", [TownState.demoShots[7]], false, false),
+            ("bulk10-day", TownState.demoShots, false, false),
+            ("bulk10-dusk", TownState.demoShots, true, false),
+            ("bulk10-timelapse30x", TownState.demoShots, false, true),
             ("idle-dusk", [], true, false),
         ]
-        for (name, items, dusk, fast) in clips {
+        for (name, shots, dusk, fast) in clips {
             var town = TownState.demo(now: t0.addingTimeInterval(-86400))
-            let cleanup = t0.addingTimeInterval(0.5)
-            let first = town.buildings.count
-            town.accept(items, at: cleanup, flyingWith: engine)
-            let start = first < town.buildings.count ? town.buildings[first].start ?? cleanup : cleanup
+            let captured = t0.addingTimeInterval(0.5), before = town.buildings.count
+            let deliveries = shots.map { town.capture($0, at: captured, arrivingAfter: SuckEffect.direct.duration, timedBy: engine) }
+            let start = town.buildings.dropFirst(before).first?.start ?? captured
             let speed = 30.0
             try clip(name, frames: fast ? 280 : 240) { seconds in
                 // Leave delivery in real time. The renderer keeps walking, pop and particle
@@ -60,7 +59,7 @@ enum Screenshots {
                 let t = fast ? wall.addingTimeInterval(max(0, wall.timeIntervalSince(start)) * (speed - 1)) : wall
                 var state = town
                 state.advance(to: t)
-                return engine.frame(state, at: wall, width: width, height: height, dusk: dusk, reduceMotion: false,
+                return engine.frame(state, deliveries: deliveries, at: wall, width: width, height: height, dusk: dusk, reduceMotion: false,
                                     replay: fast ? (start, speed) : nil)
             }
         }
@@ -78,7 +77,7 @@ enum Screenshots {
         let url = store.appendingPathComponent("town.json")
         let model = TownModel(url: url) {
             var town = TownState(key: TownState.demoKey, now: start - 86400)
-            town.accept(TownState.demoBatch, at: start - 86400)
+            town.capture(TownState.demoShots, at: start - 86400)
             town.advance(to: start)
             return town
         }
@@ -149,8 +148,8 @@ enum Screenshots {
             try png.write(to: dir.appendingPathComponent(String(format: "f%04d.png", i)))
         }
 
-        // Show the same lot after the next synthetic order. No real Trash
-        // access or desktop changes are involved in this recording.
+        // Show the same lot after the next made-up capture. No real
+        // screen or desktop changes are involved in this recording.
         guard var restored = TownState.load(from: url) else { throw CocoaError(.fileReadCorruptFile) }
         let engine = PixelEngine()
         func still(_ town: TownState, _ name: String) throws {
@@ -164,20 +163,24 @@ enum Screenshots {
         restored.advance(to: now)
         try still(original, "original")
         try still(restored, "rubble")
-        restored.accept(Array(repeating: .init(nil, .s), count: 3), at: now + 1)
+        restored.capture(Array(TownState.demoShots.prefix(1)), at: now + 1)
         restored.advance(to: now + 90)
         try still(restored, "rebuilt")
     }
 
-    /// Fixed synthetic cleanups. No NSApplication, windows, file watches or live stores.
+    /// Fixed made-up captures. No NSApplication, windows, screen reads or live stores.
     static func growth(to dir: URL) throws {
         let engine = PixelEngine()
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         var town = TownState(key: TownState.demoKey, now: start)
-        // Folders also contribute one material. Keep each trade below its shop
-        // threshold for a reproducible timeline of 24 one-minute houses.
-        town.accept(Array(repeating: .init(.bookstore, .s), count: 8)
-                    + Array(repeating: .init(nil, .s), count: 64), at: start)
+        // One capture of a document names the town's trade (a three-minute bookstore). All the rest come from
+        // unlisted apps, for a reproducible timeline of 23 one-minute houses.
+        func shots(_ category: ContentCategory, _ count: Int) -> [CaptureFeatures] {
+            (0..<count).map { TownState.demoShots[$0 % 10] }.map {
+                CaptureFeatures(colors: $0.colors, x: $0.x, y: $0.y, area: 0.05, shares: [category: 1])
+            }
+        }
+        town.capture(shots(.document, 1) + shots(.other, 23), at: start)
         func render(_ name: String, _ state: TownState, dusk: Bool = false) throws {
             let url = dir.appendingPathComponent(name + ".png")
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -189,17 +192,16 @@ enum Screenshots {
             CGImageDestinationAddImage(target, cg, nil)
             guard CGImageDestinationFinalize(target) else { throw CocoaError(.fileWriteUnknown) }
         }
-        for (name, offset) in [("clearing", 359.3), ("merge", 719.3), ("manor", 1439.3)] {
+        for (name, offset) in [("clearing", 479.3), ("merge", 839.3), ("manor", 1559.3)] {
             for i in 0..<150 {
                 town.advance(to: start + offset + Double(i) / 15)
                 try render(String(format: "%@/f%03d", name, i), town)
             }
         }
-        town.advance(to: start + 1460)
+        town.advance(to: start + 1580)
         for land in [Land.river, .hill] {
             guard town.select(land) else { throw CocoaError(.fileReadCorruptFile) }
-            town.accept(Array(repeating: .init(land == .river ? .warehouse : .workshop, .s),
-                              count: land == .river ? 30 : 21), at: town.clock)
+            town.capture(shots(land == .river ? .table : .code, land == .river ? 10 : 7), at: town.clock)
             town.advance(to: town.clock + 2400)
         }
         for land in Land.allCases {
@@ -208,7 +210,7 @@ enum Screenshots {
             try render(land.rawValue + "-dusk", town, dusk: true)
         }
         town.setSpeed(.quadruple, at: town.clock)
-        town.accept(Array(repeating: .init(.cinema, .l), count: 300), at: town.clock, flyingWith: engine)
+        town.capture(shots(.media, 100), at: town.clock)
         town.tick(at: town.clock + 0.30)
         try render("queue", town)
     }

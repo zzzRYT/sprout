@@ -1,20 +1,6 @@
 import SproutTown
 import SwiftUI
 
-struct TrashConnection: View {
-    @EnvironmentObject private var model: AppModel
-
-    var body: some View {
-        if model.trashAccess {
-            Label("휴지통 연결됨", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-        } else {
-            Button("전체 디스크 접근 열기") { model.openFullDiskAccessSettings() }
-            Button("다시 확인") { model.checkTrashAccess() }
-        }
-    }
-}
-
 struct FirstRunView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var town: TownModel
@@ -32,24 +18,22 @@ struct FirstRunView: View {
                 VStack(alignment: .leading, spacing: 7) {
                     if let first = town.state.buildings.first {
                         if first.done {
-                            Text("다음 집은 파일 3개로 지어요").font(.title2.bold())
-                            Text("Finder에서 필요 없는 파일을 휴지통으로 옮기면 돼요.")
-                            if !model.trashAccess {
-                                Text("전체 디스크 접근에서 Sprout을 켜면 자동으로 연결돼요.")
-                                    .foregroundStyle(gold)
-                            }
-                            HStack { TrashConnection() }
+                            Text("캡처하면 마을이 자라요").font(.title2.bold())
+                            Text("화면을 캡처할 때마다 건물 한 채를 바로 짓기 시작해요.")
+                            Text("영역 캡처 \(model.capture.hotkeys.shortcut(for: .area)?.display ?? "단축키 없음")  ·  단축키는 캡처 탭에서 바꿔요.")
+                                .foregroundStyle(gold)
+                            HStack { CapturePermission(capture: model.capture) }
                         } else {
                             Text("첫 굴뚝집을 짓고 있어요").font(.title2.bold())
                             Text("별빛을 따라 자재가 도착하면 주민이 집을 지어요.")
                             if first.isStarter == true {
-                                Text("첫 집은 선물이에요. 모아 둔 자재는 그대로예요.").foregroundStyle(gold)
+                                Text("첫 집은 선물이에요. 캡처 수에는 들어가지 않아요.").foregroundStyle(gold)
                             }
                         }
                     } else {
                         Text("내 마을에 첫 집을 지어 보세요").font(.title2.bold())
                         Text("움직이는 배경화면을 켜고 굴뚝집 한 채를 지어요.")
-                        Text("첫 집은 파일을 버리거나 권한을 줄 필요가 없어요.").foregroundStyle(gold)
+                        Text("첫 집은 캡처하거나 권한을 줄 필요가 없어요.").foregroundStyle(gold)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -58,7 +42,7 @@ struct FirstRunView: View {
                     action("집 하나 만들기", perform: model.beginTutorial)
                 } else if town.state.buildings.first?.done == true {
                     VStack(spacing: 10) {
-                        Text("다음 굴뚝집  \(town.state.accepted % 3)/3").bold().foregroundStyle(gold)
+                        Text("지금까지 캡처  \(town.state.accepted)번").bold().foregroundStyle(gold)
                         action("마을 열기", perform: model.finishTutorial)
                     }
                 }

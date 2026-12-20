@@ -8,22 +8,26 @@ public struct PixelImage {
     public var pixels: [UInt32]
 }
 
-/// One run of materials from the Trash to a lot. In memory only: after a relaunch the saved start times carry on.
+/// One run of materials for a lot: the starter cottage's gift flies there, a capture's is carried there above
+/// the desktop and only appears on arrival. In memory only: after a relaunch the saved start times carry on.
 public struct Delivery {
     public let start: Date
     public let count: Int
     /// Index of the building the materials land at; nil lands them on the plaza.
     public let target: Int?
+    /// Not drawn in the air: the pile shows up when construction may begin.
+    public let quiet: Bool
 
-    public init(start: Date, count: Int, target: Int?) {
+    public init(start: Date, count: Int, target: Int?, quiet: Bool = false) {
         self.start = start
         self.count = count
         self.target = target
+        self.quiet = quiet
     }
 }
 
 public extension TownState {
-    /// One real, short build for a new town. Bypass the cleanup ledger entirely.
+    /// One real, short build for a new town. Bypasses the capture count entirely.
     mutating func startFirstCottage(at now: Date, flyingWith engine: PixelEngine) -> Delivery? {
         guard buildings.isEmpty else { return nil }
         advance(to: now)
@@ -31,13 +35,6 @@ public extension TownState {
         order(.cottage, .s, delivery: engine.handoff(.cottage, count: delivery.count), starter: true)
         startQueued(at: clock)
         return delivery
-    }
-
-    /// One incoming parcel per credited item. A cottage and a shop can
-    /// share the same threshold-crossing item without a second launch.
-    @discardableResult
-    mutating func accept(_ items: [Item], at now: Date, flyingWith engine: PixelEngine) -> Int {
-        credit(items, at: now, delivery: 0, calendar: .current, firstArrival: engine.arrival)
     }
 }
 
@@ -52,6 +49,8 @@ public final class PixelEngine {
     private var lastLand: Land?
     private var lastMonuments: [Landmark]?
     private var lastHeight: Int?
+    /// Where each lot of the land on show sits in the last frame's list.
+    private var addresses = [Int: Int]()
     private static let planner = PixelEngine()
 
     static func mergeSite(in town: TownState, region: Land, kinds: [LandmarkKind]) -> MergeSite? {
@@ -61,14 +60,13 @@ public final class PixelEngine {
         let lots = town.lots
         let input: [[String: Any]] = originals.map { original in
             let now = lots[original.lot]
-            return ["kind": original.design.kind.art, "seed": original.design.seed, "size": original.design.size,
+            return ["kind": original.footprint.kind.art, "seed": original.footprint.seed, "size": original.footprint.size,
                     "serial": now.serial, "ready": now.canDemolish, "cottage": now.design.kind == .cottage]
         }
         let result = planner.engine.invokeMethod("mergeSite", withArguments: [input, kinds.map { ["type": $0.rawValue, "size": $0.size.label] }])!
         guard !result.isNull, let json = result.toString() else { return nil }
         return try? JSONDecoder().decode(MergeSite.self, from: Data(json.utf8))
     }
-    private(set) lazy var arrival = engine.invokeMethod("arrival", withArguments: []).toDouble()
     private let palette: [UInt32]
 
     public init() {
@@ -104,7 +102,7 @@ public final class PixelEngine {
     /// Street line of each lot, nearest street = 0, and where that line lies: block (i, j) and its street offset S.
     func lines(_ town: TownState) -> [(line: Int, block: [Int], street: Int)] {
         let list = town.buildings.filter { ($0.generation ?? 0) == 0 }.map {
-            ["kind": $0.design.kind.art, "size": $0.design.size, "seed": $0.design.seed]
+            ["kind": $0.footprint.kind.art, "size": $0.footprint.size, "seed": $0.footprint.seed]
         }
         return (engine.invokeMethod("place", withArguments: [list]).toArray() as! [[String: Any]]).map {
             let n = $0["line"] as! Int, line = engine.invokeMethod("line", withArguments: [n]).toDictionary()!
@@ -138,9 +136,12 @@ public final class PixelEngine {
                 min(1, max(0, t.timeIntervalSince(project.start) / project.end.timeIntervalSince(project.start)))
             },
             "flights": deliveries.filter { run in
-                run.target.map { town.buildings[$0].isStarter == true && town.buildings[$0].land == town.land } ?? false
+                run.target.map {
+                    let b = town.buildings[$0]
+                    return (b.isStarter == true || b.design.look != nil) && b.land == town.land
+                } ?? false
             }.map { run -> [String: Any] in
-                ["start": run.start.timeIntervalSince1970, "count": run.count,
+                ["start": run.start.timeIntervalSince1970, "count": run.count, "quiet": run.quiet,
                  "target": run.target.map { town.buildings[$0].lot } ?? -1,
                  "kind": run.target.map { town.buildings[$0].design.kind.art } ?? "cottage"]
             },
@@ -155,7 +156,7 @@ public final class PixelEngine {
             lastLand = town.land
             lastLedger = ledger
             lastMonuments = town.monuments
-            var addresses = [Int: Int]()
+            addresses = [:]
             // Hillside terraces move ten pixels up per ten streets, starting
             // 21 pixels below the origin. Cull only lots guaranteed to be
             // above the canvas. Rebuilds of visible lots retain their history.
@@ -189,36 +190,39 @@ public final class PixelEngine {
                         "roofs": built.prefix(10).map { $0.design.seed },
                         "towers": landmarks.map { ["kind": $0.type.rawValue, "end": $0.end.timeIntervalSince1970] as [String: Any] }]
             }
+            func look(_ design: Design) -> Any {
+                design.look.map { ["wall": $0.wall, "wall2": $0.wall2 ?? $0.wall, "roof": $0.roof, "door": $0.door,
+                                   "ornaments": ($0.ornaments ?? []).map(\.rawValue)] as [String: Any] } ?? NSNull()
+            }
             input["buildings"] = local.map { b -> [String: Any] in
                 ["kind": b.design.kind.art, "size": b.design.size, "seed": b.design.seed, "worker": b.worker ?? -1,
                  "duration": b.duration, "starter": b.isStarter == true,
                  "through": b.street?.through ?? 0, "frozen": b.street?.time.timeIntervalSince1970 ?? 0,
-                 "supplied": b.supplied == true, "ordered": b.ordered.timeIntervalSince1970,
-                 "business": b.design.kind.rawValue,
+                 "look": look(b.design),
+                 "draft": b.draft.map { ["kind": $0.design.kind.art, "size": $0.design.size, "seed": $0.design.seed,
+                                         "look": look($0.design), "until": $0.until.timeIntervalSince1970] as [String: Any] } ?? NSNull(),
                  "lot": addresses[b.lot]!, "serial": b.serial, "selectable": b.canDemolish,
                  "merge": collapse[b.serial].map { $0 as Any } ?? NSNull(),
                  "demolition": b.demolition.map { $0.timeIntervalSince1970 } ?? NSNull(),
                  "start": b.start.map { $0.timeIntervalSince1970 } ?? NSNull()]
             }
         }
-        if let stock = town.materialWindow(at: t, flight: arrival) {
-            input["stock"] = [
-                "total": town.accepted - stock.queued, "queued": stock.queued, "hold": TownState.hold, "transfer": TownState.transfer,
-                "shops": BuildingKind.allCases.filter { town.perKind[$0] != nil }.map {
-                    ["id": $0.rawValue, "art": $0.art, "total": stock.byKind[$0, default: 0]] as [String: Any]
-                },
-                "incoming": stock.items.map {
-                    ["number": $0.number, "kind": $0.kind?.rawValue ?? "", "land": $0.arrival.timeIntervalSince1970] as [String: Any]
-                }
-            ] as [String: Any]
-        }
+        // Lots are numbered across all lands; the frame lists only this land's.
+        input["flights"] = (input["flights"] as! [[String: Any]]).map { $0.merging(["target": addresses[$0["target"] as! Int] ?? -1]) { $1 } }
         let json = String(data: try! JSONSerialization.data(withJSONObject: input), encoding: .utf8)!
         return pixels(engine.invokeMethod("frame", withArguments: [json]), width, height)
     }
 
+    /// Canvas pixel of the last frame where the materials for `lot` land; nil when that lot is not in it.
+    public func landing(lot: Int) -> (x: Int, y: Int)? {
+        guard let address = addresses[lot],
+              let point = engine.invokeMethod("site", withArguments: [address]).toArray() as? [Int], point.count == 2 else { return nil }
+        return (point[0], point[1])
+    }
+
     /// Render a completed building by itself, without occluders, moving
     /// sprites, or shadows cast by other buildings. Uses the last frame's pieces.
-    func isolatedSprite(serial: Int) -> PixelImage {
+    public func isolatedSprite(serial: Int) -> PixelImage {
         pixels(engine.invokeMethod("sprite", withArguments: [serial]), 160, 192)
     }
 
