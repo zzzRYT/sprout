@@ -308,10 +308,16 @@ final class CaptureMappingTests: XCTestCase {
          "buildings":[{"serial":1,"design":{"kind":"cottage","tier":0,"seed":123456},"lot":0,"ordered":530,"start":530,"end":590,"worker":0,"done":true},
                       {"serial":2,"design":{"kind":"cottage","tier":0,"seed":654321},"lot":1,"ordered":730,"start":730,"end":790,"worker":0,"done":true}]}
         """
-        var town = try JSONDecoder().decode(TownState.self, from: Data(old.utf8))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("town-\(UUID()).json")
+        try Data(old.utf8).write(to: url)
+        var town = try XCTUnwrap(TownState.load(from: url))
+        try FileManager.default.removeItem(at: url)
         let before = town.buildings
         XCTAssertNil(before[0].design.look)
-        XCTAssertEqual(town.perKind, [.bookstore: 4])
+        // Trash-era tallies counted trashed files, so captures start counting from zero.
+        XCTAssertEqual(town.accepted, 0)
+        XCTAssertEqual(town.perKind, [:])
+        XCTAssertNil(town.leadingKind)
         // The next capture builds on the next lot. The material left on the tray is not carried over.
         town.capture([shot([RGB(0.25, 0.65, 0.35)], x: 0.7, [.design: 1])], at: town.clock + 10)
         let restored = try JSONDecoder().decode(TownState.self, from: JSONEncoder().encode(town))
@@ -320,7 +326,8 @@ final class CaptureMappingTests: XCTestCase {
         XCTAssertEqual(restored.buildings.map(\.lot), [0, 1, 2])
         XCTAssertEqual(restored.buildings[2].design.kind, .designOffice)
         XCTAssertEqual(restored.buildings[2].design.look, Look(wall: "sage", wall2: "sage", roof: "moss", door: 0.7))
-        XCTAssertEqual(restored.accepted, 8)
+        XCTAssertEqual(restored.accepted, 1)
+        XCTAssertEqual(restored.perKind, [.designOffice: 1])
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(town), as: UTF8.self).contains("parcels"))
         // Looks saved by earlier builds still read.
         let look = try JSONDecoder().decode(Look.self, from: Data(#"{"wall":"sage","roof":"moss","door":0.7,"ornament":"code"}"#.utf8))

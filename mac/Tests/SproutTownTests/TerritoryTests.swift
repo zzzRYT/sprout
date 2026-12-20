@@ -32,7 +32,7 @@ final class TerritoryTests: XCTestCase {
         XCTAssertEqual(loaded.clock.timeIntervalSinceReferenceDate, 820)
         XCTAssertEqual(loaded.buildings[0].design.seed, 123456)
         XCTAssertTrue(loaded.buildings[0].canDemolish)
-        XCTAssertEqual(loaded.accepted, 3)
+        XCTAssertEqual(loaded.accepted, 0)
     }
 
     func testAutomaticMergeUsesAdjacentCottagesAndPreservesNeighbours() throws {

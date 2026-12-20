@@ -345,7 +345,14 @@ public extension TownState {
     /// aside (`<name>.unreadable-<timestamp>`), so the fresh town saved in its place never overwrites it.
     static func load(from url: URL) -> TownState? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        if let data = try? Data(contentsOf: url), let town = try? JSONDecoder().decode(TownState.self, from: data) { return town }
+        if let data = try? Data(contentsOf: url), var town = try? JSONDecoder().decode(TownState.self, from: data) {
+            // Towns from the Trash era (0.3) keep their buildings, but their tallies counted trashed files, not captures.
+            if (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["tierBuckets"] != nil {
+                town.accepted = 0
+                town.perKind = [:]
+            }
+            return town
+        }
         try? FileManager.default.moveItem(at: url, to: url.appendingPathExtension("unreadable-\(Int(Date().timeIntervalSince1970))"))
         return nil
     }
