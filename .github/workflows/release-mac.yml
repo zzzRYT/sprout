@@ -3,24 +3,18 @@ name: Release Sprout Mac
 on:
   push:
     tags: ['v*']
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing version tag (vMAJOR.MINOR.PATCH)
-        required: true
-        type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-mac-${{ inputs.tag || github.ref_name }}
+  group: release-mac-${{ github.ref_name }}
 
 jobs:
   release:
     runs-on: macos-15
     env:
-      TAG: ${{ inputs.tag || github.ref_name }}
+      TAG: ${{ github.ref_name }}
     steps:
       - name: Validate tag
         shell: bash
@@ -54,10 +48,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Sprout-macOS.zip --clobber
-          else
-            gh release create "$TAG" Sprout-macOS.zip --verify-tag \
-              --title "Sprout Mac $TAG" \
-              --notes "Apple Silicon과 Intel용 배경화면 마을입니다. ZIP을 풀고 Sprout.app을 우클릭해 열어 주세요. macOS 15 이상에서 차단되면 시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기를 선택해 주세요. 업데이트 후 전체 디스크 접근을 다시 허용해 주세요."
-          fi
+          gh release create "$TAG" Sprout-macOS.zip --verify-tag \
+            --title "Sprout Mac $TAG" \
+            --notes "Apple Silicon과 Intel용 배경화면 마을입니다. ZIP을 풀고 Sprout.app을 우클릭해 열어 주세요. macOS 15 이상에서 차단되면 시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기를 선택해 주세요. 업데이트 후 전체 디스크 접근을 다시 허용해 주세요."

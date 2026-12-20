@@ -64,7 +64,7 @@ public final class PixelEngine {
             return ["kind": original.design.kind.art, "seed": original.design.seed, "size": original.design.size,
                     "serial": now.serial, "ready": now.canDemolish, "cottage": now.design.kind == .cottage]
         }
-        let result = planner.engine.invokeMethod("mergeSite", withArguments: [input, kinds.map(\.rawValue)])!
+        let result = planner.engine.invokeMethod("mergeSite", withArguments: [input, kinds.map { ["type": $0.rawValue, "size": $0.size.label] }])!
         guard !result.isNull, let json = result.toString() else { return nil }
         return try? JSONDecoder().decode(MergeSite.self, from: Data(json.utf8))
     }
@@ -177,7 +177,7 @@ public final class PixelEngine {
                 }
             }
             input["landmarks"] = landmarks.map { lm -> [String: Any] in
-                ["serial": lm.serial, "type": lm.type.rawValue, "seed": lm.seed, "version": lm.artVersion,
+                ["serial": lm.serial, "type": lm.type.rawValue, "size": lm.type.size.label, "seed": lm.seed, "version": lm.artVersion,
                  "identity": lm.identity?.rawValue ?? "", "lines": lm.lines, "x": lm.x, "consumed": lm.consumed,
                  "ordered": lm.ordered.timeIntervalSince1970, "start": lm.start.timeIntervalSince1970,
                  "end": lm.end.timeIntervalSince1970, "demolition": lm.demolition.map { $0.timeIntervalSince1970 } ?? NSNull()]

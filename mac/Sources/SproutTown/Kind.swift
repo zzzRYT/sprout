@@ -57,9 +57,6 @@ public enum Tier: Int, Codable, Comparable, CaseIterable {
 
     public static func < (a: Tier, b: Tier) -> Bool { a.rawValue < b.rawValue }
 
-    /// Body height H in the 64px grammar (§3.2).
-    public var bodyHeight: Int { [32, 40, 48][rawValue] }
-
     public var label: String { ["S", "M", "L"][rawValue] }
 
     /// Mac logical byte bands (§3.2).

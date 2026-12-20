@@ -423,11 +423,11 @@ public struct TownState: Codable {
 }
 
 public extension TownState {
-    /// nil when there is no town to continue. A file that exists but can't be decoded is first moved aside
-    /// (`<name>.unreadable-<timestamp>`), so the fresh town saved in its place never overwrites it.
+    /// nil when there is no town to continue. A file that exists but can't be read or decoded is first moved
+    /// aside (`<name>.unreadable-<timestamp>`), so the fresh town saved in its place never overwrites it.
     static func load(from url: URL) -> TownState? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        if let town = try? JSONDecoder().decode(TownState.self, from: data) { return town }
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        if let data = try? Data(contentsOf: url), let town = try? JSONDecoder().decode(TownState.self, from: data) { return town }
         try? FileManager.default.moveItem(at: url, to: url.appendingPathExtension("unreadable-\(Int(Date().timeIntervalSince1970))"))
         return nil
     }

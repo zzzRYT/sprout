@@ -191,6 +191,27 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent(names[1])), old)
         XCTAssertNotNil(TownState.load(from: url))
     }
+
+    func testUnreadableTownIsMovedAsideNotOverwritten() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("town-\(UUID())")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("town.json")
+        try TownState(key: Data(count: 16), now: Date()).save(to: url)
+        let old = try Data(contentsOf: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
+        try XCTSkipIf((try? Data(contentsOf: url)) != nil, "running with permission to read any file")
+
+        XCTAssertNil(TownState.load(from: url))
+        try TownState(key: Data(count: 16), now: Date()).save(to: url)
+
+        let names = try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted()
+        XCTAssertEqual(names.count, 2)
+        XCTAssertTrue(names[1].hasPrefix("town.json.unreadable-"))
+        let aside = dir.appendingPathComponent(names[1])
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: aside.path)
+        XCTAssertEqual(try Data(contentsOf: aside), old)
+    }
 }
 
 final class ClassifierTests: XCTestCase {

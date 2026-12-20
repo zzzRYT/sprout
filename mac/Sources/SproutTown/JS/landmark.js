@@ -12,7 +12,7 @@
     const world = (x, y, z) => swap ? [y,x,z] : [x,y,z];
     const [X,Y] = world(art.X,art.Y,0);
     const b = {
-      uid: d.serial - 1, seed: d.seed, lod: 0, ...spec, wall: 'stone', roofMat: 'tile',
+      uid: d.serial - 1, seed: d.seed, lod: 0, ...spec, size: d.size, wall: 'stone', roofMat: 'tile',
       smoke: art.smoke.map(s => world(...s)),
       toWorld: (x,y,z) => world(art.X+x,art.Y+y,z)
     };

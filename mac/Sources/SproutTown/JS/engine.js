@@ -55,9 +55,9 @@
     // Use half-blocks with an alley on the opposite street first. Keep
     // intact pairs of streets available for a future two-row landmark.
     const order = [2,3,8,12,11,13,6,9,4,7];
-    for (const type of kinds) {
+    for (const { type, size } of kinds) {
       const spec = P.LANDMARKS[type];
-      if (spec.size === 'L') {
+      if (size === 'L') {
         for (let a = 0; a < rows.length; a++) {
           const A = line(a);
           if (A.passage) continue;

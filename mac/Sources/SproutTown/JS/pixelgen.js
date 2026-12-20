@@ -762,13 +762,6 @@
     for (let v = v0; v < v0 + h; v++) for (let u = u0; u < u0 + w; u++) glassPix(tx, u, v, cls, u === u0 && v === v0 + h - 1 && lod === 0 ? 1 : 0, lod);
     for (let u = u0; u < u0 + w; u++) tx.put(u, v0 - 1, 'stone', 1);
   }
-  function dormerTex(b, Wpx, h, cls, lod) {
-    const tx = new Tex(Wpx, h, cls);
-    tx.fill(b.wall2 || b.wall, 0);
-    for (let v = 0; v < h; v++) { tx.put(0, v, b.timberMat, 0); tx.put(Wpx - 1, v, b.timberMat, 0); }
-    if (lod < 2) drawSmall(tx, 2, 2, Wpx - 4, 4, cls, b, lod);
-    return tx;
-  }
   function gableDormerTex(b, Wpx, h, cls, lod) {
     const tx = new Tex(Wpx, h, cls);
     tx.fill(b.wall2 || b.wall, 0);
@@ -1302,9 +1295,6 @@
       for (let k = 0; k < s.len; k++) put(sx, sy + k, s.col);
     } else if (s.type === 'tree') {
       drawTree(s, sx, sy, put);
-    } else if (s.type === 'ghost') {
-      // blueprint preview: dithered outline of the final silhouette
-      for (const [px, py] of s.pts) if (((px + py) & 1) === 0) put(px, py, C('pale', 4), true);
     }
   }
   function drawTree(s, sx, sy, put) {
@@ -1348,15 +1338,15 @@
   // Shape is decided only by (type, seed), exactly like genBuilding: save those two and the look is frozen.
   Object.assign(FACE_CLASS, { o1: 'L', o2: 'L', o3: 'R', o4: 'R' });
   const LANDMARKS = {
-    great:     { name: '합벽 큰집', size: 'S', pop: 3,  w: 27, d: 13 },
-    manor:     { name: '안뜰 저택', size: 'M', pop: 5,  w: 36, d: 18 },
-    chapel:    { name: '교회당',    size: 'S', pop: 7,  w: 24, d: 17 },
-    market:    { name: '시장 회관', size: 'S', pop: 10, w: 26, d: 14 },
-    guild:     { name: '길드 회관', size: 'S', pop: 14, w: 24, d: 14 },
-    townhall:  { name: '시청',      size: 'M', pop: 19, w: 36, d: 15 },
-    keep:      { name: '영주 성채', size: 'M', pop: 25, w: 30, d: 19 },
-    cathedral: { name: '대성당',    size: 'L', pop: 32, w: 36, d: 38 },
-    castle:    { name: '성',        size: 'L', pop: 44, w: 44, d: 40 },
+    great:     { w: 27, d: 13 },
+    manor:     { w: 36, d: 18 },
+    chapel:    { w: 24, d: 17 },
+    market:    { w: 26, d: 14 },
+    guild:     { w: 24, d: 14 },
+    townhall:  { w: 36, d: 15 },
+    keep:      { w: 30, d: 19 },
+    cathedral: { w: 36, d: 38 },
+    castle:    { w: 44, d: 40 },
   };
 
   function genLandmark(type, seed, X = 0, Y = 0) {
