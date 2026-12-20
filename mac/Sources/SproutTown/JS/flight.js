@@ -206,91 +206,6 @@
     }
     return buf;
   }
-  // One file, one arc. The three full-size materials are shared by all
-  // files. Each shop records a second credit as a pip, never a second launch.
-  function stock(buf, [w,h], stock, now, still, ledger, destination) {
-    const { line, stamp, px } = painter(buf,w,h), y = h-39;
-    const slot = n => [31 + n*14, y];
-    const bin = [Math.round(w*.951), Math.round(h*.928)];
-    const pending = stock.incoming.filter(f => f.land > now);
-    const count = (total, kind, required) => {
-      const matching = f => !kind || f.kind === kind;
-      const settled = total - pending.filter(matching).length;
-      if (!settled) return 0;
-      if (settled % required) return settled % required;
-      return stock.incoming.some(f => matching(f) && f.land <= now && now < f.land + stock.hold) ? required : 0;
-    };
-    function tray(x, width) {
-      for (let j = -9; j <= 9; j++) {
-        const pad = Math.abs(j) === 9 ? 2 : 0;
-        line(x+pad,y+j,x+width-pad,y+j,j===-8 || j===7 ? 'u' : j===8 ? 'n' : 'k');
-      }
-      line(x+2,y-8,x+width-2,y-8,'h');
-    }
-    // Undispatched materials wait by the launch point. Keep their count
-    // separate from the two progress trays, which count only landings.
-    if (stock.queued) {
-      const label = 'X'+stock.queued, right = w-9, left = right-label.length*4-4;
-      const top = y-27;
-      for (let j=0; j<11; j++) {
-        const inset = j===0 || j===10 ? 2 : 0;
-        line(left-22+inset,top+j,right-inset,top+j,j===10 ? 'u' : 'k');
-      }
-      for (let i=0; i<Math.min(3,stock.queued); i++) {
-        stamp(recipes.cottage[(stock.total+i)%3],left-15+i*6,top+(i===1?2:6));
-      }
-      P.text(buf,w,h,left+2,top+3,label,pal.y);
-    }
-    const held = count(stock.total, null, 3);
-    if (held || pending.length) {
-      tray(22,45);
-      for (let i=0; i<3; i++) {
-        const [x] = slot(i);
-        line(x-5,y+5,x+5,y+5,'s');
-        if (i < held) stamp(recipes.cottage[i],x,y);
-      }
-    }
-    const labels = { workshop:'TOOL', warehouse:'BOX', designOffice:'ART', cinema:'FILM',
-      recordShop:'LP', bookstore:'BOOK', postOffice:'POST', photoStudio:'PIC', generalStore:'ETC' };
-    const shopX = kind => 73 + 44*stock.shops.findIndex(s => s.id === kind);
-    for (const shop of stock.shops) {
-      const n = count(shop.total, shop.id, 10);
-      if (!n) continue;
-      const x = shopX(shop.id);
-      tray(x,41);
-      P.text(buf,w,h,x+3,y-6,labels[shop.id],pal.e);
-      P.text(buf,w,h,x+20,y-6,n+'/10',pal.y);
-      for (let i=0; i<10; i++) {
-        const X = x+2+i*4;
-        for (let j=1; j<=4; j++) line(X,y+j,X+2,y+j,i<n ? (j===1?'y':'o') : 's');
-      }
-    }
-    if (!still) for (const f of stock.incoming) {
-      const i = (f.number-1)%3, elapsed = now - f.land + variants.comet.duration + .22;
-      if (elapsed < 0 || now > f.land + .24) continue;
-      const route = plan('comet','cottage',1,slot(i),bin);
-      route.items[0].to = slot(i);
-      route.items[0].material = recipes.cottage[i];
-      paint(buf,route,elapsed,0,[w,h]);
-    }
-    // A filled tray travels a second, shorter arc. The pile at the site
-    // remains there through the queue and is consumed as each part pops.
-    for (const d of ledger) {
-      if (!d.supplied || d.selectable || d.merge != null || d.demolition != null || now < d.ordered-stock.transfer) continue;
-      const house = d.kind === 'cottage', n = house ? 3 : 10;
-      const { to, used } = destination(d), recipe = recipes[d.kind];
-      const time = still ? 1 : limit(1+(now-d.ordered)/stock.transfer);
-      for (let i=Math.floor(used*n); i<n; i++) {
-        const from = house ? slot(i) : [shopX(d.business)+3+i*4,y+2];
-        const target = [to[0]+(i%3)*9-5,to[1]+(i%3)*4-6*Math.floor(i/3)];
-        const u = smooth(limit((time - i*.18/n)/.82));
-        const [x,Y] = at(from,target,u), z = Y-arc(u)*35;
-        if (u<1) { px(x-6,z+4,'y'); px(x+5,z-5,'w'); }
-        stamp(recipe[i%recipe.length],x,z);
-      }
-    }
-  }
-
   function player(options={},stage=square(options)){
     const {kind='photo',speed=30,count=1,variant='comet'}=options;
     const {site,target,sc}=stage, route=plan(variant,kind,count,target,[Math.round(sc.w*.951),Math.round(sc.h*.928)]);
@@ -309,5 +224,5 @@
     }
     return {route,frame,state,start,finish,walk,total:finish+1.1,stage,buildSpeed};
   }
-  return {W,H,variants,recipes,plan,position,square,player,paint,painter,stock};
+  return {W,H,variants,recipes,plan,position,square,player,paint,painter};
 });

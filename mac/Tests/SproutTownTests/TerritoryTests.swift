@@ -5,9 +5,10 @@ import XCTest
 final class TerritoryTests: XCTestCase {
     private let epoch = Date(timeIntervalSince1970: 1_800_000_000)
 
-    private func town(_ houses: Int, identity: BuildingKind = .bookstore) -> TownState {
+    /// `houses` cottages, then one building from a capture of `identity`: the only content the town is known for.
+    private func town(_ houses: Int, identity: ContentCategory = .document) -> TownState {
         var town = TownState(key: TownState.demoKey, now: epoch)
-        town.accept([.init(identity, .s)] + Array(repeating: .init(nil, .s), count: houses * 3 - 1), at: epoch)
+        town.capture(shots(houses) + shots(1, identity), at: epoch)
         return town
     }
 
@@ -31,7 +32,7 @@ final class TerritoryTests: XCTestCase {
         XCTAssertEqual(loaded.clock.timeIntervalSinceReferenceDate, 820)
         XCTAssertEqual(loaded.buildings[0].design.seed, 123456)
         XCTAssertTrue(loaded.buildings[0].canDemolish)
-        XCTAssertEqual(loaded.accepted, 3)
+        XCTAssertEqual(loaded.accepted, 0)
     }
 
     func testAutomaticMergeUsesAdjacentCottagesAndPreservesNeighbours() throws {
@@ -54,7 +55,7 @@ final class TerritoryTests: XCTestCase {
         t.advance(to: great.end + 1)
         XCTAssertEqual(t.built, 12)
         XCTAssertEqual(t.population, 3)
-        XCTAssertEqual(t.accepted, 36)
+        XCTAssertEqual(t.accepted, 13)
         XCTAssertEqual(t.monuments, [great])
         let neighbour = try XCTUnwrap(before.buildings.first { $0.done && !great.consumed.contains($0.serial) })
         func sprite(_ state: TownState) -> [UInt32] {
@@ -70,7 +71,7 @@ final class TerritoryTests: XCTestCase {
         XCTAssertTrue(t.demolish(serial: great.serial, at: t.clock))
         t.advance(to: t.clock + 2)
         let reused = t.lots.count
-        t.accept(Array(repeating: .init(nil, .s), count: 3 * great.consumed.count), at: t.clock)
+        t.capture(shots(great.consumed.count), at: t.clock)
         XCTAssertEqual(t.lots.count, reused)
         t.advance(to: t.clock + 400)
         XCTAssertEqual(t.monuments.last?.generation, 1)
@@ -93,7 +94,7 @@ final class TerritoryTests: XCTestCase {
         XCTAssertEqual(t.openLands, Land.allCases)
         let original = t.buildings
         XCTAssertTrue(t.select(.river))
-        t.accept([.init(.workshop,.s),.init(nil,.s),.init(nil,.s)], at: t.clock)
+        t.capture(shots(1), at: t.clock)
         XCTAssertEqual(t.buildings.last?.land, .river)
         XCTAssertTrue(t.select(.hill))
         t.advance(to: t.clock + 65)
@@ -114,7 +115,7 @@ final class TerritoryTests: XCTestCase {
     func testTradeChoosesAmongUnlockedLandmarksAndLargeSitesUseWholeBlocks() throws {
         XCTAssertEqual(LandmarkKind.allCases.map(\.threshold), [3,5,7,10,14,19,25,32,44])
         var books = town(120)
-        var tools = town(120, identity: .workshop)
+        var tools = town(120, identity: .code)
         books.advance(to: epoch + 10000)
         tools.advance(to: epoch + 10000)
         XCTAssertTrue(books.monuments.contains { $0.type == .chapel })
@@ -123,7 +124,11 @@ final class TerritoryTests: XCTestCase {
         var shops = TownState(key: TownState.demoKey, now: epoch)
         for _ in 0..<50 { shops.order(.workshop,.m) }
         shops.advance(to: epoch + 20000)
-        XCTAssertNil(PixelEngine.mergeSite(in: shops, region: .valley, kinds: [.great,.manor,.keep]))
+        // A town of captures has few cottages, so finished neighbours of any kind merge when no cottages stand together.
+        let small = try XCTUnwrap(PixelEngine.mergeSite(in: shops, region: .valley, kinds: [.great,.manor,.keep]))
+        XCTAssertEqual(small.type, .great)
+        XCTAssertEqual(small.lines.count, 1)
+        XCTAssertGreaterThanOrEqual(small.consumed.count, 2)
         let site = try XCTUnwrap(PixelEngine.mergeSite(in: shops, region: .valley, kinds: [.castle]))
         XCTAssertEqual(site.lines.count, 2)
         let lines = PixelEngine().lines(shops)
@@ -133,21 +138,21 @@ final class TerritoryTests: XCTestCase {
     }
 
     func testLateGameSpecialisationAndOfflineReplay() throws {
-        let groups: [(BuildingKind, LandmarkKind)] = [(.bookstore, .cathedral), (.workshop, .castle)]
-        for (kind, goal) in groups {
-            var instant = town(744, identity: kind)
+        let groups: [(ContentCategory, LandmarkKind)] = [(.document, .cathedral), (.code, .castle)]
+        for (category, goal) in groups {
+            var instant = town(744, identity: category)
             var interrupted = instant
             instant.advance(to: epoch + 86400)
             interrupted.advance(to: epoch + 1600)
             interrupted = try JSONDecoder().decode(TownState.self, from: JSONEncoder().encode(interrupted))
             interrupted.advance(to: epoch + 86400)
-            XCTAssertEqual(instant.built, 744)
+            XCTAssertEqual(instant.built, 745)
             XCTAssertEqual(instant.population, 44)
             XCTAssertEqual(instant.monuments, interrupted.monuments)
             XCTAssertEqual(instant.buildings, interrupted.buildings)
             let landmark = try XCTUnwrap(instant.monuments.first { $0.type.size == .l })
             XCTAssertEqual(landmark.type, goal)
-            XCTAssertEqual(landmark.identity, kind)
+            XCTAssertEqual(landmark.identity, category.kind)
             XCTAssertEqual(landmark.lines.count, 2)
             let sources = instant.monuments.flatMap(\.consumed)
             XCTAssertEqual(Set(sources).count, sources.count)

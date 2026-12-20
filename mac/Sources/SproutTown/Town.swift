@@ -6,9 +6,12 @@ public struct Design: Codable, Hashable {
     public let kind: BuildingKind
     public let tier: Tier
     public let seed: UInt32
+    /// Only on buildings ordered by captures. Absent in the starter cottage and in older saves.
+    public let look: Look?
 
     /// The seed is SHA-256(town key, serial, kind, tier), so the same town always gets the same buildings.
-    public init(key: Data, serial: Int, kind: BuildingKind, tier: Tier, generation: Int = 0, attempt: Int = 0) {
+    public init(key: Data, serial: Int, kind: BuildingKind, tier: Tier, generation: Int = 0, attempt: Int = 0, look: Look? = nil) {
+        self.look = look
         var hash = SHA256()
         hash.update(data: key)
         hash.update(data: Data("\(serial)|\(kind.rawValue)|\(tier.label)|pixelgen-2".utf8))
@@ -19,13 +22,13 @@ public struct Design: Codable, Hashable {
         seed = Data(hash.finalize()).prefix(4).reduce(0) { $0 << 8 | UInt32($1) }
     }
 
-    /// Generator size: shops by tier; cottages are always ordered as S, so their size varies by seed instead.
-    public var size: String { kind == .cottage ? ["S", "S", "M", "M", "L"][Int(seed % 5)] : tier.label }
+    /// Generator size: by tier. Cottages from before captures were always ordered as S, so their size varies by seed instead.
+    public var size: String { kind == .cottage && look == nil ? ["S", "S", "M", "M", "L"][Int(seed % 5)] : tier.label }
 }
 
 public struct Building: Codable, Identifiable, Equatable {
     public let serial: Int
-    public let design: Design
+    public internal(set) var design: Design
     /// Placement order on the streets: lots fill the nearest street first, then ever further back (JS/engine.js).
     public let lot: Int
     public let ordered: Date
@@ -46,13 +49,23 @@ public struct Building: Codable, Identifiable, Equatable {
         let time: Date
     }
     var street: StreetSnapshot?
-    var supplied: Bool?
+    /// The capture behind this building still has its text to be read, which may correct the design until it is finished.
+    var pending: Bool?
+    /// What stood here while under construction, before the capture's text corrected it. Neighbours finished
+    /// before `until` were drawn beside this one and keep seeing it.
+    struct Draft: Codable, Equatable {
+        let design: Design
+        let until: Date
+    }
+    var draft: Draft?
     var region: Land?
     public var land: Land { region ?? .valley }
     public internal(set) var mergedInto: Int?
     public var canDemolish: Bool { done && demolition == nil && mergedInto == nil }
     public var id: Int { serial }
     public var duration: TimeInterval { isStarter == true ? 7.2 : Rules.duration(design.kind, design.tier) }
+    /// What the street was laid out for: the design this lot's frontage and neighbours were first drawn with.
+    var footprint: Design { draft?.design ?? design }
 
     public func progress(at t: Date) -> Double {
         guard let start else { return 0 }
@@ -93,21 +106,11 @@ public enum TownSpeed: Int, CaseIterable, Codable {
 
 /// One persisted town: tallies, buildings and the construction clock (§3–§5).
 public struct TownState: Codable {
-    public struct Item {
-        /// nil for a plain folder: it has no shop kind and only counts toward cottages.
-        public let kind: BuildingKind?
-        public let tier: Tier
-        public init(_ kind: BuildingKind?, _ tier: Tier) {
-            precondition(kind != .cottage, "cottages are ordered, never accepted")
-            self.kind = kind
-            self.tier = tier
-        }
-    }
-
     public let key: Data
+    /// Captures received so far. Each orders one building.
     public private(set) var accepted = 0
+    /// Settled captures per kind of content, by the building it orders; the leading one styles later landmarks.
     public private(set) var perKind: [BuildingKind: Int] = [:]
-    var tierBuckets: [BuildingKind: [Tier]] = [:]
     public internal(set) var buildings: [Building] = []
     // Absent in pre-territory saves. The original town is always the valley.
     var landmarks: [Landmark]?
@@ -139,68 +142,6 @@ public struct TownState: Codable {
         selectedSpeed = speed
     }
 
-    // Counts are authoritative once a parcel has landed. Keep only recent
-    // timings, with no file names, URLs or identifiers, for interrupted flights.
-    struct Parcel: Codable {
-        let number: Int
-        let kind: BuildingKind?
-        let arrival: Date
-    }
-    var parcels: [Parcel]?
-    private var parcelHead: Int?
-    private var pendingParcels: ArraySlice<Parcel>? { parcels?.dropFirst(parcelHead ?? 0) }
-    private var retiredByKind: [BuildingKind: Int]?
-    // Keep the bridge to JavaScript bounded regardless of the backlog.
-    // Retire landed parcels only after the last sparkle and transfer.
-    struct MaterialWindow {
-        let items: ArraySlice<Parcel>
-        let queued: Int
-        let byKind: [BuildingKind: Int]
-    }
-
-    func materialWindow(at time: Date, flight: TimeInterval) -> MaterialWindow? {
-        guard let parcels = pendingParcels else { return nil }
-        let visible = parcels.prefix { $0.arrival.timeIntervalSince(time) <= flight }
-        var counts = retiredByKind ?? perKind
-        if retiredByKind == nil {
-            for p in parcels { if let kind = p.kind { counts[kind, default: 0] -= 1 } }
-        }
-        for p in visible { if let kind = p.kind { counts[kind, default: 0] += 1 } }
-        return MaterialWindow(items: visible, queued: parcels.count - visible.count, byKind: counts)
-    }
-
-    private mutating func retireParcels(at now: Date) {
-        guard let pending = pendingParcels else { return }
-        if retiredByKind == nil {
-            retiredByKind = perKind
-            for p in pending {
-                if let kind = p.kind { retiredByKind?[kind, default: 0] -= 1 }
-            }
-        }
-        var head = pending.startIndex
-        for parcel in pending {
-            guard now.timeIntervalSince(parcel.arrival) > Self.hold + 1 else { break }
-            if let kind = parcel.kind { retiredByKind?[kind, default: 0] += 1 }
-            head += 1
-        }
-        guard head > pending.startIndex else { return }
-        // Amortize compaction instead of moving thousands of entries on
-        // every landing. The JSON array remains compatible with old towns.
-        if head >= pending.endIndex - head {
-            parcels = Array(pending[head...])
-            parcelHead = nil
-        } else {
-            parcelHead = head
-        }
-    }
-
-    static let hold: TimeInterval = 0.38
-    static let transfer: TimeInterval = 0.92
-    public func isDelivering(at time: Date) -> Bool {
-        guard let last = parcels?.last else { return false }
-        return time.timeIntervalSince(last.arrival) < Self.hold + Self.transfer
-    }
-
     public init(key: Data, now: Date) {
         self.key = key
         clock = now
@@ -208,67 +149,37 @@ public struct TownState: Codable {
 
     public var slots: Int { Rules.slots(population: population) }
 
-    /// Credit every item. Keep the existing family rotation and order thresholds.
-    /// `delivery` delays the start of buildings ordered now until the materials have flown in from the Trash.
-    @discardableResult
-    public mutating func accept(_ items: [Item], at now: Date, delivery: TimeInterval = 0, calendar: Calendar = .current) -> Int {
-        credit(items, at: now, delivery: delivery, calendar: calendar, firstArrival: nil)
-    }
-
-    mutating func credit(_ items: [Item], at now: Date, delivery: TimeInterval, calendar: Calendar,
-                         firstArrival: TimeInterval?) -> Int {
+    /// Orders one building per capture, from what is known at once. A capture whose text is still being read
+    /// counts towards the town's identity only when `settle` confirms it.
+    mutating func take(_ shots: [CaptureFeatures], at now: Date, handoff: (BuildingKind) -> TimeInterval) {
         advance(to: now)
-        let today = Rules.daySerial(now, calendar: calendar)
         var lots = availableLots()
-        if firstArrival != nil && parcels == nil {
-            parcels = []
-            retiredByKind = perKind
-        }
-        for item in Self.rotate(items, day: today) {
+        for shot in shots {
             accepted += 1
-            var delay = delivery
-            if let firstArrival {
-                let earliest = clock.addingTimeInterval(firstArrival)
-                var arrival = earliest
-                if let last = parcels?.last {
-                    // Leave the full stack visible before reusing the first slot.
-                    let full = last.number % 3 == 0 || (last.kind.map { perKind[$0, default: 0] % 10 == 0 } ?? false)
-                    arrival = max(earliest, last.arrival.addingTimeInterval(0.14 + (full ? Self.hold : 0)))
-                }
-                if let queue = pendingParcels, queue.count >= Rules.simultaneousFlights {
-                    let previous = queue[queue.endIndex - Rules.simultaneousFlights]
-                    arrival = max(arrival, previous.arrival.addingTimeInterval(firstArrival))
-                }
-                parcels?.append(Parcel(number: accepted, kind: item.kind, arrival: arrival))
-                delay = arrival.timeIntervalSince(clock) + Self.hold + Self.transfer
-            }
-            if accepted % 3 == 0 {
-                appendOrder(.cottage, .s, delivery: delay, supplied: firstArrival != nil, lots: &lots)
-            }
-            guard let kind = item.kind else { continue }
-            perKind[kind, default: 0] += 1
-            if firstArrival == nil { retiredByKind?[kind, default: 0] += 1 }
-            tierBuckets[kind, default: []].append(item.tier)
-            if perKind[kind]! % 10 == 0 {
-                // Lower median of the ten (5th of S<M<L), then clear that kind's bucket (§3.2).
-                appendOrder(kind, tierBuckets[kind]!.sorted()[4], delivery: delay, supplied: firstArrival != nil, lots: &lots)
-                tierBuckets[kind] = []
-            }
+            if shot.countsForIdentity { perKind[shot.category.kind, default: 0] += 1 }
+            let plan = CaptureFeatures.blend(shot)
+            appendOrder(plan.kind, plan.tier, delivery: handoff(plan.kind), look: plan.look, position: plan.position,
+                        pending: shot.awaitsText, lots: &lots)
         }
         startQueued(at: clock)
-        return items.count
     }
 
-    static func rotate(_ items: [Item], day: Int) -> [Item] {
-        let families = Family.allCases
-        var groups = families.map { f in items.filter { ($0.kind?.family ?? .other) == f }[...] }
-        var out: [Item] = []
-        var f = ((day % families.count) + families.count) % families.count
-        while out.count < items.count {
-            if let next = groups[f].popFirst() { out.append(next) }
-            f = (f + 1) % families.count
-        }
-        return out
+    /// The text of the capture behind building `serial` has been read. It now counts towards the town's
+    /// identity, and a building still under construction takes its final design. A finished one never changes.
+    public mutating func settle(serial: Int, as shot: CaptureFeatures, at now: Date) {
+        advance(to: now)
+        guard buildings.indices.contains(serial - 1), buildings[serial - 1].pending == true else { return }
+        let i = serial - 1, old = buildings[i]
+        buildings[i].pending = nil
+        if shot.countsForIdentity { perKind[shot.category.kind, default: 0] += 1 }
+        let plan = CaptureFeatures.blend(shot)
+        let design = design(serial: serial, plan.kind, plan.tier, generation: old.generation ?? 0, lot: old.lot, look: plan.look)
+        guard !old.done, design != old.design else { return }
+        buildings[i].draft = .init(design: old.design, until: clock)
+        buildings[i].design = design
+        // Its shape is decided anew, so its row is the one standing now rather than at the start of the work.
+        if old.street != nil { buildings[i].street = .init(through: buildings.count, time: clock) }
+        if let start = old.start { buildings[i].end = max(clock, start.addingTimeInterval(buildings[i].duration)) }
     }
 
     /// Most recent occupant at each original address. Serial numbers and
@@ -283,7 +194,7 @@ public struct TownState: Codable {
     }
 
     /// Only an explicitly confirmed, completed building can be retired.
-    /// Lifetime completions, migration and cleanup credits never rewind.
+    /// Lifetime completions, migration and received materials never rewind.
     @discardableResult
     public mutating func demolish(serial: Int, at now: Date) -> Bool {
         advance(to: now)
@@ -301,9 +212,9 @@ public struct TownState: Codable {
         return true
     }
 
-    // Resolve available addresses once per cleanup, not once per order.
+    // Resolve available addresses once per run of captures, not once per order.
     private struct Lots {
-        var free: ArraySlice<Building>
+        var free: [Building]
         var next: Int
     }
 
@@ -314,34 +225,42 @@ public struct TownState: Codable {
             let retirement = $0.mergedInto.flatMap { id in monuments.first { $0.serial == id }?.demolition }
             guard let date = $0.demolition ?? retirement else { return false }
             return clock.timeIntervalSince(date) >= Rules.collapseDuration
-        }[...], next: current.count)
+        }, next: current.count)
     }
 
     mutating func order(_ kind: BuildingKind, _ tier: Tier, delivery: TimeInterval = 0, starter: Bool = false) {
         freezeLegacyBuildings()
         var addresses = availableLots()
-        appendOrder(kind, tier, delivery: delivery, starter: starter, supplied: false, lots: &addresses)
+        appendOrder(kind, tier, delivery: delivery, starter: starter, lots: &addresses)
     }
 
+    /// A rebuilt lot never repeats a design that stood on it before.
+    private func design(serial: Int, _ kind: BuildingKind, _ tier: Tier, generation: Int, lot: Int, look: Look?) -> Design {
+        var design = Design(key: key, serial: serial, kind: kind, tier: tier, generation: generation, look: look)
+        guard generation > 0 else { return design }
+        let history = buildings.filter { $0.lot == lot && $0.serial != serial }.map(\.design)
+        var attempt = 0
+        while history.contains(where: { $0.seed == design.seed }) {
+            attempt += 1
+            design = Design(key: key, serial: serial, kind: kind, tier: tier, generation: generation, attempt: attempt, look: look)
+        }
+        return design
+    }
+
+    /// `position` (0...1, left to right) chooses among cleared lots when there is more than one to rebuild on.
     private mutating func appendOrder(_ kind: BuildingKind, _ tier: Tier, delivery: TimeInterval,
-                                      starter: Bool = false, supplied: Bool, lots: inout Lots) {
+                                      starter: Bool = false, look: Look? = nil, position: Double = 0, pending: Bool = false,
+                                      lots: inout Lots) {
         let serial = buildings.count + 1
-        let previous = lots.free.popFirst()
+        let previous = lots.free.isEmpty ? nil
+            : lots.free.remove(at: min(lots.free.count - 1, Int(position * Double(lots.free.count))))
         let lot = previous?.lot ?? lots.next
         if previous == nil { lots.next += 1 }
         let generation = previous.map { ($0.generation ?? 0) + 1 } ?? 0
-        var design = Design(key: key, serial: serial, kind: kind, tier: tier, generation: generation)
-        if generation > 0 {
-            let history = buildings.filter { $0.lot == lot }.map(\.design)
-            var attempt = 0
-            while history.contains(where: { $0.seed == design.seed }) {
-                attempt += 1
-                design = Design(key: key, serial: serial, kind: kind, tier: tier, generation: generation, attempt: attempt)
-            }
-        }
-        buildings.append(Building(serial: serial, design: design, lot: lot, ordered: clock.addingTimeInterval(delivery),
-                                  generation: generation == 0 ? nil : generation, isStarter: starter ? true : nil, supplied: supplied ? true : nil,
-                                  region: previous?.land ?? land))
+        buildings.append(Building(serial: serial, design: design(serial: serial, kind, tier, generation: generation, lot: lot, look: look),
+                                  lot: lot, ordered: clock.addingTimeInterval(delivery),
+                                  generation: generation == 0 ? nil : generation, isStarter: starter ? true : nil,
+                                  pending: pending ? true : nil, region: previous?.land ?? land))
     }
 
     // An older town did not record its historical context. Preserve exactly
@@ -399,7 +318,6 @@ public struct TownState: Codable {
     /// at the moment a slot frees. A clock that moved backwards never rewinds progress (§5.3).
     public mutating func advance(to now: Date) {
         freezeLegacyBuildings()
-        retireParcels(at: now)
         if (population >= 2 && clearings == nil) || (population >= 3 && landmarks == nil) { develop(at: clock) }
         startQueued(at: clock)
         while true {
@@ -427,7 +345,14 @@ public extension TownState {
     /// aside (`<name>.unreadable-<timestamp>`), so the fresh town saved in its place never overwrites it.
     static func load(from url: URL) -> TownState? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        if let data = try? Data(contentsOf: url), let town = try? JSONDecoder().decode(TownState.self, from: data) { return town }
+        if let data = try? Data(contentsOf: url), var town = try? JSONDecoder().decode(TownState.self, from: data) {
+            // Towns from the Trash era (0.3) keep their buildings, but their tallies counted trashed files, not captures.
+            if (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["tierBuckets"] != nil {
+                town.accepted = 0
+                town.perKind = [:]
+            }
+            return town
+        }
         try? FileManager.default.moveItem(at: url, to: url.appendingPathExtension("unreadable-\(Int(Date().timeIntervalSince1970))"))
         return nil
     }
@@ -444,18 +369,27 @@ public extension TownState {
 
     static let demoKey = Data("sprout-demo-key!".utf8)
 
-    /// One synthetic cleanup of 30 items (never real files).
-    static let demoBatch: [Item] =
-        Array(repeating: Item(.photoStudio, .m), count: 8) + Array(repeating: Item(.bookstore, .s), count: 6)
-        + Array(repeating: Item(.warehouse, .m), count: 5) + Array(repeating: Item(.workshop, .l), count: 4)
-        + Array(repeating: Item(.designOffice, .s), count: 4) + Array(repeating: Item(.cinema, .l), count: 3)
+    /// Ten made-up captures (never a real screen), one building each.
+    static let demoShots: [CaptureFeatures] = {
+        let screens: [(ContentCategory, RGB, RGB)] = [
+            (.other, RGB(0.95, 0.95, 0.93), RGB(0.85, 0.30, 0.25)), (.other, RGB(0.93, 0.78, 0.45), RGB(0.30, 0.60, 0.35)),
+            (.code, RGB(0.12, 0.13, 0.18), RGB(0.30, 0.55, 0.95)), (.other, RGB(0.62, 0.80, 0.62), RGB(0.95, 0.78, 0.20)),
+            (.chat, RGB(0.93, 0.70, 0.72), RGB(0.40, 0.40, 0.80)), (.table, RGB(0.97, 0.97, 0.96), RGB(0.25, 0.65, 0.35)),
+            (.other, RGB(0.90, 0.90, 0.90), RGB(0.90, 0.60, 0.20)), (.document, RGB(0.96, 0.93, 0.85), RGB(0.80, 0.25, 0.30)),
+            (.media, RGB(0.30, 0.45, 0.75), RGB(0.90, 0.85, 0.80)), (.design, RGB(0.95, 0.80, 0.45), RGB(0.55, 0.30, 0.70)),
+        ]
+        return screens.enumerated().map { i, screen in
+            CaptureFeatures(colors: [screen.1, screen.2], x: Double(i * 37 % 100) / 100, y: Double(i * 53 % 100) / 100,
+                            area: [0.05, 0.2, 0.6][i % 3], shares: [screen.0: 1])
+        }
+    }()
 
-    /// Example town with a fixed synthetic key: three past days of cleanups plus one just now, so it shows
+    /// Example town with a fixed synthetic key: three past days of captures plus one run just now, so it shows
     /// finished streets and live construction.
-    static func demo(now: Date, calendar: Calendar = .current) -> TownState {
+    static func demo(now: Date) -> TownState {
         var town = TownState(key: demoKey, now: now.addingTimeInterval(-3 * 86400 - 60))
         for d in (0...3).reversed() {
-            town.accept(demoBatch, at: now.addingTimeInterval(-Double(d) * 86400 - 45), calendar: calendar)
+            town.capture(demoShots, at: now.addingTimeInterval(-Double(d) * 86400 - 45))
         }
         town.advance(to: now)
         return town

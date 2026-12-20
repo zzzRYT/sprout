@@ -38,8 +38,7 @@ final class DemolitionTests: XCTestCase {
             XCTAssertTrue(town.demolish(serial: current.serial, at: now))
             town = try JSONDecoder().decode(TownState.self, from: JSONEncoder().encode(town))
             XCTAssertNotNil(town.lots[0].demolition)
-            let input = Array(repeating: TownState.Item(nil, .s), count: 3)
-            XCTAssertEqual(town.accept(input, at: now + 3, flyingWith: engine), 3)
+            XCTAssertEqual(town.capture(shots(1)[0], at: now + 3, arrivingAfter: 0.42, timedBy: engine).target, town.buildings.count - 1)
             town.advance(to: now + 90)
             XCTAssertEqual(town.lots.count, 2)
             XCTAssertEqual(town.lots[0].generation, generation)
@@ -47,6 +46,6 @@ final class DemolitionTests: XCTestCase {
             XCTAssertEqual(town.lots[1].design, neighbour)
             XCTAssertEqual(engine.lines(town).map { $0.line }, placement)
         }
-        XCTAssertEqual(town.accepted, 18)
+        XCTAssertEqual(town.accepted, 6)
     }
 }

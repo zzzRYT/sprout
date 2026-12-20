@@ -20,32 +20,9 @@ final class FirstRunTests: XCTestCase {
         XCTAssertNil(town.startFirstCottage(at: now, flyingWith: engine))
         town.advance(to: try XCTUnwrap(first.end))
         XCTAssertEqual(town.built, 1)
-        let batch = Array(repeating: TownState.Item(nil, .s), count: 99)
-        for _ in 0..<2 {
-            XCTAssertEqual(town.accept(batch, at: now + 20), 99)
-        }
+        for _ in 0..<2 { town.capture(shots(99), at: now + 20) }
         XCTAssertEqual(town.accepted, 198)
-        XCTAssertEqual(town.buildings.count, 1 + 198 / 3)
+        XCTAssertEqual(town.buildings.count, 1 + 198)
         XCTAssertEqual(town.buildings[1].duration, 60)
-    }
-
-    func testAccessRetryDoesNotAbsorbNewTrash() throws {
-        let fm = FileManager.default
-        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        var counts = [Int]()
-        let watch = TrashObserver(directories: [dir]) { counts.append($0.count) }
-        defer {
-            watch.stop()
-            try? fm.removeItem(at: dir)
-        }
-        XCTAssertFalse(watch.refreshAccess())
-        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        try Data().write(to: dir.appendingPathComponent("before.txt"))
-        XCTAssertTrue(watch.refreshAccess())
-        try Data().write(to: dir.appendingPathComponent("after.txt"))
-        XCTAssertTrue(watch.refreshAccess())
-        watch.rescan()
-        watch.rescan()
-        XCTAssertEqual(counts, [1])
     }
 }

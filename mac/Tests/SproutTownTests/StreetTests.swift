@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import SproutTown
 
-final class StreetAndParcelTests: XCTestCase {
+final class StreetTests: XCTestCase {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
     func testAllCompletedSpritesSurviveNewAndDemolishedNeighbours() throws {
@@ -72,27 +72,5 @@ final class StreetAndParcelTests: XCTestCase {
         old.order(.bookstore, .m)
         old.advance(to: start + 800)
         XCTAssertTrue(finished == second(old))
-    }
-
-    func testSinglesStackAcrossLaunchesAndBulkOrdersWaitForTheirLastParcel() throws {
-        var town = TownState(key: TownState.demoKey, now: start)
-        let engine = PixelEngine()
-        let item = TownState.Item(.bookstore, .s)
-        for i in 1...3 {
-            let time = start + Double(i) * 5
-            XCTAssertEqual(town.accept([item], at: time, flyingWith: engine), 1)
-            XCTAssertEqual(town.parcels?.count, 1)
-            town = try JSONDecoder().decode(TownState.self, from: JSONEncoder().encode(town))
-            XCTAssertEqual(town.accepted, i)
-            XCTAssertEqual(town.perKind[.bookstore], i)
-            XCTAssertEqual(town.buildings.count, i / 3)
-        }
-        let arrival = try XCTUnwrap(town.parcels?.last?.arrival)
-        XCTAssertGreaterThan(try XCTUnwrap(town.buildings[0].start), arrival)
-        XCTAssertEqual(town.accept(Array(repeating: item, count: 7), at: start + 30, flyingWith: engine), 7)
-        XCTAssertEqual(town.parcels?.map(\.number), Array(4...10))
-        XCTAssertEqual(town.buildings.last?.design.kind, .bookstore)
-        XCTAssertGreaterThan(try XCTUnwrap(town.buildings.last?.ordered), try XCTUnwrap(town.parcels?.last?.arrival))
-        _ = engine.frame(town, at: start + 32, width: 512, height: 320, dusk: false, reduceMotion: false)
     }
 }

@@ -6,7 +6,7 @@ import SproutTown
 final class TownModel: ObservableObject {
     private(set) var state: TownState
     private var cachedSummary: String?
-    /// Material runs still flying or lying on their lot; dropped once that building is done.
+    /// The starter cottage's materials while flying or lying on its lot; dropped once it is done.
     private(set) var deliveries: [Delivery] = []
     private(set) var holding = false
     var effectiveSpeed: TownSpeed { holding ? .quadruple : state.speed }
@@ -91,12 +91,34 @@ final class TownModel: ObservableObject {
         objectWillChange.send()
     }
 
-    func accept(_ items: [TownState.Item]) -> Int {
+    /// One capture, one building, started when its picture reaches the lot `seconds` from now.
+    /// Only the derived features arrive here.
+    func capture(_ shot: CaptureFeatures, arrivingAfter seconds: TimeInterval) -> Building {
         objectWillChange.send()
         tick()
-        let n = state.accept(items, at: state.clock, flyingWith: Self.timing)
+        // The picture travels on the wall clock, the town counts in its own.
+        let delivery = state.capture(shot, at: state.clock, arrivingAfter: seconds * Double(effectiveSpeed.rawValue), timedBy: Self.timing)
+        deliveries.append(delivery)
         save()
-        return n
+        return state.buildings[delivery.target!]
+    }
+
+    /// The capture behind building `serial` has had its text read. Returns the building if that changed it.
+    func settle(serial: Int, as shot: CaptureFeatures) -> Building? {
+        objectWillChange.send()
+        tick()
+        let before = state.buildings.first { $0.serial == serial }?.design
+        state.settle(serial: serial, as: shot, at: state.clock)
+        save()
+        return state.buildings.first { $0.serial == serial && $0.design != before }
+    }
+
+    /// Made-up captures for the example town, without flights.
+    func capture(_ shots: [CaptureFeatures]) {
+        objectWillChange.send()
+        tick()
+        state.capture(shots, at: state.clock)
+        save()
     }
 
     func startFirstCottage() throws {
@@ -228,6 +250,15 @@ final class TownView: NSView {
         }
     }
 
+    /// Screen point where the materials for the building on `lot` land; nil when that lot is not in the picture.
+    func landing(lot: Int) -> CGPoint? {
+        renderFrame()
+        guard let window, canvasSize.width > 0, let pixel = engine.landing(lot: lot) else { return nil }
+        let x = content.frame.minX + (CGFloat(pixel.x) + 0.5) * content.frame.width / canvasSize.width
+        let y = content.frame.maxY - (CGFloat(pixel.y) + 0.5) * content.frame.height / canvasSize.height
+        return window.convertPoint(toScreen: convert(CGPoint(x: x, y: y), to: nil))
+    }
+
     init(desktop: Bool = false, tutorial: Bool = false, recordingClock: (() -> Date)? = nil, town: @escaping @MainActor () -> TownModel) {
         self.desktop = desktop
         self.tutorial = tutorial
@@ -307,7 +338,7 @@ final class TownView: NSView {
         let model = town(), now = model.gameTime(at: clock())
         let developing = model.state.monuments.contains { now < ($0.demolition ?? $0.end) + Rules.collapseDuration }
             || model.state.projects.contains { now < $0.end }
-        let busy = developing || model.state.isDelivering(at: now) || model.state.scheduled.contains { building in
+        let busy = developing || model.deliveries.contains(where: { now.timeIntervalSince($0.start) < 4 }) || model.state.scheduled.contains { building in
             if let date = building.demolition { return now.timeIntervalSince(date) < Rules.collapseDuration }
             if let end = building.end { return now.timeIntervalSince(end) < 1 }
             return false

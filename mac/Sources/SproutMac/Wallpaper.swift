@@ -18,6 +18,11 @@ final class WallpaperController {
         for window in windows { (window.contentView as? TownView)?.renderFrame() }
     }
 
+    /// Where on `screen` the materials for the building on `lot` land, when the town is showing there.
+    func landing(lot: Int, on screen: NSScreen) -> CGPoint? {
+        (windows.first { $0.screen == screen }?.contentView as? TownView)?.landing(lot: lot)
+    }
+
     // Show each receipt even on a static, low-power desktop. It never
     // takes focus or stores file names, and is absent from PNG exports.
     func showFeedback(_ message: String) {

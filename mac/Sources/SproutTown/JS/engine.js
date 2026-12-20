@@ -71,13 +71,14 @@
         }
         continue;
       }
-      for (const li of order) {
+      // Neighbouring cottages first. A town of captures has few of them, so any finished neighbours will do.
+      for (const any of [false, true]) for (const li of order) {
         const row = rows[li];
         for (let i = 0; i < row.length; i++) {
           const consumed = [];
           let width = 0;
           for (const d of row.slice(i)) {
-            if (!d.ready || !d.cottage) break;
+            if (!d.ready || !(any || d.cottage)) break;
             width += d.width;
             consumed.push(d.serial);
             if (width >= spec.w && consumed.length >= 2) return JSON.stringify({
@@ -108,7 +109,7 @@
     const seen = new Set();
     let b, width, previous;
     for (const design of d.history) {
-      b = P.genBuilding(design.kind, design.size, design.seed);
+      b = P.genBuilding(design.kind, design.size, design.seed, design.look);
       width ??= b.w;
       b.w = width;
       const key = () => [b.d, b.nf, b.knee || 0, b.gableFront, b.roofType, b.chim.side, b.chim.n, b.k].join('/');
@@ -204,7 +205,7 @@
       fixed: sc.staticSprites.filter(s => s.type !== 'tree') };
   }
 
-  const signature = d => [d.kind, d.size, d.seed, d.through, d.frozen, d.demolition, d.gone].join(':');
+  const signature = d => [d.kind, d.size, d.seed, d.look ? d.look.wall + d.look.wall2 + d.look.roof + d.look.door + d.look.ornaments : '', d.draft ? d.draft.seed + '@' + d.draft.until : '', d.through, d.frozen, d.demolition, d.gone].join(':');
   const sig = (members, list) => members.map(n => signature(list[n])).join(',');
 
   // Applies the saved list: rebakes changed lines, then the whole canvas once on a fresh setup.
@@ -313,17 +314,27 @@
     return point;
   }
 
+  // Where the materials for lot `n` land on the canvas as of the last frame; the plaza when the lot is not in it.
+  function landingAt(n) {
+    if (!E) return null;
+    const it = n >= 0 ? E.items[n] : null, s = it && E.sites[n];
+    // a queued lot keeps its pile until its turn comes
+    const to = s ? s.to : it ? it.b.toWorld(it.b.w / 2, it.b.d + (it.b.jetty ? 2.5 : 2), 0) : PLAZA;
+    return landing(E.sc.ox + 2 * (to[0] - to[1]), E.sc.oy + to[0] + to[1]);
+  }
+
   function flightFrame(buf, f, { now, reduce }) {
     const it = f.target >= 0 ? E.items[f.target] : null, site = it && E.sites[f.target];
     let route = E.flights.get(f.start);
     if (!route) {
-      // a queued lot keeps its pile until its turn comes
-      const to = site ? site.to : it ? it.b.toWorld(it.b.w / 2, it.b.d + (it.b.jetty ? 2.5 : 2), 0) : PLAZA;
-      const target = landing(E.sc.ox + 2 * (to[0] - to[1]), E.sc.oy + to[0] + to[1]);
+      const target = landingAt(f.target);
+      // The starter cottage's materials leave the bottom-right corner.
       route = F.plan(FLIGHT, f.kind || (it ? it.b.kind : 'cottage'), f.count, target, [Math.round(E.sc.w * 0.951), Math.round(E.sc.h * 0.928)]);
       E.flights.set(f.start, route);
     }
     const w = now - f.start;
+    // A capture's picture is carried to the lot above the desktop; its materials are simply there when it arrives.
+    if (f.quiet && w < route.handoff) return;
     const used = site && now >= site.t0 ? site.steps.filter(s => now >= site.stepT[s] + 0.15).length : 0;
     F.paint(buf, route, reduce ? Math.max(w, route.last + 1) : w, site ? Math.floor(used * route.items.length / site.steps.length) : 0, [E.sc.w, E.sc.h]);
   }
@@ -336,7 +347,11 @@
       const prev = lots[d.lot];
       if (prev && (d.start == null || now < d.start)) continue;
       d.history = prev ? prev.history : [];
-      d.history.push({ kind: d.kind, size: d.size, seed: d.seed, serial: d.serial, start: d.start, demolition: d.demolition });
+      // A design corrected while under construction is two occupants of the lot: the draft fixes the frontage
+      // and stays what neighbours finished before the correction stand beside; later ones see the final design.
+      if (d.draft) d.history.push({ ...d.draft, serial: d.serial, start: d.start });
+      d.history.push({ kind: d.kind, size: d.size, seed: d.seed, look: d.look, serial: d.serial,
+        start: d.draft && d.start != null ? Math.max(d.start, d.draft.until) : d.start, demolition: d.demolition });
       d.gone = d.demolition != null && now >= d.demolition && (reduce || now - d.demolition >= root.Collapse.swap);
       lots[d.lot] = d;
     }
@@ -426,15 +441,6 @@
     root.Territory.distant(sc,E.rr,buf,o,neighbours,t);
     P.overlay(sc, E.rr, buf);
     if (o.highlight) highlight(buf, o.highlight);
-    if (o.stock) {
-      F.stock(buf, [sc.w, sc.h], o.stock, now, o.reduce, ledger, d => {
-        const it = E.items[d.lot], site = list[d.lot].serial === d.serial && E.sites[d.lot];
-        const p = site ? site.to : it.b.toWorld(it.b.w/2, it.b.d + 2, 0);
-        const to = landing(sc.ox + 2*(p[0]-p[1]), sc.oy + p[0]+p[1]);
-        const used = site ? site.steps.filter(s => now >= site.stepT[s] + .15).length / site.steps.length : 0;
-        return { to, used };
-      });
-    }
     for (const f of o.flights) flightFrame(buf, f, o);
     if (o.speed) {
       const { line, px } = F.painter(buf, sc.w, sc.h);
@@ -464,5 +470,5 @@
   function palette() { return P.RGB; }
   function handoff(kind, count) { return F.plan(FLIGHT, kind, count, [0, 0], [0, 0]).handoff; }
 
-  root.SproutEngine = { mergeSite, frame, sprite, arrival: () => .22 + F.variants.comet.duration, pick, squareFrame, palette, handoff, place, line: n => Object.assign({}, line(n)) };
+  root.SproutEngine = { mergeSite, frame, sprite, pick, site: landingAt, squareFrame, palette, handoff, place, line: n => Object.assign({}, line(n)) };
 })(this);
