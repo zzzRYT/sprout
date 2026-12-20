@@ -16,6 +16,8 @@ npm run typecheck && npm run lint && npm run check:no-photo-deletion && npm test
 - Firebase 프로젝트 `sprout-fa207`. 실제 `firebase/GoogleService-Info.plist` 는 커밋하지 않고, 없으면 `GoogleService-Info.placeholder.plist` 로 빌드된다
 - OTA: Hot Updater + Cloudflare ([docs/ota.md](docs/ota.md))
 
+정책과 결정 기록: [docs/decisions/](docs/decisions/README.md). 지금 제품 방향은 macOS 배경화면에 사는 픽셀 마을이고, 이 Expo 앱(모바일)은 일시 중단 상태다. 결정이 나오거나 바뀌면 같은 PR에서 이 문서를 갱신한다.
+
 PR의 시뮬레이터 As-is / To-be: [docs/pr-evidence.md](docs/pr-evidence.md) (`npm run evidence -- --publish`)
 
 빌드·서명 검증 기록: [docs/m0e-build-verification.md](docs/m0e-build-verification.md)
