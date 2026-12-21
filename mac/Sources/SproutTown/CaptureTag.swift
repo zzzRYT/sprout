@@ -48,7 +48,9 @@ public enum CaptureTag: String, Codable, CaseIterable, Sendable {
         ]
     ]
 
-    static func supports(_ category: ContentCategory) -> Bool { patterns[category] != nil }
+    static func supports(_ category: ContentCategory) -> Bool {
+        patterns[category]?.contains { $0.0?.routesToBuilding() == true } ?? false
+    }
 
     static func recognize(_ text: String, in category: ContentCategory) -> CaptureTag? {
         guard let rules = patterns[category] else { return nil }

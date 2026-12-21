@@ -1,10 +1,6 @@
 import CryptoKit
 import Foundation
 
-public enum BuildingTheme {
-    case medieval, other
-}
-
 /// The underlying category still determines frontage, construction time and town identity.
 public struct Design: Codable, Hashable {
     public let kind: BuildingKind
@@ -26,13 +22,7 @@ public struct Design: Codable, Hashable {
         seed = Data(hash.finalize()).prefix(4).reduce(0) { $0 << 8 | UInt32($1) }
     }
 
-    func dedicatedTag(in theme: BuildingTheme) -> CaptureTag? {
-        theme == .medieval ? look?.tag : nil
-    }
-
-    public func displayName(in theme: BuildingTheme = .medieval) -> String {
-        dedicatedTag(in: theme)?.displayName ?? kind.displayName
-    }
+    public var displayName: String { look?.tag?.displayName ?? kind.displayName }
 
     /// Generator size: by tier. Cottages from before captures were always ordered as S, so their size varies by seed instead.
     public var size: String { kind == .cottage && look == nil ? ["S", "S", "M", "M", "L"][Int(seed % 5)] : tier.label }

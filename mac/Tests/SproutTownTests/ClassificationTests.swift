@@ -67,11 +67,13 @@ final class ClassificationTests: XCTestCase {
         for (index, item) in cases.enumerated() {
             let (category, text, tag, name) = item
             let image = shot.classified(as: category)
+            XCTAssertEqual(image.awaitsText, category == .code || category == .table)
             town.capture([image], at: now)
             let initial = town.buildings[index]
             XCTAssertEqual(initial.design.kind, category.kind)
             let read = image.reading(lines(text), pixels: pixels)
-            XCTAssertEqual(read.tag, tag)
+            XCTAssertEqual(CaptureTag.recognize(text, in: category), tag)
+            XCTAssertEqual(read.tag, image.awaitsText ? tag : nil)
             XCTAssertEqual(tag.displayName, name)
             XCTAssertTrue(tag.routesToBuilding(includeUnverified: true))
             XCTAssertFalse(read.awaitsText)
@@ -81,8 +83,7 @@ final class ClassificationTests: XCTestCase {
             XCTAssertNil(placed.pending)
             XCTAssertEqual(placed.lot, initial.lot)
             XCTAssertEqual(placed.design.seed, initial.design.seed)
-            XCTAssertEqual(placed.design.displayName(), index < 3 ? name : category.kind.displayName)
-            XCTAssertEqual(placed.design.displayName(in: .other), category.kind.displayName)
+            XCTAssertEqual(placed.design.displayName, index < 3 ? name : category.kind.displayName)
             XCTAssertEqual(placed.design.look?.tag, index < 3 ? tag : nil)
         }
         XCTAssertEqual(town.perKind, [.workshop: 2, .warehouse: 2, .postOffice: 1, .designOffice: 1])
@@ -91,7 +92,7 @@ final class ClassificationTests: XCTestCase {
         XCTAssertEqual(town.buildings, restored.buildings)
     }
 
-    func testAllSixDesignsRenderOnCategoryLotsOnlyInMedievalTheme() {
+    func testAllSixDesignsRenderOnCategoryLots() {
         let categories: [ContentCategory] = [.code, .code, .chat, .table, .table, .design]
         var plain = TownState(key: TownState.demoKey, now: now)
         plain.capture(categories.map { shot.classified(as: $0) }, at: now)
@@ -118,7 +119,6 @@ final class ClassificationTests: XCTestCase {
             XCTAssertTrue(sprites[i] != base[i])
         }
         XCTAssertEqual(Set(sprites).count, 6)
-        XCTAssertTrue(render(PixelEngine(theme: .other), tagged) == base)
     }
 
     private func syntheticTable() throws -> CGImage {

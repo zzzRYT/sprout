@@ -87,10 +87,7 @@ public final class PixelEngine {
     }
     private let palette: [UInt32]
 
-    private let theme: BuildingTheme
-
-    public init(theme: BuildingTheme = .medieval) {
-        self.theme = theme
+    public init() {
         let context = JSContext()!
         context.exceptionHandler = { _, error in NSLog("Sprout engine: \(error?.toString() ?? "unknown error")") }
         for name in ["pixelgen", "scenes", "life", "flight", "collapse", "landmark", "territory", "lanes", "engine"] {
@@ -223,7 +220,7 @@ public final class PixelEngine {
             }
             func look(_ design: Design) -> Any {
                 design.look.map { ["wall": $0.wall, "wall2": $0.wall2 ?? $0.wall, "roof": $0.roof, "door": $0.door,
-                                   "tag": design.dedicatedTag(in: theme)?.rawValue ?? "",
+                                   "tag": $0.tag?.rawValue ?? "",
                                    "ornaments": ($0.ornaments ?? []).map(\.rawValue)] as [String: Any] } ?? NSNull()
             }
             input["buildings"] = local.map { b -> [String: Any] in
