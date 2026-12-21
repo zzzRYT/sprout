@@ -4,11 +4,11 @@
   'use strict';
   const P = root.PixelGen, { C, ihash } = P;
 
-  function ground(base, o) {
+  function ground(base, o, horizon) {
     const forest = o.clearing[0] === 1, bridge = o.clearing[1] === 1;
     return (x,y) => {
       const depth = x+y;
-      if (depth < 7) return -1;
+      if (depth < horizon) return -1;
       const a = Math.floor(x), b = Math.floor(y);
       const h = ihash(a,b,7);
       // The millstream follows the width of the road between two blocks.
@@ -26,7 +26,7 @@
           return C('sky',ihash(a>>2,b>>2,23)<.08 ? 1 : 0);
         }
       }
-      if (depth < (bridge ? 7 : forest ? 109 : 156)) {
+      if (depth < (bridge ? horizon : forest ? 109 : 156)) {
         const furrow = Math.sin(x/7) + Math.sin(y/12) + .28*Math.sin(depth/3);
         return C('grass', h < .025 ? 3 : furrow > 1.24 ? 1 : 2);
       }

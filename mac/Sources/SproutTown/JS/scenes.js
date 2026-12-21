@@ -161,6 +161,8 @@
   // the sky. Build small facades directly, in the same world/depth buffer.
   // The two middle streets keep their addresses. Further blocks form
   // terraces, ten short streets across, receding toward the wall.
+  const terracePitch = 10;
+  const terraceRow = li => Math.max(0, Math.floor((li - 16) / 10));
   function hillside(sc, it, li, line) {
     const b = it.b, far = li >= 16, scale = far ? .25 : .5;
     const offset = it.x - line.start;
@@ -168,9 +170,9 @@
       // Alternate left and right so the first outlying houses stay
       // clear of the tall roofs in the middle.
       const block = li - 16, pair = Math.floor(block % 10 / 2);
-      const column = block % 2 ? 9 - pair : pair, row = Math.floor(block / 10);
+      const column = block % 2 ? 9 - pair : pair, row = terraceRow(li);
       const dx = (column - 4.5) * 24 + .5 * offset;
-      const depth = 21 - 10 * row + (offset - 22) * .12;
+      const depth = 21 - sc.terracePitch * row + (offset - 22) * .12;
       it.X = (depth + dx) / 2; it.Y = (depth - dx) / 2;
       it.front = 'py';
     } else {
@@ -364,5 +366,5 @@
     return [Math.floor(x0 - 12), Math.floor(y0 - 26), Math.ceil(x1 + h * 1.4 + 12), Math.ceil(y1 + 10)];
   }
 
-  return { tempo, hillside, lamp, bridgePieces, townGround, town, townLayout, smokeSprites, mkBox, makeSite, siteFrame, popScale, POP, cobble, addItem, siteRegion, signSprite };
+  return { tempo, terracePitch, terraceRow, hillside, lamp, bridgePieces, townGround, town, townLayout, smokeSprites, mkBox, makeSite, siteFrame, popScale, POP, cobble, addItem, siteRegion, signSprite };
 });

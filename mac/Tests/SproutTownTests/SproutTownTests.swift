@@ -69,9 +69,11 @@ final class GeneratorTests: XCTestCase {
     }
 
     func testFitCoversTheDisplayAtAnIntegerScale() {
-        XCTAssertEqual(PixelEngine.fit(physicalWidth: 2560, physicalHeight: 1600).scale, 5)
-        let f = PixelEngine.fit(physicalWidth: 3024, physicalHeight: 1964)
-        XCTAssertEqual(f.scale, 5)
+        let town = TownState(key: TownState.demoKey, now: Self.t0)
+        let engine = PixelEngine()
+        XCTAssertEqual(engine.fit(town, physicalWidth: 2560, physicalHeight: 1600).scale, 4)
+        let f = engine.fit(town, physicalWidth: 3024, physicalHeight: 1964)
+        XCTAssertEqual(f.scale, 4)
         XCTAssertGreaterThanOrEqual(f.width * f.scale, 3024)
         XCTAssertGreaterThanOrEqual(f.height * f.scale, 1964)
     }

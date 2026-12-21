@@ -351,11 +351,11 @@ final class TownView: NSView {
         guard let window, bounds.width >= 1, bounds.height >= 1 else { return }
         let backing = window.backingScaleFactor
         let pw = Int(bounds.width * backing), ph = Int(bounds.height * backing)
-        let fit = PixelEngine.fit(physicalWidth: pw, physicalHeight: ph)
         let model = town()
         let wall = clock()
         model.tick(wall)
         let now = model.gameTime(at: presentation ?? wall)
+        let fit = engine.fit(model.state, physicalWidth: pw, physicalHeight: ph)
         let frame = engine.frame(model.state, deliveries: model.deliveries, at: now, width: fit.width, height: fit.height,
                                  dusk: PixelEngine.isDusk(wall), reduceMotion: reduceMotion, highlight: editor?.highlight,
                                  speed: model.effectiveSpeed)

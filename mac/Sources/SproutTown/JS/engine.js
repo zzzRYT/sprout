@@ -182,16 +182,21 @@
   }
 
   function sceneKey(o) {
-    return [o.W,o.H,o.time,o.townSeed,o.land,o.clearing.filter(v=>v===1).length,JSON.stringify(landmarks)].join('|');
+    return [o.W,o.H,o.pitch,o.rise,o.time,o.townSeed,o.land,o.clearing.filter(v=>v===1).length,JSON.stringify(landmarks)].join('|');
   }
 
   function setup(o) {
     const { sc, T } = S.town({ seed: o.townSeed, n: 0, time: o.time, W: o.W, H: o.H });
-    // Keep the square and its two approach roads in view on a 320px canvas.
-    sc.oy = 72 + Math.round((o.H - 320) / 2);
-    sc.horizonY = sc.oy + 7;
+    // Each terrace extends the back of the town. Centre the enlarged
+    // footprint, keeping the wall and the distant regions behind it.
+    const horizon = 7 - o.rise;
+    sc.terracePitch = o.pitch;
+    // Fixed-size previews still use the original 512×320 composition.
+    sc.oy = o.H < o.townHeight ? 72 + Math.round((o.H - 320) / 2)
+      : 80 + o.rise + Math.round((o.H - o.townHeight - o.rise) / 2);
+    sc.horizonY = sc.oy + horizon;
     sc.clouds = [[o.W*.18,sc.horizonY*.38,26], [o.W*.62,sc.horizonY*.29,34], [o.W*.88,sc.horizonY*.5,20]];
-    sc.ground = root.Territory.ground(S.townGround({ ...T, horizon:7 }, [], o.townSeed, o.time),o);
+    sc.ground = root.Territory.ground(S.townGround({ ...T, horizon }, [], o.townSeed, o.time), o, horizon);
     Life.landscape(sc, o.townSeed);
     // The near edge of the forest winds through the fields below the wall.
     const rnd = P.rng(o.townSeed + 19);
@@ -217,7 +222,7 @@
     const layout = list.map(signature).join(',');
     if (!fresh && E.layout === layout) return;
     E.layout = layout;
-    E.placed = place(list.map(d => d.history[0]));
+    E.placed = placed;
     const byLine = [];
     E.placed.forEach((p, n) => (byLine[p.line] = byLine[p.line] || []).push(n));
     const touched = [];
@@ -394,10 +399,24 @@
     return rr.final;
   }
 
-  let ledger = [], landmarks = [], neighbours = [];
+  let ledger = [], landmarks = [], neighbours = [], placed = [], terraces = 0;
+  function setTown(json) {
+    ({buildings:ledger, landmarks, neighbours} = JSON.parse(json));
+    // The first design on each lot fixes its frontage, including after
+    // correction, demolition and reuse. Count only this region's streets.
+    const originals = [];
+    for (const d of ledger) originals[d.lot] ??= d.draft || d;
+    placed = place(originals);
+    terraces = S.terraceRow(placed.at(-1)?.line ?? 0);
+    return terraces * S.terracePitch;
+  }
+
   function frame(json) {
     const o = JSON.parse(json), now = o.now;
-    if (o.buildings) { ledger = o.buildings; landmarks = o.landmarks; neighbours = o.neighbours; }
+    // At 1× a very deep town can exceed the display. Only then pack
+    // the distant rows closer together, retaining their pixel art.
+    o.rise = Math.min(terraces * S.terracePitch, Math.max(0, o.H - o.townHeight));
+    o.pitch = terraces && o.H >= o.townHeight ? o.rise / terraces : S.terracePitch;
     const list = o.buildings = occupants(ledger, now, o.reduce);
     o.townSeed += {valley:0,river:5923,hill:10331}[o.land];
     if (o.replay) o.replay.free = [];
@@ -470,5 +489,5 @@
   function palette() { return P.RGB; }
   function handoff(kind, count) { return F.plan(FLIGHT, kind, count, [0, 0], [0, 0]).handoff; }
 
-  root.SproutEngine = { mergeSite, frame, sprite, pick, site: landingAt, squareFrame, palette, handoff, place, line: n => Object.assign({}, line(n)) };
+  root.SproutEngine = { setTown, mergeSite, frame, sprite, pick, site: landingAt, squareFrame, palette, handoff, place, line: n => Object.assign({}, line(n)) };
 })(this);
