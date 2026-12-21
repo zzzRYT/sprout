@@ -208,6 +208,7 @@
     b.tilt = b.weather < 0.72;
     b.sag = ihash(seed, 6, 23) < 0.7;
     if (look) {
+      b.tag = look.tag;
       b.wall = look.wall; b.wall2 = look.wall2 || look.wall; b.roofMat = look.roof; b.doorPos = look.door;
       // A stone ground floor would hide the largest capture's colour: altogether on one storey, and wherever
       // the floors above are painted differently.
@@ -273,6 +274,7 @@
   function heightOf(b) { return b.gh + (b.knee | 0) + (b.nf - 1) * b.fh; }
 
   function buildPieces(b, X, Y, opt = {}) {
+    if (b.tag) tagLayout(b);
     const out = []; // pieces
     const swap = opt.front === 'px';
     const lod = opt.lod | 0;
@@ -314,7 +316,12 @@
     b.floorBoxes = [];
     for (let i = 0; i < b.nf; i++) {
       const h = i === 0 ? b.gh + (b.knee | 0) : b.fh;
-      if (i === 1) jf += b.jetty; if (i === 2) jf += b.jetty2;
+      // Dedicated facades are flush. Preserve the street's jetty values
+      // because they also locate the incoming materials, even before OCR.
+      if (!b.tag) {
+        if (i === 1) jf += b.jetty;
+        if (i === 2) jf += b.jetty2;
+      }
       const box = [0, 0, z, W, D + jf, z + h];
       b.floorBoxes.push(box);
       step = 1 + i;
@@ -474,6 +481,7 @@
     // --- kind features ---
     step = b.nf + 3;
     feature(b, emit, { W, D, H, Yt, Ze, k, lod, r, CL });
+    if (b.tag) tagFeatures(b, emit);
     b.steps = step + 1;
     return out;
   }
@@ -569,6 +577,376 @@
         emit(boxPlanes(cx,cy-.25,zt+3,cx+2.5,cy+.25,zt+5),faces,{feat:1,tower:1});
       }
       b.vane = [cx, cy, zt];
+    }
+  }
+
+  // Set the silhouette after street adaptation so it never changes a lot's
+  // frontage or the shape of a neighbouring building.
+  function tagLayout(b) {
+    Object.assign(b, {
+      mergedL: false,
+      mergedR: false,
+      lean: false,
+      tilt: false,
+      nf: 2,
+      k: 3,
+      knee: 0,
+      roofType: 'gable',
+      halfHip: false,
+      gableFront: true,
+      dormers: 0,
+      timber: true,
+      timberMat: 'wood',
+      groundStone: true,
+      sag: false,
+      feat: {}
+    });
+    b.chim.n = 0;
+    switch (b.tag) {
+      case 'buildError':
+        Object.assign(b, { gh: 28, nf: 1, k: 2, wall: 'stone', roofMat: 'tile', gableFront: false, feat: { forge: true } });
+        break;
+      case 'tutorial':
+        Object.assign(b, {
+          nf: 3,
+          k: 5,
+          roofMat: 'slate',
+          wall2: 'cream',
+          timberMat: 'oxblood',
+          dormers: 2,
+          feat: { oriel: { pos: 0.5, w: 5, floors: 2 } }
+        });
+        b.win.shut = 'green';
+        break;
+      case 'schedule':
+        Object.assign(b, {
+          wall2: 'rose',
+          timberMat: 'oxblood',
+          roofMat: 'tile',
+          gableFront: false,
+          feat: { tower: 'center', spire: 'spire' },
+          dormers: 2
+        });
+        break;
+      case 'inventory':
+        Object.assign(b, { biz: false, corner: false, wall2: 'ochre', roofMat: 'tile2', timberStyle: 'x', feat: { hoist: true } });
+        b.win.shut = 'green';
+        break;
+      case 'expenses':
+        Object.assign(b, {
+          corner: false,
+          timber: false,
+          groundStone: false,
+          wall: 'pale',
+          wall2: 'cream',
+          roofMat: 'gold',
+          roofType: 'hip',
+          gableFront: false,
+          biz: false
+        });
+        break;
+      case 'palette':
+        Object.assign(b, {
+          corner: false,
+          timberMat: 'painted',
+          roofMat: 'glassRoof',
+          wall2: 'sage',
+          k: 3,
+          groundStone: false,
+          feat: { glass: { u: 0.5, w: 0.68, rows: 0.8 } },
+          biz: false
+        });
+        break;
+    }
+  }
+
+  const icons = {
+    tutorial: ['.......', 'www.www', 'wcwwwcw', 'wwwkwww', 'wcwkwcw', 'wwwkwww', 'rrrgrrr'],
+    expenses: ['...g...', 'ggggggg', '.w.g.w.', 'w.wgw.w', 'ggggggg', '...g...', '.ggggg.'],
+    palette: ['..www..', '.wrwgw.', 'wrrwggw', 'wwwwwww', 'wbbww.w', '.wbw...', '..www..']
+  };
+  const gear = [
+    '.....kkk.....',
+    '..kk.kgk.kk..',
+    '.kgkkgggkkgk.',
+    '..kggwwwggk..',
+    '..kgwkkkwgk..',
+    'kkgwkk.kkwgkk',
+    'kggwk...kwggk',
+    'kkgwkk.kkwgkk',
+    '..kgwkkkwgk..',
+    '..kggwwwggk..',
+    '.kgkkgggkkgk.',
+    '..kk.kgk.kk..',
+    '.....kkk.....'
+  ];
+  const clock = [
+    '...kkgkk...',
+    '..kgggggk..',
+    '.kgwwwwwgk.',
+    'kgwwwkwwwgk',
+    'kgwwwkwwwgk',
+    'ggwwwkkkwgg',
+    'kgwwwwwwwgk',
+    'kgwwwwwwwgk',
+    '.kgwwwwwgk.',
+    '..kgggggk..',
+    '...kkgkk...'
+  ];
+  const cloth = [
+    '.g.................',
+    '.krrrggg...bbb.....',
+    '.krrrgggyyybbbwww..',
+    '.krrrgggyyybbbwww..',
+    '.krrrgggyyybbbwww..',
+    '.krrrgggyyybbbwww..',
+    '.k.r..g.yyy.b..w...',
+    '.k.......y.........',
+    '.k.................',
+    '.k.................',
+    '.k.................',
+    '.k.................'
+  ];
+  const crate = [
+    '...ooo...',
+    '.oocccoo.',
+    'occcgccco',
+    'ogooooogo',
+    'oogocogoo',
+    'ocogogoco',
+    'ococgcoco',
+    'ocogogoco',
+    'oogocogoo',
+    'ogooooogo',
+    '.oocccoo.',
+    '...ooo...'
+  ];
+  const pile = [
+    '.......ooo.......',
+    '.....oocccoo.....',
+    '...oocccgcccoo...',
+    '...ogooooooogo...',
+    '...oogocccogoo...',
+    '...ocogocogoco...',
+    '...ocoogcgooco...',
+    '...ococogoocco...',
+    '..oooogocogoooo..',
+    'oocccooocooocccoo',
+    'occccccogccccccco',
+    'ogooooogogooooogo',
+    'oogccogoogogccogo',
+    'ocogogococogogoco',
+    'ococgcocococgcoco',
+    'ocogogococogogoco',
+    'oogccogooogccogoo',
+    'ogooooogoogoooogo',
+    '.ooocooo.ooocooo.'
+  ];
+  const till = [
+    '.........gg......',
+    '........goog.....',
+    '.........gg......',
+    '.....gg..go..gg..',
+    '....gggg.gg.gggg.',
+    '....gogg.og.gogg.',
+    '..kkkkkkkkkkkkkk.',
+    '.owwwkwwwocccccoo',
+    'owbbwkwbwoooooooo',
+    'ocwwckcwwogcgcgco',
+    'ooccckccoogcgcgco',
+    'kooooooookooooook',
+    'kocccocccocccocok',
+    'koocoooooocoooook',
+    'kkk...........kkk'
+  ];
+  const carrier = [
+    '..hhh.........',
+    '.hhhhh........',
+    '.khssk...mmm..',
+    '..sss...mkmmm.',
+    '..bbb..mmm.mm.',
+    '.sbbbsmmmmmm..',
+    '..bbb..kmkkk..',
+    '..ppp.........',
+    '.p...p........',
+    'ff...ff.......'
+  ];
+  const postman = [
+    '..hhh........',
+    '.hhhhh.......',
+    '.khssk.......',
+    '..sss.kkkkkkk',
+    '..bbbkwwwwwk.',
+    '.sbbbswkwkwk.',
+    '..bbbkwwrwwk.',
+    '..ppp.kkkkkk.',
+    '.p...p.......',
+    'ff...ff......'
+  ];
+
+  function tagFeatures(b, emit) {
+    const W = b.w,
+      D = b.d,
+      H = heightOf(b),
+      c = W / 2,
+      d = D / 2;
+    const ink = { ...SPRC, y: ['green', 3], r: ['tile', 3] };
+    b.extras = [];
+    function grid(x, y, z, rows, ax, bias = 6, map = ink) {
+      const [u, v] = b.toWorld(x, y, z);
+      b.extras.push({ type: 'grid', x: u, y: v, z, rows, ax, map, bias });
+    }
+    function sign(icon) {
+      const rows = [
+        'kkkkkkkgkkk',
+        '..k.....k..',
+        '.ooooooooo.',
+        'okkkkkkkkko',
+        ...icons[icon].map((row) => 'ok' + row.replaceAll('.', 'k') + 'ko'),
+        '.ooooooooo.',
+        '.....g.....'
+      ];
+      b.sign = null;
+      grid(3, D + 2.5, 21, rows, 5, 10);
+    }
+    function carry(rows, coat, hat) {
+      const x = c + 2,
+        y = D + 4.5;
+      grid(x, y, 0, ['.kkkkkk.'], 3);
+      grid(x, y, 0, rows, 3, 8, { ...ink, h: [hat, 2], b: [coat, 2] });
+    }
+    const mat = (m, off = 0, pat) => (typeof m === 'string' ? { t: 'mat', mat: m, off, pat } : m);
+    const solid = (m, top = m) => ({ px: mat(m), py: mat(m), pz: mat(top) });
+    function box(x, y, z, w, l, h, m, top = m) {
+      emit(boxPlanes(x, y, z, x + w, y + l, z + h), solid(m, top));
+    }
+    function crown(x, y, z, w, h, m) {
+      const k = h / w;
+      emit(
+        [
+          [k, 0, 1, z + h + k * x, 'sx'],
+          [-k, 0, 1, z + h - k * x, 'sxn'],
+          [0, k, 1, z + h + k * y, 'sy'],
+          [0, -k, 1, z + h - k * y, 'syn'],
+          [0, 0, -1, -z, 'nz']
+        ],
+        { sx: mat(m, -1, 'rows'), sy: mat(m, 0, 'rows') }
+      );
+    }
+    function flag(x, y, z) {
+      grid(x, y, z, cloth, 1, 8);
+    }
+    function lamp(x, y, z, cap) {
+      box(x - 2, y - 2, z - 6, 4, 4, 12, 'cream');
+      for (const dx of [-2, 1.5]) for (const dy of [-2, 1.5]) box(x + dx, y + dy, z - 6, 0.5, 0.5, 12, 'wood');
+      box(x - 2.5, y - 2.5, z + 5, 5, 5, 1, 'gold');
+      crown(x, y, z + 6, 3, 9, cap);
+      box(x - 0.3, y - 0.3, z + 14, 0.6, 0.6, 3, 'gold');
+    }
+    switch (b.tag) {
+      case 'buildError': {
+        // Paired fired-brick flues with stone belts above an open repair bay.
+        for (const [x, z] of [
+          [2.25, 65],
+          [W - 2.25, 54]
+        ]) {
+          const y = d - 1;
+          box(x - 1.5, y - 1.5, 28, 3, 3, z - 28, mat('tile2', 0, 'brick'), 'ink');
+          for (const v of [z - 11, z - 4, z - 2]) box(x - 2, y - 2, v, 4, 4, 2, 'stone', 'ink');
+          box(x - 1.5, y - 1.5, z, 3, 3, 2, 'tile', 'ink');
+          b.smoke.push(b.toWorld(x, y, z + 2));
+        }
+        b.smokeDark = true;
+        box(0, D, 11, W, 2, 2, 'wood', 'tile2');
+        for (const x of [0, W - 1]) box(x, D + 0.75, 0, 1, 1, 12, 'wood');
+        b.sign = null;
+        grid(c, D + 1, 14, gear, 6, 10);
+        carry(carrier, 'blue', 'red');
+        break;
+      }
+      case 'tutorial':
+        // A reading room with a two-storey projecting bay, books and a bell.
+        lamp(c, 3, b.ridgeZ, 'tile2');
+        for (const z of [28, 46]) {
+          grid(c, D + 2.2, z, ['krrrrgwwwk', 'krbyggrbck', 'krbyggrbck', 'krbyggrbck', 'oooooooooo'], 5, 9);
+        }
+        sign('tutorial');
+        break;
+      case 'schedule': {
+        const [x, y, z] = b.vane;
+        box(x - 0.25, y - 0.25, z - 1, 0.5, 0.5, 9, 'wood');
+        grid(x, y, z + 3, ['rrrrrrr..', 'rrrwwrrrr', 'rrrrrrr..', 'rrrrr....'], 0);
+        grid(c, D + 1.8, H + 25, clock, 5, 13);
+        b.sign = null;
+        grid(
+          c,
+          D + 2,
+          17,
+          ['kkkkkkkkkkk', 'kwwwwwwwwwk', 'kkwwwwwwwkk', 'kwkkwwwkkwk', 'kwwwkrkwwwk', 'kwwwwrwwwwk', 'kkkkkkkkkkk'],
+          5,
+          10
+        );
+        carry(postman, 'red', 'blue');
+        break;
+      }
+      case 'inventory': {
+        // Exposed gable winch over double loading doors, with hanging cargo.
+        b.sign = null;
+        box(c - 1, D - 5, b.ridgeZ - 9, 2, 2, 19, 'wood', 'door');
+        box(c - 1, D - 5, b.ridgeZ + 5, 2, 11, 2, 'wood', 'door');
+        box(c - 0.5, D + 4.5, b.ridgeZ + 3, 1, 1, 4, 'gold');
+        for (let k = 0; k < 7; k++) box(c - 0.5, D - 3 + k, b.ridgeZ - 8 + 2 * k, 1, 1.5, 3, 'wood');
+        box(c - 0.25, D + 5, b.ridgeZ - 16, 0.5, 0.5, 20, 'wood');
+        grid(c, D + 5, b.ridgeZ - 22, crate, 4, 10);
+        for (let i = 0; i < 12; i++) box(c - 3 + i * 0.5, D, 1, 0.5, 0.6, 20, mat('wood', i % 2));
+        for (const z of [2, 8, 18]) box(c - 3, D + 0.5, z, 6, 0.5, 1, 'painted');
+        grid(W - 2, D + 3, 0, pile, 8, 10);
+        break;
+      }
+      case 'expenses': {
+        // A stone exchange: raised portico and a gold roof lantern.
+        for (let n = 0; n < 3; n++) box(0.5 + n * 0.5, D, 2 * n, W - 1 - n, 4 - n * 0.5, 2, 'stone', 'pale');
+        for (const x of [1, 4, W - 5, W - 2]) {
+          box(x - 0.5, D + 1, 6, 2, 2, 2, 'stone');
+          box(x, D + 1.5, 8, 1, 1, 16, 'pale');
+          box(x - 0.5, D + 1, 24, 2, 2, 2, 'cream');
+        }
+        box(0, D, 26, W, 3.5, 3, 'stone', 'gold');
+        box(0, D, 29, W, 3, 2, 'slate', 'slate');
+        lamp(c, d, b.ridgeZ, 'gold');
+        box(0, 0, 23, W + 0.5, D + 0.5, 1, 'stone', 'gold');
+        box(0, 0, H - 3, W + 0.5, D + 0.5, 2, 'stone', 'cream');
+        if (!b.party?.px)
+          for (const y of [1, D - 2]) {
+            box(W, y, 0, 0.5, 1.5, H - 2, mat('stone', 0, 'brick'));
+            box(W, y - 0.5, 3, 1, 2.5, 2, 'stone');
+            box(W, y - 0.5, 20, 1, 2.5, 2, 'stone');
+          }
+        box(c - 2, D + 2.8, 27, 4, 1, 10, 'painted', 'gold');
+        grid(c, D + 4, 28, icons.expenses, 3, 12);
+        grid(c, D + 3, 6, till, 8, 10);
+        break;
+      }
+      case 'palette': {
+        // North-light roof and a projecting stained-glass gallery.
+        lamp(c, 3, b.ridgeZ, 'tile');
+        flag(c, 3, b.ridgeZ + 17);
+        box(1, D, 22, W - 2, 2, 2, 'wood', 'gold');
+        box(1, D, 24, W - 2, 1.5, 14, 'painted');
+        const cols = ['tile', 'gold', 'green', 'blue', 'tile'];
+        for (let i = 0; i < 5; i++) {
+          const x = 1 + ((W - 2) * i) / 5,
+            w = (W - 2) / 5;
+          box(x + 0.25, D + 1.5, 25, w - 0.5, 0.25, 12, { t: 'raw', col: C(cols[i], i === 3 ? 2 : 3) });
+          box(x, D + 1.75, 29, w, 0.25, 1, 'painted');
+          box(x, D + 1.75, 34, w, 0.25, 1, 'painted');
+        }
+        box(0.5, D, 38, W - 1, 2.5, 2, 'tile', 'tile2');
+        box(1, D, 14, W - 2, 1.5, 2, 'tile', 'tile2');
+        for (const x of [1, W - 2]) box(x, D + 0.5, 0, 1, 1, 14, 'wood');
+        sign('palette');
+        break;
+      }
     }
   }
 

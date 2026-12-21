@@ -238,7 +238,7 @@
       fixed: sc.staticSprites.filter(s => s.type !== 'tree') };
   }
 
-  const signature = d => [d.kind, d.size, d.seed, d.look ? d.look.wall + d.look.wall2 + d.look.roof + d.look.door + d.look.ornaments : '', d.draft ? d.draft.seed + '@' + d.draft.until : '', d.through, d.frozen, d.demolition, d.gone].join(':');
+  const signature = d => [d.kind, d.size, d.seed, d.look ? d.look.wall + d.look.wall2 + d.look.roof + d.look.door + d.look.ornaments + d.look.tag : '', d.draft ? d.draft.seed + '@' + d.draft.until : '', d.through, d.frozen, d.demolition, d.gone].join(':');
   const sig = (members, list) => members.map(n => signature(list[n])).join(',');
 
   // Applies the saved list: rebakes changed lines, then the whole canvas once on a fresh setup.

@@ -49,22 +49,28 @@ enum ScreenGrab {
     /// the picture is. `scale` is the picture's pixels per point.
     static func read(_ image: CGImage, scale: CGFloat, done: @escaping ([TextLine], TextShape.Pixels) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.recognitionLanguages = ["ko-KR", "en-US"]
-            request.usesLanguageCorrection = true
-            // Text from a 1x display is misread at its own size and reads well at twice that.
-            try? VNImageRequestHandler(cgImage: scale < 2 ? image.doubled ?? image : image).perform([request])
-            let lines = (request.results ?? []).compactMap { found in
-                found.topCandidates(1).first.map {
-                    TextLine($0.string, x: found.boundingBox.minX, y: 1 - found.boundingBox.maxY,
-                             width: found.boundingBox.width, height: found.boundingBox.height)
-                }
-            }
-            let width = min(640, image.width)
-            let pixels = TextShape.Pixels(rgba: image.rgba(width: width, height: max(1, image.height * width / max(1, image.width))), width: width)
+            let (lines, pixels) = recognize(image, scale: scale)
             DispatchQueue.main.async { done(lines, pixels) }
         }
+    }
+
+    /// Synchronous so consumers can also reduce the text on their background queue.
+    static func recognize(_ image: CGImage, scale: CGFloat) -> ([TextLine], TextShape.Pixels) {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["ko-KR", "en-US"]
+        request.usesLanguageCorrection = true
+        // Text from a 1x display is misread at its own size and reads well at twice that.
+        try? VNImageRequestHandler(cgImage: scale < 2 ? image.doubled ?? image : image).perform([request])
+        let lines = (request.results ?? []).compactMap { found in
+            found.topCandidates(1).first.map {
+                TextLine($0.string, x: found.boundingBox.minX, y: 1 - found.boundingBox.maxY,
+                         width: found.boundingBox.width, height: found.boundingBox.height)
+            }
+        }
+        let width = min(640, image.width)
+        let pixels = TextShape.Pixels(rgba: image.rgba(width: width, height: max(1, image.height * width / max(1, image.width))), width: width)
+        return (lines, pixels)
     }
 }
 

@@ -11,16 +11,19 @@ public struct Look: Codable, Hashable {
     /// The runner-up contents of the capture, largest first. Each adds its own detail to the building.
     public let ornaments: [ContentCategory]?
 
-    public init(wall: String, wall2: String? = nil, roof: String, door: Double, ornaments: [ContentCategory]? = nil) {
+    public let tag: CaptureTag?
+
+    public init(wall: String, wall2: String? = nil, roof: String, door: Double, ornaments: [ContentCategory]? = nil, tag: CaptureTag? = nil) {
         self.wall = wall
         self.wall2 = wall2
         self.roof = roof
         self.door = door
         self.ornaments = ornaments
+        self.tag = tag
     }
 }
 
-public struct RGB: Codable, Equatable {
+public struct RGB: Codable, Equatable, Sendable {
     public let r, g, b: Double
 
     public init(_ r: Double, _ g: Double, _ b: Double) {
@@ -70,7 +73,7 @@ public struct RGB: Codable, Equatable {
 }
 
 /// What a capture mostly shows. Only this reaches the town, never an app's name.
-public enum ContentCategory: String, Codable, CaseIterable {
+public enum ContentCategory: String, Codable, CaseIterable, Sendable {
     case code, document, table, chat, design, media, other
 
     /// What an app's windows usually show. A browser can show anything, so it is `other` until the text is read.
@@ -146,7 +149,7 @@ public enum ContentCategory: String, Codable, CaseIterable {
 }
 
 /// Everything the town learns from one capture. No pixels, window titles, text or app names.
-public struct CaptureFeatures: Equatable {
+public struct CaptureFeatures: Equatable, Sendable {
     /// Most common colour first, then the accent.
     public let colors: [RGB]
     /// Centre of the capture on its display, 0...1 from the top-left corner.
@@ -157,9 +160,12 @@ public struct CaptureFeatures: Equatable {
     public let shares: [ContentCategory: Double]
     /// What the writing looked like; nil while it has not been read.
     public let shape: TextShape?
-    public let category: ContentCategory
-    /// False when neither the windows nor the text settled the category.
-    public let firm: Bool
+    public private(set) var category: ContentCategory
+    public private(set) var firm: Bool
+    public private(set) var tag: CaptureTag?
+    private enum Source: Sendable { case rules, image, tagged }
+    private var source = Source.rules
+    var usesImageCategory: Bool { source != .rules }
 
     public init(colors: [RGB], x: Double, y: Double, area: Double, shares: [ContentCategory: Double], shape: TextShape? = nil) {
         self.colors = colors
@@ -171,14 +177,38 @@ public struct CaptureFeatures: Equatable {
         (category, firm) = ContentCategory.settle(shares: shares, shape: shape)
     }
 
-    /// The same capture once its text has been read.
-    public func reading(_ shape: TextShape) -> CaptureFeatures {
-        CaptureFeatures(colors: colors, x: x, y: y, area: area, shares: shares, shape: shape)
+    /// A nil image verdict is final. Neither the windows nor OCR may promote it.
+    public func classified(as result: ContentCategory?) -> CaptureFeatures {
+        var shot = self
+        shot.source = .image
+        shot.category = result ?? .other
+        shot.firm = result != nil
+        shot.tag = nil
+        return shot
     }
 
-    /// The windows alone did not settle the category: the building starts from the best guess and the text,
-    /// read in the background, may still correct it before it is finished.
-    public var awaitsText: Bool { shape == nil && !countsForIdentity }
+    public func reading(_ lines: [TextLine], pixels: TextShape.Pixels) -> CaptureFeatures {
+        guard awaitsText else { return self }
+        if !usesImageCategory { return reading(TextShape.classify(lines, pixels: pixels)) }
+        var shot = self
+        shot.source = .tagged
+        shot.tag = CaptureTag.recognize(lines.map(\.text).joined(separator: "\n"), in: category)
+        return shot
+    }
+
+    /// The same rule-based capture once its text has been read.
+    public func reading(_ shape: TextShape) -> CaptureFeatures {
+        guard !usesImageCategory else { return self }
+        return CaptureFeatures(colors: colors, x: x, y: y, area: area, shares: shares, shape: shape)
+    }
+
+    public var awaitsText: Bool {
+        switch source {
+        case .rules: return shape == nil && !countsForIdentity
+        case .image: return firm && CaptureTag.supports(category)
+        case .tagged: return false
+        }
+    }
 
     /// Whether this capture counts towards what the town is known for.
     public var countsForIdentity: Bool { category != .other && firm }
@@ -201,14 +231,15 @@ public struct CaptureFeatures: Equatable {
     /// adds its detail too.
     public static func blend(_ shot: CaptureFeatures) -> Blueprint {
         let main = shot.colors.first ?? RGB(1, 1, 1), accent = shot.colors.dropFirst().first ?? main
-        let others = ContentCategory.allCases.filter { $0 != shot.category && $0 != .other && shot.shares[$0, default: 0] > 0 }
+        let others = shot.usesImageCategory && !shot.firm ? [] : ContentCategory.allCases.filter { $0 != shot.category && $0 != .other && shot.shares[$0, default: 0] > 0 }
             .sorted { shot.shares[$0]! > shot.shares[$1]! }
         let second = others.first.flatMap { shot.shares[$0]! >= 0.2 ? $0 : nil }
         let third = others.dropFirst().first.flatMap { second != nil && shot.shares[$0]! >= 0.1 ? $0 : nil }
         let ornaments = [second, third].compactMap { $0 }
         return Blueprint(kind: shot.category.kind, tier: shot.tier,
                          look: Look(wall: main.wall, wall2: second == nil ? main.wall : accent.wall, roof: accent.roof,
-                                    door: min(0.999, shot.x), ornaments: ornaments.isEmpty ? nil : ornaments),
+                                    door: min(0.999, shot.x), ornaments: ornaments.isEmpty ? nil : ornaments,
+                                    tag: shot.tag.flatMap { $0.routesToBuilding() ? $0 : nil }),
                          position: shot.x)
     }
 

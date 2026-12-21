@@ -119,6 +119,7 @@
   }
 
   function signSprite(sc, b, arr) {
+    if (b.extras) (arr || sc.sprites).push(...b.extras);
     if (!b.sign || (b.lod | 0) > 0) return;
     const [x, y, z] = b.sign.at;
     (arr || sc.sprites).push({ type: 'grid', x, y, z: (z + 4)*(b.scale || 1), rows: PG.signRows(b.sign.icon), ax: 5, bias: 7 });

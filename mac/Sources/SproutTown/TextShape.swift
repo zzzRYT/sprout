@@ -15,8 +15,8 @@ public struct TextLine {
     }
 }
 
-/// What the writing in a capture looks like. This is all the town keeps of the text.
-public enum TextShape: String, Codable, CaseIterable {
+/// What the writing in a capture looks like. Used by the rule-based classifier.
+public enum TextShape: String, Codable, CaseIterable, Sendable {
     case code, prose, table, chat
     /// Hardly any text over a varied picture: a photo, a video, a drawing.
     case visual
