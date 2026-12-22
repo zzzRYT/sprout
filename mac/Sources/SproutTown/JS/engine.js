@@ -262,6 +262,7 @@
     const inLot = s => E.items.some(it => it && s.x > it.X - 1 && s.x < it.X + (it.front === 'px' ? it.b.d : it.b.w) + 1.5
       && s.y > it.Y - 1 && s.y < it.Y + (it.front === 'px' ? it.b.w : it.b.d) + 1.5);
     E.static = E.fixed.concat(E.trees.filter(s => !inLot(s)));
+    E.pixels = null;
     // A simultaneous order on another street must not swallow this
     // street's animation invalidation before the per-frame pass.
     for (let n = 0; n < list.length; n++) if (E.keys[n] == null) state(n, list[n], o);
@@ -451,7 +452,7 @@
     E.selectable = list.map(d => d.selectable ? d.serial : 0);
     const sc = E.sc;
     const t = o.reduce ? 0 : Math.max(0, now);
-    sc.sprites = E.static.slice();
+    sc.sprites = [];
     sc.frame = Math.floor(t * 8);
     const busy = new Set();
     for (let n = 0; n < list.length; n++) {
@@ -480,6 +481,7 @@
     Life.ambience(sc, E.rr, buf, t);
     sc.fields(E.rr,buf,o.ripeness);
     if (legacy) root.Territory.distant(sc,E.rr,buf,o,neighbours,t);
+    P.paintFixed(E.pixels ??= P.fixedPixels(sc, E.rr, E.static), E.rr, buf);
     P.overlay(sc, E.rr, buf);
     if (o.highlight) highlight(buf, o.highlight);
     for (const f of o.flights) flightFrame(buf, f, o);

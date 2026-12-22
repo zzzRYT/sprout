@@ -78,7 +78,8 @@ struct WorkJournal: View {
                     rule.frame(height: 2)
                     entry("업무 시간", Self.time(today?.seconds ?? 0), "fields", Text("논밭 ") + Text(percent + "%").bold().foregroundColor(leaf))
                     dashes
-                    entry("쓰레기 버리기", town.trashUnavailable ? "권한 없음" : "\(today?.trash ?? 0)개", "resident", Text("주민 +\(today?.trash ?? 0)명"))
+                    entry("쓰레기 버리기", town.trashUnavailable ? "–" : "\(today?.trash ?? 0)개", "resident",
+                          Text(town.trashUnavailable ? "권한 없음" : "주민 +\(today?.trash ?? 0)명"))
                     dashes
                     entry("캡처", "\(today?.captures ?? 0)회", "house", Text("건물 짓기"))
                     dashes

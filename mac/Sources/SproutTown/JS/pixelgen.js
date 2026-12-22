@@ -1182,6 +1182,23 @@
   function overlay(scene, rr, target) {
     rr.target = target; for (const s of scene.sprites) drawSprite(scene, rr, s); rr.target = null;
   }
+  // Sprites that never move, as a flat list of pixels to paint under the moving ones. Each pixel keeps the depth that
+  // hides it, so the list stays right while the buildings around it change.
+  function fixedPixels(scene, rr, sprites) {
+    const list = [], reach = new Float64Array(rr.W * rr.H).fill(-Infinity);
+    for (const s of sprites) drawSprite(scene, { ...rr, record: (i, limit, col) => list.push([i, limit, col]) }, s);
+    // A later pixel that shows wherever an earlier one does always covers it.
+    const kept = [];
+    for (const p of list.reverse()) if (p[1] > reach[p[0]]) { reach[p[0]] = p[1]; kept.push(p); }
+    kept.reverse();
+    return { at: Int32Array.from(kept, p => p[0]), limit: Float64Array.from(kept, p => p[1]), col: Uint8Array.from(kept, p => p[2]) };
+  }
+  function paintFixed({ at, limit, col }, { cls, depth }, target) {
+    for (let k = 0; k < at.length; k++) {
+      const i = at[k];
+      if (cls[i] !== 2 || depth[i] <= limit[k]) target[i] = col[k];
+    }
+  }
   // haze + night for one pixel (also used for sprites so they sit in the same light)
   function finish(scene, rr, i, px, py, c, em, night) {
     if (rr.cls[i] !== 0 && scene.haze) {
@@ -1296,14 +1313,15 @@
     const put = (px, py, col, force) => {
       if (px < 0 || py < 0 || px >= W || py >= H) return;
       const i = py * W + px;
-      if (!force && cls[i] === 2 && depth[i] > dz + 0.5 + (s.upright ? sy - py : 0)) return;
-      if (s.ui || s.lit) { out[i] = col; return; }
-      if (s.type === 'tree' && scene.haze && dz < scene.haze[0]) {
+      const limit = force ? Infinity : dz + 0.5 + (s.upright ? sy - py : 0);
+      if (!rr.record && cls[i] === 2 && depth[i] > limit) return;
+      const plain = s.ui || s.lit;
+      if (!plain && s.type === 'tree' && scene.haze && dz < scene.haze[0]) {
         const far = dz < scene.haze[1];
         col = (night ? (far ? HAZE2N : HAZE1N) : (far ? HAZE2 : HAZE1))[col];
       }
-      if (night) col = NIGHT[col];
-      out[i] = col;
+      if (!plain && night) col = NIGHT[col];
+      if (rr.record) rr.record(i, limit, col); else out[i] = col;
     };
     if (s.type === 'grid') {
       const rows = s.rows, h = rows.length;
@@ -1759,6 +1777,6 @@
 
   return {
     LANDMARKS, genLandmark, RAMPS, RAMP, HEX, RGB, IDX, C, MAT, NIGHT, KINDS, SIZES, rng, hashStr, ihash, bayer,
-    genBuilding, adapt, buildPieces, heightOf, Scene, render, post, overlay, signRows, makePiece: (pl, f, m) => new Piece(pl, f, m), projectBox, pieceBBox, text, SPR, SPRC, luma, LIGHT,
+    genBuilding, adapt, buildPieces, heightOf, Scene, render, post, overlay, fixedPixels, paintFixed, signRows, makePiece: (pl, f, m) => new Piece(pl, f, m), projectBox, pieceBBox, text, SPR, SPRC, luma, LIGHT,
   };
 });

@@ -52,6 +52,32 @@ final class LaneTests: XCTestCase {
         XCTAssertEqual(result?.toString(), "[\(LanePlan.lots),[]]")
     }
 
+    /// Trees, flowers and lamps are painted from a list made once; it must match drawing each of them, also after a building rises.
+    func testFixedPixelsMatchDrawingEverySprite() throws {
+        let context = try XCTUnwrap(PixelEngine().engine.context)
+        let result = context.evaluateScript("""
+        (() => {
+          const P = PixelGen, open = new Set([12, 11, 7]), W = 300, H = 240, out = [];
+          for (const time of ['day', 'dusk']) {
+            const sc = Lanes.landscape({ W, H, canvas: [W, H], time, townSeed: 1 }, [], open);
+            const rr = P.render(sc);
+            P.post(sc, rr, { sprites: false });
+            const fixed = P.fixedPixels(sc, rr, sc.staticSprites);
+            sc.sprites = sc.staticSprites;
+            for (const raised of [false, true]) {
+              if (raised) for (let i = 0; i < W * H; i += 3) { rr.cls[i] = 2; rr.depth[i] = i % 200; }
+              const drawn = rr.final.slice(), painted = rr.final.slice();
+              P.overlay(sc, rr, drawn);
+              P.paintFixed(fixed, rr, painted);
+              out.push(drawn.some((c, i) => c !== rr.final[i]), drawn.every((c, i) => c === painted[i]));
+            }
+          }
+          return out.join();
+        })()
+        """)
+        XCTAssertEqual(result?.toString(), Array(repeating: "true", count: 8).joined(separator: ","))
+    }
+
     func testATownHoldsAHundredBuildingsAndCapturesStillCount() throws {
         var full = town(0)
         full.capture(shots(TownState.limit + 5), at: full.clock)
