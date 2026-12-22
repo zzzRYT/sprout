@@ -179,7 +179,7 @@ final class AppModel: ObservableObject {
     func exportStill() {
         let town = town(wallpaperTown)
         town.tick()
-        do { try WallpaperController.exportStill(town.state) } catch {
+        do { try WallpaperController.exportStill(town) } catch {
             alert("배경화면 이미지를 설정하지 못했어요.\n\(error.localizedDescription)")
         }
     }

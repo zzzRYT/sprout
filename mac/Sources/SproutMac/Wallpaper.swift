@@ -134,14 +134,15 @@ final class WallpaperController {
 
     /// Renders the current town once per display at native pixels and sets it as the static desktop picture.
     /// Keeps the 5 newest PNGs per display, since other Spaces and unplugged displays still point at earlier ones.
-    static func exportStill(_ state: TownState) throws {
+    static func exportStill(_ town: TownModel) throws {
         let dir = AppModel.supportDirectory.appendingPathComponent("Wallpapers", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let stamp = Int(Date().timeIntervalSince1970)
         for (i, screen) in NSScreen.screens.enumerated() {
             // macOS caches the desktop picture by URL, so the replacement needs a new file name to show up.
             let url = dir.appendingPathComponent("town-\(i)-\(stamp).png")
-            try writePNG(state, width: Int(screen.frame.width * screen.backingScaleFactor),
+            try writePNG(town.state, everyone: town.showEveryone, resting: town.resting,
+                         width: Int(screen.frame.width * screen.backingScaleFactor),
                          height: Int(screen.frame.height * screen.backingScaleFactor), to: url)
             try NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
         }
@@ -159,10 +160,12 @@ final class WallpaperController {
         }
     }
 
-    static func writePNG(_ state: TownState, width pw: Int, height ph: Int, to url: URL) throws {
+    static func writePNG(_ state: TownState, everyone: Bool = false, resting: Bool = false,
+                         width pw: Int, height ph: Int, to url: URL) throws {
         let fit = PixelEngine.fit(state, physicalWidth: pw, physicalHeight: ph)
         let now = Date()
-        let frame = PixelEngine().frame(state, at: state.gameTime(at: now), width: fit.width, height: fit.height, dusk: PixelEngine.isDusk(now), reduceMotion: true)
+        let frame = PixelEngine().frame(state, at: state.gameTime(at: now), width: fit.width, height: fit.height, dusk: PixelEngine.isDusk(now), reduceMotion: true,
+                                        everyone: everyone, resting: resting)
         guard let small = TownView.cgImage(frame),
               let ctx = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)

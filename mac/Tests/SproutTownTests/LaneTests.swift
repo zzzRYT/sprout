@@ -136,6 +136,23 @@ final class LaneTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(view.journal).acceptsFirstMouse(for: nil))
     }
 
+    @MainActor
+    func testTheStillPictureShowsEveryoneAndTheirRest() throws {
+        var t = town(4)
+        t.advance(to: t.clock + 86400)
+        t.record(.arrivals(70), at: t.clock)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        func still(everyone: Bool = false, resting: Bool = false) throws -> Data {
+            try WallpaperController.writePNG(t, everyone: everyone, resting: resting, width: 512, height: 400, to: url)
+            return try Data(contentsOf: url)
+        }
+        let plain = try still()
+        XCTAssertEqual(try still(), plain)
+        XCTAssertNotEqual(try still(everyone: true), plain)
+        XCTAssertNotEqual(try still(resting: true), plain)
+    }
+
     func testMoreLotsThanTheLanesHoldKeepTheOldStreets() {
         XCTAssertNotNil(PixelEngine.lanePlan(lots: LanePlan.lots, monuments: []))
         XCTAssertNil(PixelEngine.lanePlan(lots: LanePlan.lots + 1, monuments: []))
