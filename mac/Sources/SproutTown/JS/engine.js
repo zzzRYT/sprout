@@ -1,5 +1,6 @@
 /* Sprout Mac town engine. Swift owns the rules, the clock and the saved town; this file lays the saved
- * buildings (kind, size, seed, lot, start) onto the generator's streets and returns palette-index frames.
+ * buildings (kind, size, seed, lot, start) onto the lanes (lanes.js), or onto the original streets below when a
+ * saved town does not fit them, and returns palette-index frames.
  * pixelgen.js, scenes.js and flight.js come from the art study (np-sprout-pixelgen2); see flight.js for its patch. */
 (function (root) {
   'use strict';
@@ -11,7 +12,7 @@
   const streetAt = n => legacy ? line(n) : lanes.lines[n];
   const FLIGHT = 'comet';
 
-  // Street lines nearest first. The first 16 are the art study's town square (same ids, so arches and lamps
+  // The original streets, nearest first. The first 16 are the art study's town square (same ids, so arches and lamps
   // match); after those the town grows back toward the horizon one diagonal of blocks (i + j = -1, -2, ...) at a
   // time, keeping to blocks the 512 px canvas shows across (|i - j| <= 2).
   const LINES = [];
