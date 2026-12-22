@@ -78,7 +78,7 @@ final class GeneratorTests: XCTestCase {
             XCTAssertTrue((3024..<3024 + f.scale).contains(f.width * f.scale) && (1964..<1964 + f.scale).contains(f.height * f.scale))
             XCTAssertTrue(f.width >= canvas.width && f.height >= canvas.height)
         }
-        XCTAssertEqual(scales, [5, 5, 4, 4, 3, 3])
+        XCTAssertEqual(scales, [5, 5, 4, 4, 4, 4])
         XCTAssertEqual(PixelEngine.fit(town, physicalWidth: 640, physicalHeight: 400).scale, 1)
     }
 }

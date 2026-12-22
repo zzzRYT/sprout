@@ -29,6 +29,8 @@ struct ActivitySample {
 final class ActivityMonitor: NSObject {
     private let town: TownModel
     private var timer: Timer?
+    /// Behind other windows the app would nap, and looks more than ten seconds apart count for nothing.
+    private var awake: NSObjectProtocol?
     private var previous: ActivitySample?
     /// Time not yet saved: the town is written every half minute, not at every look.
     private var work: TimeInterval = 0, rest: TimeInterval = 0
@@ -43,6 +45,8 @@ final class ActivityMonitor: NSObject {
         NotificationCenter.default.removeObserver(self)
         timer?.invalidate()
         timer = nil
+        if let awake { ProcessInfo.processInfo.endActivity(awake) }
+        awake = nil
         flush()
         previous = nil
         absences.removeAll()
@@ -58,9 +62,13 @@ final class ActivityMonitor: NSObject {
         NotificationCenter.default.addObserver(self, selector: #selector(pasted), name: .annotationPasted, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(quitting), name: NSApplication.willTerminateNotification, object: nil)
         look()
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+        awake = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Counting today's activity")
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.look() }
         }
+        // Common modes: an open menu or a held button must not stop the count.
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
     }
 
     @objc private func presence(_ note: Notification) {

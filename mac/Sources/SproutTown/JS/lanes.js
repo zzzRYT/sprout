@@ -67,8 +67,9 @@
       const large = size === 'L';
       for (const any of [false,true]) for (const [li, l] of lines.entries()) {
         if (!l.wide || l.full !== large || l.row) continue;
-        const count = large ? 4 : 2, row = input.slice(l.first,l.first+count);
-        if (row.length !== count || !row.every(d => d && d.ready && (large || any || d.cottage))) continue;
+        // Vacant addresses are holes in the list, which every() alone would pass over.
+        const row = Array.from({length:large ? 4 : 2},(_,i) => input[l.first+i]);
+        if (!row.every(d => d && d.ready && (large || any || d.cottage))) continue;
         return JSON.stringify({ version:'lanes-1', type, lines:large ? [li,li+1] : [li],
           x:siteX(l,type), consumed:row.map(d=>d.serial) });
       }
@@ -110,7 +111,8 @@
   }
 
   function landscape(o, monuments, active) {
-    const sc = new P.Scene(o.W,o.H,Math.round(o.W/2),40+Math.max(0,Math.round((o.H-504)/2)));
+    // Height to spare goes to the sky first, so the town never hangs at the top over an empty wood.
+    const sc = new P.Scene(o.W,o.H,Math.round(o.W/2),40+Math.max(0,Math.round((o.H-o.canvas[1])*2/3)));
     sc.horizonY = sc.oy+24;
     sc.time = o.time;
     sc.haze = [85,40];

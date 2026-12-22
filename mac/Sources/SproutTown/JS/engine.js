@@ -265,7 +265,11 @@
     // A simultaneous order on another street must not swallow this
     // street's animation invalidation before the per-frame pass.
     for (let n = 0; n < list.length; n++) if (E.keys[n] == null) state(n, list[n], o);
-    if (fresh) { E.rr = P.render(E.sc); P.post(E.sc, E.rr, { sprites: false }); return; }
+    if (fresh) {
+      // Landmarks take their state first, or each one is baked again right after the whole canvas.
+      for (const it of E.landmarks) landmarkState(it, list, o);
+      E.rr = P.render(E.sc); P.post(E.sc, E.rr, { sprites: false }); return;
+    }
     for (const pcs of touched) redraw(region(pcs, 60));
   }
 
@@ -320,6 +324,12 @@
     S.siteFrame(site, now, 1, E.sc, still);
     const key = now < site.t0 ? 'hidden' : it.pieces.some(p => p.anim) ? 't' + now : site.steps.filter(s => site.stepT[s] <= now).join('.');
     return change(n, key);
+  }
+  function landmarkState(it, list, o) {
+    const d = it.d, replaced = d.demolition != null && !d.consumed.every(id => list.some(b => b.serial === id));
+    const key = root.LandmarkArt.frame(it, E.sc, o, replaced), changed = it.key !== key;
+    it.key = key;
+    return changed;
   }
   function change(n, key) {
     if (E.keys[n] === key) return false;
@@ -457,12 +467,7 @@
     for (const it of E.landmarks) {
       const d = it.d;
       it.selectable = d.demolition == null && now >= d.end;
-      const replaced = d.demolition != null && !d.consumed.every(id => list.some(b => b.serial === id));
-      const key = root.LandmarkArt.frame(it,sc,o,replaced);
-      if (it.key !== key) {
-        it.key = key;
-        redraw(region(it.pieces,it.top));
-      }
+      if (landmarkState(it,list,o)) redraw(region(it.pieces,it.top));
       if (now >= d.start && now < d.end) busy.add(o.population-1);
     }
     if (legacy) {

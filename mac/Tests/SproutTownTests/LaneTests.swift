@@ -32,7 +32,12 @@ final class LaneTests: XCTestCase {
               if (boxes.some(b => p > b[0] && p < b[1] && q > b[2] && q < b[3])) bad.push(`${name}: route ${r}`);
             }
           }));
-          const open = new Set(lines.map(l => l.id)), size = { W: 796, H: 504, time: 'day', townSeed: 1 };
+          const open = new Set(lines.map(l => l.id)), W = \(PixelEngine.width), H = \(PixelEngine.height);
+          const size = { W, H, canvas: [W, H], time: 'day', townSeed: 1 };
+          // The whole town fits the least canvas, and nearly fills it across.
+          const across = all.map(([x0, x1, y0, y1]) => 2 * Math.max(x1 - y0, y1 - x0));
+          const low = landscape(size, [], open).oy + Math.max(...all.map(b => b[1] + b[3]));
+          if (Math.max(...across) > W / 2 || Math.max(...across) < W * .45 || low > H || low < H * .9) bad.push('canvas');
           check(landscape(size, [], open), all, 'houses');
           for (const [type, { w, d }] of Object.entries(PixelGen.LANDMARKS)) lines.forEach((l, n) => {
             const large = d > 30;
@@ -92,7 +97,7 @@ final class LaneTests: XCTestCase {
         XCTAssertEqual(Set(plan.moved.keys), Set(loaded.monuments.map(\.serial)))
 
         let buildings = loaded.buildings, monuments = loaded.monuments
-        _ = PixelEngine().frame(loaded, at: loaded.clock, width: 796, height: 504, dusk: false, reduceMotion: true)
+        _ = PixelEngine().frame(loaded, at: loaded.clock, width: PixelEngine.width, height: PixelEngine.height, dusk: false, reduceMotion: true)
         loaded.record(.arrivals(1), at: loaded.clock)
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: copy) }
@@ -102,6 +107,33 @@ final class LaneTests: XCTestCase {
         XCTAssertEqual(Array(again.monuments.prefix(monuments.count)), monuments)
         XCTAssertEqual(again.openLands, [.valley, .river, .hill])
         XCTAssertTrue(loaded.select(.river))
+    }
+
+    /// A landmark from 0.4 leaves empty addresses before the lots it moved to the far end.
+    func testAnUpgradedSmallTownStillFindsItsNextLandmark() throws {
+        var t = town(0)
+        for _ in 0..<20 { t.order(.workshop, .s) }
+        t.advance(to: t.clock + 86400)
+        var save = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(t)) as? [String: Any])
+        var buildings = try XCTUnwrap(save["buildings"] as? [[String: Any]])
+        for n in buildings.indices { buildings[n]["mergedInto"] = (7...9).contains(n) ? -1 : nil }
+        save["buildings"] = buildings
+        save["landmarks"] = [["serial": -1, "type": "great", "artVersion": "landmarks-1", "land": "valley", "generation": 0, "seed": 1,
+                              "x": 53.75, "lines": [2], "consumed": [8, 9, 10], "ordered": 0, "start": 1, "end": 2] as [String: Any]]
+        t = try JSONDecoder().decode(TownState.self, from: JSONSerialization.data(withJSONObject: save))
+        XCTAssertEqual(t.lanePlan(.valley)?.far.isEmpty, false)
+        let site = try XCTUnwrap(PixelEngine.mergeSite(in: t, region: .valley, kinds: [.manor]))
+        XCTAssertEqual(site.consumed.count, 2)
+        XCTAssertTrue(site.consumed.allSatisfy { t.buildings[$0 - 1].mergedInto == nil })
+    }
+
+    @MainActor
+    func testTheJournalTakesTheFirstClickOnTheWallpaper() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let model = TownModel(url: url) { town(1) }
+        let view = TownView(desktop: true, town: { model })
+        XCTAssertTrue(try XCTUnwrap(view.journal).acceptsFirstMouse(for: nil))
     }
 
     func testMoreLotsThanTheLanesHoldKeepTheOldStreets() {

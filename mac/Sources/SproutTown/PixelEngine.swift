@@ -38,11 +38,12 @@ public extension TownState {
     }
 }
 
-/// Runs the pixel generator from the art study (JS/) in JavaScriptCore. A full town is composed for a 796×504 canvas;
+/// Runs the pixel generator from the art study (JS/) in JavaScriptCore. A full town is composed for a 748×484 canvas;
 /// the host scales frames by an integer factor with nearest-neighbour sampling.
 public final class PixelEngine {
-    public static let width = 796
-    public static let height = 504
+    /// Every house of a full town; only the bare corners of the outermost roads may run past the sides.
+    public static let width = 748
+    public static let height = 484
 
     /// The least canvas that shows the whole town, so a small one is seen from closer by.
     public static func canvas(for town: TownState) -> (width: Int, height: Int) {

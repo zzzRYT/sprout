@@ -202,7 +202,7 @@ final class TownView: NSView {
     private let desktop: Bool
     private var tracking: NSTrackingArea?
     private(set) var editor: WallpaperEditor?
-    private var journal: NSHostingView<WorkJournal>?
+    private(set) var journal: FirstClickHost<WorkJournal>?
     private var canvasSize = CGSize.zero
     private let tutorial: Bool
     private let recordingClock: (() -> Date)?
@@ -285,7 +285,7 @@ final class TownView: NSView {
         content.minificationFilter = .nearest
         layer?.addSublayer(content)
         if !tutorial {
-            let panel = NSHostingView(rootView: WorkJournal(town: town()))
+            let panel = FirstClickHost(rootView: WorkJournal(town: town()))
             journal = panel
             panel.translatesAutoresizingMaskIntoConstraints = false
             addSubview(panel)
