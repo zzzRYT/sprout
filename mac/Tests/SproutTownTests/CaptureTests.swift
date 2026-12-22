@@ -234,10 +234,11 @@ final class CaptureMappingTests: XCTestCase {
         XCTAssertEqual(town.buildings.dropFirst().map(\.design.kind), [.cottage, .cottage, .cottage])
         XCTAssertEqual(town.buildings[1].design.size, "S")
         town.capture(shots(100, .media), at: noon + 40)
+        // The town takes 100 buildings; captures beyond that are counted and build nothing.
         XCTAssertEqual(town.accepted, 104)
-        XCTAssertEqual(town.buildings.count, 104)
+        XCTAssertEqual(town.buildings.count, 100)
         town.advance(to: noon + 86400)
-        XCTAssertEqual(town.built, 104)
+        XCTAssertEqual(town.built, 100)
     }
 
     func testTextReadDuringConstructionCorrectsTheBuildingButNeverAFinishedOne() throws {

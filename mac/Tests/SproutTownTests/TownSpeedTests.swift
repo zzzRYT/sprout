@@ -11,7 +11,7 @@ final class TownSpeedTests: XCTestCase {
         for _ in 0..<2 { town.capture(shots(500, .document), at: start) }
         XCTAssertEqual(town.accepted, 1000)
         XCTAssertEqual(town.perKind[.bookstore], 1000)
-        XCTAssertEqual(town.buildings.count, 1000)
+        XCTAssertEqual(town.buildings.count, 100)
         XCTAssertEqual(town.scheduled.count, 1)
         town.setSpeed(.quadruple, at: start)
         town.tick(at: start + 50)
@@ -20,8 +20,7 @@ final class TownSpeedTests: XCTestCase {
         XCTAssertEqual(town.speed, .quadruple)
         town.tick(at: start + 300)
         XCTAssertEqual(town.built, 6)
-        XCTAssertEqual(town.buildings.count, 1000)
-        XCTAssertEqual(town.buildings.map(\.lot), Array(0..<1000))
+        XCTAssertEqual(town.buildings.map(\.lot), Array(0..<100))
     }
 
     func testFastForwardProgressMigrationSlotsAndClockRollback() throws {

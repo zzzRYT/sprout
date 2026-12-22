@@ -22,8 +22,10 @@ final class CaptureController: ObservableObject {
     private var pins: [PinWindow] = []
     private var busy = false
     private var recordingShortcut = false
+    /// A capture was taken, whether or not it becomes a building.
+    var didCapture: () -> Void = {}
     /// Derived features only: the town never receives the picture. The second value is how many seconds the
-    /// picture takes to reach its lot. Returns the serial of the building it ordered.
+    /// picture takes to reach its lot. Returns the serial of the building it ordered, 0 when the town is full.
     var onCapture: (CaptureFeatures, TimeInterval) -> Int = { _, _ in 0 }
     /// Where on a display the materials of that building land, in screen points; nil when the town is not showing there.
     var landing: (Int, NSScreen) -> CGPoint? = { _, _ in nil }
@@ -156,6 +158,7 @@ final class CaptureController: ObservableObject {
     /// windows fill, by process.
     private func finish(_ action: CaptureAction, _ sketch: Sketch, frame: CGRect, on screen: NSScreen?, owners: [pid_t: Double],
                         front: NSRunningApplication?) {
+        didCapture()
         // Only the kind of content leaves this line: no app name, process or window title is kept.
         let shares = owners.reduce(into: [ContentCategory: Double]()) {
             $0[ContentCategory(bundleID: NSRunningApplication(processIdentifier: $1.key)?.bundleIdentifier), default: 0] += $1.value
@@ -172,7 +175,7 @@ final class CaptureController: ObservableObject {
             ScreenGrab.read(sketch.image, scale: sketch.scale) { [weak self] lines, pixels in
                 guard let self else { return }
                 // The text is judged here and dropped; the town gets its shape and nothing else.
-                if let serial, shot.awaitsText { self.onSettle(serial, shot.reading(TextShape.classify(lines, pixels: pixels))) }
+                if let serial, serial > 0, shot.awaitsText { self.onSettle(serial, shot.reading(TextShape.classify(lines, pixels: pixels))) }
                 let text = lines.map(\.text).joined(separator: "\n")
                 if text.isEmpty { self.notify("읽을 글자를 찾지 못했어요") } else {
                     Clipboard.copy(text)
@@ -199,6 +202,7 @@ final class CaptureController: ObservableObject {
     private func add(_ material: Material, picture: CGImage, from rect: CGRect, readingText: Bool = true) -> Int {
         let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, effect = effect
         let serial = onCapture(material.shot, still ? SuckEffect.fade : effect.duration)
+        guard serial > 0 else { return serial }
         if readingText && material.shot.awaitsText {
             ScreenGrab.read(material.image, scale: material.scale) { [weak self] lines, pixels in
                 self?.onSettle(serial, material.shot.reading(TextShape.classify(lines, pixels: pixels)))

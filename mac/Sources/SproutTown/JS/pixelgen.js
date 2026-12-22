@@ -41,6 +41,8 @@
     green: ['193c3e', '265c42', '3e8948', '63c74d'],
     red: ['3e2731', '6e2727', 'a22633', 'e43b44'],
     gold: ['733e39', 'c98a4a', 'feae34', 'fee761'],
+    crop: ['376d42','528e3e','84b641','a5ce54','d5e780','436539','abb86a'],
+    harvest: ['a15b2c','cc8635','eaae40','ffcf58','fff099','785333','f0c273'],
   };
   const HEX = [], IDX = {};
   function addHex(h) { if (!(h in IDX)) { IDX[h] = HEX.length; HEX.push(h); } return IDX[h]; }
@@ -948,8 +950,8 @@
 
   // transform for pop animation: scale about an anchor (applied to the ray, so textures squash too)
   function animRay(pc, o, d) {
-    const a = pc.anim; if (!a) return null;
-    return [a.ax + (o[0] - a.ax - (a.dx || 0)) / a.sx, a.ay + (o[1] - a.ay - (a.dy || 0)) / a.sy, a.az + (o[2] - a.az) / a.sz, d[0] / a.sx, d[1] / a.sy, d[2] / a.sz];
+    const a = pc.transform;
+    return [a.ax + (o[0] - a.ax - (a.dx || 0)) / a.sx, a.ay + (o[1] - a.ay - (a.dy || 0)) / a.sy, a.az + (o[2] - a.az - (a.dz || 0)) / a.sz, d[0] / a.sx, d[1] / a.sy, d[2] / a.sz];
   }
 
   const LIGHT = [-1, 1, 3.2]; // toward the light: screen-left, from above
@@ -968,7 +970,13 @@
     pcs.forEach((pc, i) => {
       pc._i = i; if (!pc.bb) pc.bb = pieceBBox(pc);
       let bb = pc.bb;
-      if (pc.anim) { const a = pc.anim; bb = [a.ax + (bb[0] - a.ax) * a.sx + (a.dx || 0), a.ay + (bb[1] - a.ay) * a.sy + (a.dy || 0), a.az + (bb[2] - a.az) * a.sz, a.ax + (bb[3] - a.ax) * a.sx + (a.dx || 0), a.ay + (bb[4] - a.ay) * a.sy + (a.dy || 0), a.az + (bb[5] - a.az) * a.sz]; }
+      pc.transform = pc.anim;
+      if (pc.scale) {
+        const a = pc.anim;
+        pc.transform = a ? { ...a, sz:a.sz*pc.scale, az:0, dz:a.az*(1-a.sz)*pc.scale }
+          : { ax:0,ay:0,az:0,sx:1,sy:1,sz:pc.scale };
+      }
+      if (pc.transform) { const a = pc.transform; bb = [a.ax + (bb[0] - a.ax) * a.sx + (a.dx || 0), a.ay + (bb[1] - a.ay) * a.sy + (a.dy || 0), a.az + (a.dz || 0) + (bb[2] - a.az) * a.sz, a.ax + (bb[3] - a.ax) * a.sx + (a.dx || 0), a.ay + (bb[4] - a.ay) * a.sy + (a.dy || 0), a.az + (a.dz || 0) + (bb[5] - a.az) * a.sz]; }
       pc.wbb = bb;
       const s = projectBox(bb, ox, oy);
       if (s[2] < rx0 || s[0] > rx1 || s[3] < ry0 || s[1] > ry1) return;
@@ -977,6 +985,8 @@
     });
     // world xy grid for shadow rays (solid pieces only)
     const G = 4, gx0 = -300, gy0 = -300, grid = new Map();
+    // The tallest thing in each cell: most of a ray passes above the roofs, where no piece needs a look.
+    const N = 256, tops = new Float32Array(N * N);
     let zTop = 0;
     pcs.forEach(pc => {
       if (pc.ghost || pc.noShadow) return;
@@ -984,6 +994,7 @@
       for (let gx = Math.floor((bb[0] - gx0) / G); gx <= Math.floor((bb[3] - gx0) / G); gx++)
         for (let gy = Math.floor((bb[1] - gy0) / G); gy <= Math.floor((bb[4] - gy0) / G); gy++) {
           const k = gx * 4096 + gy; let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(pc);
+          const c = (gx & N - 1) * N + (gy & N - 1); if (bb[5] + 2 > tops[c]) tops[c] = bb[5] + 2;
         }
     });
     let stamp = 1; const seen = new Int32Array(pcs.length);
@@ -991,14 +1002,22 @@
     function shadowed(px, py, pz) {
       stamp++;
       px += L[0] * 0.04; py += L[1] * 0.04; pz += L[2] * 0.04;
-      for (let s = 0; s < 160; s++) {
+      let last = -1;
+      for (let s = 0; s < 160;) {
         const x = px + L[0] * s * 0.5, y = py + L[1] * s * 0.5, z = pz + L[2] * s * 0.5;
         if (z > zTop) break;
-        const a = grid.get(Math.floor((x - gx0) / G) * 4096 + Math.floor((y - gy0) / G)); if (!a) continue;
+        const gx = Math.floor((x - gx0) / G), gy = Math.floor((y - gy0) / G);
+        // One look per cell: go on where the ray, heading for -x and +y, leaves it.
+        s = Math.max(s + 1, Math.min(Math.floor((px - gx0 - gx * G) / (-L[0] * 0.5)), Math.floor(((gy + 1) * G + gy0 - py) / (L[1] * 0.5))));
+        const k = gx * 4096 + gy;
+        if (k === last) continue;
+        last = k;
+        if (z > tops[(gx & N - 1) * N + (gy & N - 1)]) continue;
+        const a = grid.get(k); if (!a) continue;
         for (const pc of a) {
           if (seen[pc._i] === stamp) continue; seen[pc._i] = stamp;
           let ok;
-          if (pc.anim) { const r = animRay(pc, [px, py, pz], L); ok = blocks(pc, r[0], r[1], r[2], r[3], r[4], r[5]); }
+          if (pc.transform) { const r = animRay(pc, [px, py, pz], L); ok = blocks(pc, r[0], r[1], r[2], r[3], r[4], r[5]); }
           else ok = blocks(pc, px, py, pz, L[0], L[1], L[2]);
           if (ok) return true;
         }
@@ -1015,13 +1034,16 @@
         let best = null, bt = -1e9, bf = -1, bo = null, gt = -1e9;
         for (let j = 0; j < bin.length; j++) {
           const pc = bin[j];
-          let h, r = null;
-          if (pc.anim) { r = animRay(pc, [o0, 0, o2], [1, 1, 2]); h = intersect(pc, r[0], r[1], r[2], r[3], r[4], r[5]); }
+          const a = pc.transform;
+          let h;
+          // animRay written out: every small house is scaled, and an array per piece and pixel is most of the bake.
+          if (a) h = intersect(pc, a.ax + (o0 - a.ax - (a.dx || 0)) / a.sx, a.ay + (0 - a.ay - (a.dy || 0)) / a.sy, a.az + (o2 - a.az - (a.dz || 0)) / a.sz, 1 / a.sx, 1 / a.sy, 2 / a.sz);
           else h = intersect(pc, o0, 0, o2, 1, 1, 2);
           if (!h) continue;
           if (pc.ghost) { if (h.t > gt) gt = h.t; continue; }
-          if (h.t > bt) { bt = h.t; bf = h.f; best = pc; bo = r; }
+          if (h.t > bt) { bt = h.t; bf = h.f; best = pc; }
         }
+        if (best && best.transform) bo = animRay(best, [o0, 0, o2], [1, 1, 2]);
         ghost[i] = gt > bt ? 1 : 0;
         emit[i] = 0;
         if (best) {
@@ -1274,7 +1296,7 @@
     const put = (px, py, col, force) => {
       if (px < 0 || py < 0 || px >= W || py >= H) return;
       const i = py * W + px;
-      if (!force && cls[i] === 2 && depth[i] > dz + 0.5) return;
+      if (!force && cls[i] === 2 && depth[i] > dz + 0.5 + (s.upright ? sy - py : 0)) return;
       if (s.ui || s.lit) { out[i] = col; return; }
       if (s.type === 'tree' && scene.haze && dz < scene.haze[0]) {
         const far = dz < scene.haze[1];

@@ -68,12 +68,18 @@ final class GeneratorTests: XCTestCase {
         XCTAssertEqual(engine.handoff(.cottage, count: 1), 2.04, accuracy: 1e-9)
     }
 
-    func testFitCoversTheDisplayAtAnIntegerScale() {
-        XCTAssertEqual(PixelEngine.fit(physicalWidth: 2560, physicalHeight: 1600).scale, 5)
-        let f = PixelEngine.fit(physicalWidth: 3024, physicalHeight: 1964)
-        XCTAssertEqual(f.scale, 5)
-        XCTAssertGreaterThanOrEqual(f.width * f.scale, 3024)
-        XCTAssertGreaterThanOrEqual(f.height * f.scale, 1964)
+    /// A small town is shown from closer by, a full one always fits the display.
+    func testFitCoversTheDisplayAtAnIntegerScaleAndBacksAwayAsTheTownGrows() {
+        var town = TownState(key: Data(count: 16), now: Self.t0), scales = [Int]()
+        for count in [1, 22, 23, 42, 43, 100] {
+            while town.buildings.count < count { town.order(.cottage, .s) }
+            let f = PixelEngine.fit(town, physicalWidth: 3024, physicalHeight: 1964), canvas = PixelEngine.canvas(for: town)
+            scales.append(f.scale)
+            XCTAssertTrue((3024..<3024 + f.scale).contains(f.width * f.scale) && (1964..<1964 + f.scale).contains(f.height * f.scale))
+            XCTAssertTrue(f.width >= canvas.width && f.height >= canvas.height)
+        }
+        XCTAssertEqual(scales, [5, 5, 4, 4, 3, 3])
+        XCTAssertEqual(PixelEngine.fit(town, physicalWidth: 640, physicalHeight: 400).scale, 1)
     }
 }
 
@@ -97,12 +103,7 @@ final class RulesTests: XCTestCase {
         for count in [100, 18, 40, 5] { town.capture(shots(count, .design), at: t0) }
         XCTAssertEqual(town.accepted, 163)
         XCTAssertEqual(town.perKind, [.designOffice: 163])
-        XCTAssertEqual(town.buildings.map(\.design.kind), Array(repeating: .designOffice, count: 163))
-        // Captures of unlisted apps name no content and build cottages.
-        town.capture(shots(40), at: t0)
-        XCTAssertEqual(town.perKind, [.designOffice: 163])
-        XCTAssertEqual(town.buildings.count, 203)
-        XCTAssertEqual(town.buildings.suffix(40).map(\.design.kind), Array(repeating: .cottage, count: 40))
+        XCTAssertEqual(town.buildings.map(\.design.kind), Array(repeating: .designOffice, count: 100))
         XCTAssertEqual(town.buildings.map(\.start).first, t0)
     }
 

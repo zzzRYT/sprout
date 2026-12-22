@@ -31,9 +31,7 @@ final class GrowthTests: XCTestCase {
             town.advance(to: epoch + Double(day + 1) * 86400)
             growth.days.append((town.built, town.population))
             func mark(_ name: String, _ seen: Bool) { if seen, growth.reached[name] == nil { growth.reached[name] = day + 1 } }
-            mark("forest", town.projects.contains { $0.project == .forest && $0.end <= town.clock })
-            mark("bridge", town.projects.contains { $0.project == .bridge && $0.end <= town.clock })
-            mark("lands", town.openLands.count > 1)
+            mark("full", town.vacancies == 0)
             for landmark in town.monuments where landmark.end <= town.clock { mark(landmark.type.rawValue, true) }
         }
         growth.longestWait = town.buildings.compactMap { b in b.start.map { $0.timeIntervalSince(b.ordered) } }.max() ?? 0
@@ -42,13 +40,13 @@ final class GrowthTests: XCTestCase {
 
     static let office: [(ContentCategory, Int)] = [(.code, 30), (.document, 20), (.other, 20), (.chat, 15), (.table, 5), (.design, 5), (.media, 5)]
 
-    func testThirtyCapturesADayOpenTheLandsInTheFirstWeek() {
+    func testThirtyCapturesADayFillTheTownInTheFirstWeek() {
         let week = grow(perDay: 30, days: 7, mix: Self.office)
-        XCTAssertEqual(week.days.last?.built, 210)
-        XCTAssertEqual(week.reached["forest"], 1)
-        XCTAssertEqual(week.reached["bridge"], 1)
+        XCTAssertEqual(week.days.map(\.built).prefix(3), [30, 60, 90])
         XCTAssertNotNil(week.reached["great"])
-        XCTAssertNotNil(week.reached["lands"])
+        XCTAssertNotNil(week.reached["manor"])
+        // A merger frees places, so the lifetime count passes 100 while the town never does.
+        XCTAssertGreaterThanOrEqual(week.days.last!.built, TownState.limit)
         // One capture never waits for the one before it at this pace.
         XCTAssertLessThan(week.longestWait, 600)
     }
@@ -60,14 +58,14 @@ final class GrowthTests: XCTestCase {
                      ("코딩 위주(기타 5%)", [(.code, 70), (.document, 10), (.chat, 10), (.other, 5), (.table, 5)])]
         var text = ""
         for (name, mix) in mixes {
-            text += "### \(name)\n\n| 하루 캡처 | 1일 건물 | 7일 건물 | 30일 건물 | 30일 주민 | 숲 개간 | 다리 | 첫 랜드마크 | 새 지역 | "
+            text += "### \(name)\n\n| 하루 캡처 | 1일 건물 | 7일 건물 | 30일 건물 | 30일 주민 | 100채 | 첫 랜드마크 | "
                 + LandmarkKind.allCases.dropFirst().map(\.title).joined(separator: " | ") + " | 가장 긴 착공 대기 |\n|"
-                + String(repeating: " --- |", count: 9 + LandmarkKind.allCases.count) + "\n"
+                + String(repeating: " --- |", count: 7 + LandmarkKind.allCases.count) + "\n"
             for perDay in [10, 30, 60, 100] {
                 let g = grow(perDay: perDay, days: 90, mix: mix)
                 let day = { (key: String) in g.reached[key].map { "\($0)일" } ?? "90일 안에 없음" }
                 text += "| \(perDay) | \(g.days[0].built) | \(g.days[6].built) | \(g.days[29].built) | \(g.days[29].population) | "
-                    + (["forest", "bridge", "great", "lands"] + LandmarkKind.allCases.dropFirst().map(\.rawValue)).map(day).joined(separator: " | ")
+                    + (["full", "great"] + LandmarkKind.allCases.dropFirst().map(\.rawValue)).map(day).joined(separator: " | ")
                     + " | \(Int(g.longestWait))초 |\n"
             }
             text += "\n"

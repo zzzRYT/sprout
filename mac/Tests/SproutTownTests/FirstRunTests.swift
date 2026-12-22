@@ -22,7 +22,7 @@ final class FirstRunTests: XCTestCase {
         XCTAssertEqual(town.built, 1)
         for _ in 0..<2 { town.capture(shots(99), at: now + 20) }
         XCTAssertEqual(town.accepted, 198)
-        XCTAssertEqual(town.buildings.count, 1 + 198)
+        XCTAssertEqual(town.buildings.count, TownState.limit)
         XCTAssertEqual(town.buildings[1].duration, 60)
     }
 }

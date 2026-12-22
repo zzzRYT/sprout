@@ -22,7 +22,7 @@ rm -rf "$app"
 bin=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin/Sprout" "$app/Contents/MacOS/Sprout"
-cp -R "$bin/SproutMac_SproutTown.bundle" "$app/Contents/Resources/"
+cp -R "$bin/SproutMac_SproutTown.bundle" "$bin/SproutMac_SproutMac.bundle" "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

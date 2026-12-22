@@ -38,13 +38,25 @@ public extension TownState {
     }
 }
 
-/// Runs the pixel generator from the art study (JS/) in JavaScriptCore. The town is composed for a 512×320 canvas;
+/// Runs the pixel generator from the art study (JS/) in JavaScriptCore. A full town is composed for a 796×504 canvas;
 /// the host scales frames by an integer factor with nearest-neighbour sampling.
 public final class PixelEngine {
-    public static let width = 512
-    public static let height = 320
+    public static let width = 796
+    public static let height = 504
 
-    private let engine: JSValue
+    /// The least canvas that shows the whole town, so a small one is seen from closer by.
+    public static func canvas(for town: TownState) -> (width: Int, height: Int) {
+        guard let plan = town.lanePlan(town.land) else { return (512, 320) }
+        let far = Set(plan.far), merged = Set(town.lots.filter { $0.land == town.land }.enumerated().filter { $1.mergedInto != nil }.map(\.offset))
+        // The first 22 addresses surround the square, the next 20 complete the ring of blocks around it (JS/lanes.js).
+        switch plan.slots.indices.filter({ !far.contains($0) || !merged.contains($0) }).map({ plan.slots[$0] }).max() ?? 0 {
+        case ..<22: return (500, 385)
+        case ..<42: return (600, 440)
+        default: return (width, height)
+        }
+    }
+
+    let engine: JSValue
     private var lastLedger: ArraySlice<Building>?
     private var lastLand: Land?
     private var lastMonuments: [Landmark]?
@@ -54,25 +66,30 @@ public final class PixelEngine {
     private static let planner = PixelEngine()
 
     static func mergeSite(in town: TownState, region: Land, kinds: [LandmarkKind]) -> MergeSite? {
-        // At most four lots per line. One extra line proves the last
-        // two-row block is closed to future orders.
-        let originals = town.buildings.lazy.filter { $0.land == region && $0.generation == nil }.prefix(57)
+        let plan = town.lanePlan(region), legacy = plan == nil
+        let originals = town.buildings.lazy.filter { $0.land == region && $0.generation == nil }.prefix(legacy ? 57 : LanePlan.lots)
         let lots = town.lots
-        let input: [[String: Any]] = originals.map { original in
+        let input: [[String: Any]] = originals.enumerated().map { i, original in
             let now = lots[original.lot]
             return ["kind": original.footprint.kind.art, "seed": original.footprint.seed, "size": original.footprint.size,
-                    "serial": now.serial, "ready": now.canDemolish, "cottage": now.design.kind == .cottage]
+                    "slot": plan?.slots[i] ?? i, "serial": now.serial, "ready": now.canDemolish, "cottage": now.design.kind == .cottage]
         }
-        let result = planner.engine.invokeMethod("mergeSite", withArguments: [input, kinds.map { ["type": $0.rawValue, "size": $0.size.label] }])!
+        let result = planner.engine.invokeMethod("mergeSite", withArguments: [legacy, input, kinds.map { ["type": $0.rawValue, "size": $0.size.label] }])!
         guard !result.isNull, let json = result.toString() else { return nil }
         return try? JSONDecoder().decode(MergeSite.self, from: Data(json.utf8))
+    }
+
+    static func lanePlan(lots: Int, monuments: [[String: Any]]) -> LanePlan? {
+        let result = planner.engine.invokeMethod("plan", withArguments: [lots, monuments])!
+        guard !result.isNull, let json = result.toString() else { return nil }
+        return try? JSONDecoder().decode(LanePlan.self, from: Data(json.utf8))
     }
     private let palette: [UInt32]
 
     public init() {
         let context = JSContext()!
         context.exceptionHandler = { _, error in NSLog("Sprout engine: \(error?.toString() ?? "unknown error")") }
-        for name in ["pixelgen", "scenes", "life", "flight", "collapse", "landmark", "territory", "engine"] {
+        for name in ["pixelgen", "scenes", "life", "flight", "collapse", "landmark", "territory", "lanes", "engine"] {
             let url = Bundle.module.url(forResource: name, withExtension: "js", subdirectory: "JS")!
             context.evaluateScript(try! String(contentsOf: url), withSourceURL: url)
         }
@@ -82,9 +99,10 @@ public final class PixelEngine {
         }
     }
 
-    /// Largest integer scale that fits the 512×320 town, and the logical canvas that covers the whole display.
-    public static func fit(physicalWidth pw: Int, physicalHeight ph: Int) -> (scale: Int, width: Int, height: Int) {
-        let scale = max(1, min(pw / width, ph / height))
+    /// Largest integer scale that fits the town, and the logical canvas that covers the whole display.
+    public static func fit(_ town: TownState, physicalWidth pw: Int, physicalHeight ph: Int) -> (scale: Int, width: Int, height: Int) {
+        let canvas = canvas(for: town)
+        let scale = max(1, min(pw / canvas.width, ph / canvas.height))
         return (scale, (pw + scale - 1) / scale, (ph + scale - 1) / scale)
     }
 
@@ -104,9 +122,10 @@ public final class PixelEngine {
         let list = town.buildings.filter { ($0.generation ?? 0) == 0 }.map {
             ["kind": $0.footprint.kind.art, "size": $0.footprint.size, "seed": $0.footprint.seed]
         }
-        return (engine.invokeMethod("place", withArguments: [list]).toArray() as! [[String: Any]]).map {
-            let n = $0["line"] as! Int, line = engine.invokeMethod("line", withArguments: [n]).toDictionary()!
-            return (n, [line["i"] as! Int, line["j"] as! Int], line["S"] as! Int)
+        let plan = town.lanePlan(town.land)
+        return (engine.invokeMethod("place", withArguments: [list, plan?.slots ?? NSNull()]).toArray() as! [[String: Any]]).map {
+            let n = $0["line"] as! Int, line = engine.invokeMethod("line", withArguments: [n, plan == nil]).toDictionary()!
+            return (n, [line["i"] as! Int, line["j"] as! Int], (line["S"] as! NSNumber).intValue)
         }
     }
 
@@ -123,13 +142,15 @@ public final class PixelEngine {
 
     public func frame(_ town: TownState, deliveries: [Delivery] = [], at now: Date, width: Int, height: Int,
                       dusk: Bool, reduceMotion: Bool, highlight: Int? = nil,
-                      speed: TownSpeed? = nil, replay: (start: Date, speed: Double)? = nil) -> PixelImage {
+                      speed: TownSpeed? = nil, everyone: Bool = false, resting: Bool = false, replay: (start: Date, speed: Double)? = nil) -> PixelImage {
         let t = replay == nil ? max(now, town.clock) : now
         var input: [String: Any] = [
             "W": width, "H": height, "time": dusk ? "dusk" : "day", "now": t.timeIntervalSince1970, "reduce": reduceMotion,
             "replay": replay.map { ["start": $0.start.timeIntervalSince1970, "speed": $0.speed] } ?? NSNull(),
             "townSeed": town.key.prefix(4).reduce(0) { $0 << 8 | Int($1) } % 100_000,
             "speed": speed?.rawValue ?? 0, "population": town.population, "highlight": highlight ?? 0,
+            "everyone": everyone, "resting": resting, "ripeness": town.journal?.ripeness ?? 0,
+            "materials": town.journal?.materials ?? 0, "switches": town.journal?.switches ?? 0,
             "collapseDuration": Rules.collapseDuration,
             "land": town.land.rawValue,
             "clearing": town.projects.map { project in
@@ -146,6 +167,8 @@ public final class PixelEngine {
                  "kind": run.target.map { town.buildings[$0].design.kind.art } ?? "cottage"]
             },
         ]
+        let canvas = Self.canvas(for: town)
+        input["canvas"] = [canvas.width, canvas.height]
         // Streets rarely change. Keep their immutable descriptions in the JS
         // context across display callbacks instead of encoding every house at 60 Hz.
         // Keep the next sites and their full street in view. A street fits
@@ -177,9 +200,13 @@ public final class PixelEngine {
                     collapse[id] = lm.ordered.timeIntervalSince1970 + Double(index) * Rules.collapseSpacing
                 }
             }
+            let plan = town.lanePlan(town.land)
+            input["legacy"] = plan == nil
+            input["slots"] = plan?.slots ?? []
+            input["far"] = plan?.far ?? []
             input["landmarks"] = landmarks.map { lm -> [String: Any] in
                 ["serial": lm.serial, "type": lm.type.rawValue, "size": lm.type.size.label, "seed": lm.seed, "version": lm.artVersion,
-                 "identity": lm.identity?.rawValue ?? "", "lines": lm.lines, "x": lm.x, "consumed": lm.consumed,
+                 "identity": lm.identity?.rawValue ?? "", "lines": plan?.moved[lm.serial]?.lines ?? lm.lines, "x": plan?.moved[lm.serial]?.x ?? lm.x, "consumed": lm.consumed,
                  "ordered": lm.ordered.timeIntervalSince1970, "start": lm.start.timeIntervalSince1970,
                  "end": lm.end.timeIntervalSince1970, "demolition": lm.demolition.map { $0.timeIntervalSince1970 } ?? NSNull()]
             }

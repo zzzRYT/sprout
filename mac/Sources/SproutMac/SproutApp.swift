@@ -37,10 +37,29 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private lazy var activities = ActivityMonitor(town: mine)
+    @Published var tracking = UserDefaults.standard.bool(forKey: "trackTownActivity") {
+        didSet {
+            UserDefaults.standard.set(tracking, forKey: "trackTownActivity")
+            activities.enable(tracking)
+        }
+    }
+    /// Every resident on the streets, or a crowd of at most 48.
+    @Published var showEveryone = UserDefaults.standard.bool(forKey: "showAllResidents") {
+        didSet {
+            UserDefaults.standard.set(showEveryone, forKey: "showAllResidents")
+            mine.showEveryone = showEveryone
+            demo.showEveryone = showEveryone
+        }
+    }
+
     private lazy var wallpaper = WallpaperController { [unowned self] in town(wallpaperTown) }
 
     private func captured(_ shot: CaptureFeatures, arrivingAfter seconds: TimeInterval) -> Int {
-        let building = mine.capture(shot, arrivingAfter: seconds)
+        guard let building = mine.capture(shot, arrivingAfter: seconds) else {
+            wallpaper.showFeedback("마을이 가득 찼어요 · 캡처는 계속할 수 있어요")
+            return 0
+        }
         wallpaper.showFeedback("캡처  ·  \(building.design.kind.displayName) \(building.design.size) 착공")
         wallpaper.refresh()
         return building.serial
@@ -136,6 +155,14 @@ final class AppModel: ObservableObject {
                 self.wallpaper.showFeedback(text)
             }
         }
+        mine.showEveryone = showEveryone
+        demo.showEveryone = showEveryone
+        for town in [mine, demo] {
+            town.journalOpen = UserDefaults.standard.bool(forKey: "journalOpen")
+            town.journalToggled = { UserDefaults.standard.set($0, forKey: "journalOpen") }
+        }
+        activities.enable(tracking)
+        capture.didCapture = { [weak self] in self?.activities.event(.capture) }
         capture.onCapture = { [weak self] in self?.captured($0, arrivingAfter: $1) ?? 0 }
         capture.landing = { [weak self] serial, screen in
             guard let self, self.wallpaperOn, self.wallpaperTown == .mine,
@@ -215,8 +242,13 @@ enum Main {
     @MainActor
     static func main() {
         let args = CommandLine.arguments
-        guard let i = args.firstIndex(where: { ["--screenshots", "--record", "--record-edit", "--record-growth", "--record-captures"].contains($0) }), i + 1 < args.count else {
+        guard let i = args.firstIndex(where: { ["--screenshots", "--record", "--record-edit", "--record-growth", "--record-captures"].contains($0) }) else {
             return SproutApp.main()
+        }
+        // Never fall through to the real app, which would open and save the user's own town.
+        guard i + 1 < args.count else {
+            print("usage: Sprout \(args[i]) <folder>")
+            exit(2)
         }
         let dir = URL(fileURLWithPath: args[i + 1])
         do {
@@ -256,7 +288,9 @@ struct MenuContent: View {
         CaptureMenu(capture: model.capture)
         Divider()
         WallpaperControls()
-        RegionPicker(town: model.town(model.wallpaperTown))
+        if model.town(model.wallpaperTown).state.openLands.count > 1 {
+            RegionPicker(town: model.town(model.wallpaperTown))
+        }
         Divider()
         AppOptions()
     }
@@ -292,6 +326,7 @@ struct AppOptions: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
+        Toggle("인구수만큼 주민 표시", isOn: $model.showEveryone)
         Button("지금 모습을 배경화면 이미지로 설정") { model.exportStill() }
         Toggle("로그인 시 시작", isOn: $model.launchAtLogin)
         Divider()

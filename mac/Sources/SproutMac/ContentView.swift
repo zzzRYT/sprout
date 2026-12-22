@@ -47,12 +47,14 @@ struct TownTab: View {
     @ObservedObject var town: TownModel
     let isDemo: Bool
     @State private var result: String?
+    @State private var consent = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                RegionPicker(town: town)
-                    .frame(width: 162)
+                if town.state.openLands.count > 1 {
+                    RegionPicker(town: town).frame(width: 162)
+                }
                 Text(town.landNews).font(.callout).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
                 let landmarks = town.state.monuments.filter { $0.land == town.state.land && $0.demolition == nil }
@@ -73,10 +75,25 @@ struct TownTab: View {
                 SpeedControls(town: town)
             }
             Text(isDemo ? "예시 마을은 내 화면과 연결되지 않아요. 지어낸 캡처로만 자라요."
-                        : "화면을 캡처할 때마다 건물 한 채를 바로 짓기 시작해요. 캡처에 담긴 내용과 색·크기·위치로 건물이 정해져요. 마을에는 이 값만 남고 사진은 저장하지 않아요.")
+                        : "빈자리가 있으면 캡처 한 번에 건물 한 채를 지어요. 캡처에 담긴 내용과 색·크기·위치로 건물이 정해져요. 마을에는 이 값만 남고 사진은 저장하지 않아요.")
                 .foregroundStyle(.secondary)
             if !isDemo {
                 HStack {
+                    Toggle("활동 감지", isOn: Binding(get: { model.tracking }, set: {
+                        if $0 { consent = true } else { model.tracking = false }
+                    }))
+                    .confirmationDialog("오늘의 작업 일지에 활동을 반영할까요?", isPresented: $consent) {
+                        Button("활동 감지 켜기") { model.tracking = true }
+                        Button("취소", role: .cancel) {}
+                    } message: {
+                        Text("업무 시간과 자리 비움, 캡처·복사·앱 전환 횟수, 휴지통에 늘어난 항목 수만 세어 이 Mac에 저장해요. 내용, 키 입력, 파일 이름, 앱 이름은 읽지 않아요. 휴지통은 전체 디스크 접근을 허용했을 때만 세고, 항목 하나마다 주민이 한 명 이사 와요. 다른 앱에서 붙여넣은 횟수는 알 수 없어요. 언제든 끌 수 있어요.")
+                    }
+                    if model.tracking && town.trashUnavailable {
+                        Button("휴지통 집계 꺼짐 · 전체 디스크 접근 열기") {
+                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
+                        }
+                        .buttonStyle(.link)
+                    }
                     Text("지금까지 캡처  \(town.state.accepted)번").bold()
                     Spacer()
                     CapturePermission(capture: model.capture)

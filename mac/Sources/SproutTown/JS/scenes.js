@@ -121,7 +121,7 @@
   function signSprite(sc, b, arr) {
     if (!b.sign || (b.lod | 0) > 0) return;
     const [x, y, z] = b.sign.at;
-    (arr || sc.sprites).push({ type: 'grid', x, y, z: z + 4, rows: PG.signRows(b.sign.icon), ax: 5, bias: 7 });
+    (arr || sc.sprites).push({ type: 'grid', x, y, z: (z + 4)*(b.scale || 1), rows: PG.signRows(b.sign.icon), ax: 5, bias: 7 });
   }
   // One lantern design on the square and along the two street axes.
   function lamp(sc, x, y, sprites) {
@@ -143,7 +143,7 @@
         const ph = ((t * 0.45 + k / 3 + PG.ihash(b.uid, 0, 2)) % 1);
         const rise = 1.5 + ph * (near ? 11 : 7), drift = ph * ph * (5 + 2 * Math.sin(t + b.uid));
         const dk = dark || b.smokeDark;
-        sc.sprites.push({ type: 'puff', x: s[0] + drift * 0.5, y: s[1] - drift * 0.5, z: s[2] + rise, r: (near ? 1.3 : 0.9) + ph * (near ? 1.7 : 1.0), a: ph > 0.75 ? 1 - (ph - 0.75) * 2.4 : 1, c: dk ? C('slate', 2) : C('pale', 3), c2: dk ? C('slate', 1) : C('stone', 3), lit: 1, bias: 3 });
+        sc.sprites.push({ type: 'puff', x: s[0] + drift * 0.5, y: s[1] - drift * 0.5, z: s[2]*(b.scale || 1) + rise, r: (near ? 1.3 : 0.9) + ph * (near ? 1.7 : 1.0), a: ph > 0.75 ? 1 - (ph - 0.75) * 2.4 : 1, c: dk ? C('slate', 2) : C('pale', 3), c2: dk ? C('slate', 1) : C('stone', 3), lit: 1, bias: 3 });
       }
     }
   }
@@ -323,7 +323,7 @@
       for (let k = 0; k < n; k++) {
         const ang = k / n * Math.PI * 2 + s, cx = (a[0] + a[3]) / 2, cy = (a[1] + a[4]) / 2;
         const rx = (a[3] - a[0]) / 2 + 0.5 + f * 3, ry = (a[4] - a[1]) / 2 + 0.5 + f * 3;
-        spr.push({ type: 'puff', x: cx + Math.cos(ang) * rx, y: cy + Math.sin(ang) * ry, z: a[2] + 1 + f * 4, r: (1.6 + f * 2.2) * (n === 6 ? .6 : 1), a: f < 0.5 ? 1 : 1 - (f - 0.5) * 1.8, c: C('cream', 4), c2: C('path', 3), bias: 2 });
+        spr.push({ type: 'puff', x: cx + Math.cos(ang) * rx, y: cy + Math.sin(ang) * ry, z: a[2]*(site.b.scale || 1) + 1 + f * 4, r: (1.6 + f * 2.2) * (n === 6 ? .6 : 1), a: f < 0.5 ? 1 : 1 - (f - 0.5) * 1.8, c: C('cream', 4), c2: C('path', 3), bias: 2 });
       }
     }
     // worker: walk in, then hammer until done; one spark per hit
@@ -341,7 +341,7 @@
     if (gw) {
       const cx = (site.anchor[site.steps[0]][0] + site.anchor[site.steps[0]][3]) / 2, cy = (site.anchor[site.steps[0]][1] + site.anchor[site.steps[0]][4]) / 2;
       const p = Math.min(1, (t - site.t0) / site.dur);
-      spr.push({ type: 'gauge', x: cx, y: cy, z: site.top + 10, w: 30, p, ui: 1, done: p >= 1 });
+      spr.push({ type: 'gauge', x: cx, y: cy, z: site.top*(site.b.scale || 1) + 10, w: 30, p, ui: 1, done: p >= 1 });
     }
     // finishing sparkle
     const after = (t - site.end) / sp;
