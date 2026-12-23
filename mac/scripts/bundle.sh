@@ -3,6 +3,12 @@
 # A bundle is needed for "로그인 시 시작" (SMAppService) and for a stable Full Disk Access entry.
 set -eu
 cd "$(dirname "$0")/.."
+clean_commit() {
+  changes=$(git status --porcelain --untracked-files=all) || return 1
+  [ -z "$changes" ] || { echo "Release build requires a clean checkout" >&2; return 1; }
+  git rev-parse --verify HEAD
+}
+if [ "$#" -gt 0 ]; then commit=$(clean_commit); fi
 version=$(cat VERSION)
 if ! printf '%s\n' "$version" | awk -F. '
     NR != 1 || NF != 3 { exit 1 }
@@ -50,6 +56,9 @@ if [ "$#" -gt 0 ]; then
     awk '/"Developer ID Application:/ {print $2; n++} END {if (n != 1) exit 1}') ||
     { echo "Expected one Developer ID Application identity" >&2; exit 1; }
   plist="$app/Contents/Info.plist"
+  current=$(clean_commit)
+  [ "$current" = "$commit" ] || { echo "HEAD changed during build" >&2; exit 1; }
+  plutil -insert SproutBuildCommit -string "$commit" "$plist"
   plutil -insert SUFeedURL -string https://github.com/zzzRYT/sprout/releases/latest/download/appcast.xml "$plist"
   plutil -insert SUPublicEDKey -string 'KfEp7EnIAzdjjsmyW5vskd1MwTSb8cS0+TpISwYp+zk=' "$plist"
   plutil -insert SURequireSignedFeed -bool YES "$plist"

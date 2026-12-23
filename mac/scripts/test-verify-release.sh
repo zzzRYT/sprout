@@ -11,7 +11,6 @@ cat >"$tmp/gh" <<'STUB'
 set -eu
 echo "$*" >>"$CALLS"
 case "$1" in
-  api) test "${MISSING_TAG:-0}" = 0 ;;
   release)
     test "$#" = 13
     test "$6 $7" = '--draft --verify-tag'
@@ -39,7 +38,40 @@ reject "$INPUT"
 cp "$src/Sprout-macOS.zip" "$INPUT/"
 scripts/verify-release.sh "$INPUT"
 test ! -e "$CALLS"
-if MISSING_TAG=1 scripts/verify-release.sh "$INPUT" --draft; then exit 1; fi
-test "$(cat "$CALLS")" = "api repos/zzzRYT/sprout/git/ref/tags/v$(cat VERSION) --silent"
+# Simulate signed metadata and remote refs without modifying the notarized pair.
+cat >"$tmp/plutil" <<'STUB'
+#!/bin/sh
+if [ "$2" = SproutBuildCommit ]; then
+  test -n "$BUILD" || exit 1
+  echo "$BUILD"
+else
+  exec /usr/bin/plutil "$@"
+fi
+STUB
+cat >"$tmp/git" <<'STUB'
+#!/bin/sh
+set -eu
+test "$1" = ls-remote
+test "$5" = "refs/tags/v$(cat VERSION)"
+test "$6" = "$5^{}"
+test -n "$DIRECT" || exit 2
+echo "$DIRECT $5"
+if [ -n "$PEELED" ]; then echo "$PEELED $6"; fi
+STUB
+chmod +x "$tmp/git" "$tmp/plutil"
+export BUILD= DIRECT= PEELED=
+reject "$INPUT"
+BUILD=1111111111111111111111111111111111111111
+reject "$INPUT"
+DIRECT=2222222222222222222222222222222222222222
+reject "$INPUT"
+PEELED=$BUILD
 scripts/verify-release.sh "$INPUT" --draft
 grep -q "^release create v$(cat VERSION) --repo zzzRYT/sprout --draft --verify-tag " "$CALLS"
+rm "$CALLS"
+PEELED=$DIRECT
+DIRECT=$BUILD
+reject "$INPUT"
+PEELED=
+scripts/verify-release.sh "$INPUT" --draft
+test -s "$CALLS"

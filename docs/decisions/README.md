@@ -74,7 +74,7 @@ Sprout의 정책과 결정을 이 저장소에 기록한다([D-041](log.md#d-041
 
 ## 배포·서명
 
-- Mac은 개인 Developer ID 서명과 공증을 거쳐 GitHub Releases에 배포하고 Sparkle로 업데이트한다. 인증서에서 실명을 확인할 수 있다. (D-052)
+- Mac은 개인 Developer ID 서명과 공증을 거쳐 GitHub Releases에 배포하고 Sparkle로 업데이트한다. 인증서에서 실명을 확인할 수 있다. (D-053)
 
 ## 개인정보
 

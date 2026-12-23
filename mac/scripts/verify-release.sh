@@ -57,6 +57,15 @@ spctl --assess --type execute "$app"
 echo "Verified $tag"
 if [ "${2:-}" = --draft ]; then
   export GH_HOST=github.com
-  gh api "repos/$repo/git/ref/tags/$tag" --silent
+  commit=$(info SproutBuildCommit) || { echo "Missing signed build commit" >&2; exit 1; }
+  [ "${#commit}" = 40 ] && printf '%s\n' "$commit" | grep -Eq '^[0-9a-f]{40}$' || exit 1
+  ref="refs/tags/$tag"
+  refs=$(git ls-remote --exit-code --tags "https://github.com/$repo.git" "$ref" "$ref^{}")
+  # Git advertises the fully peeled target of annotated tags as ref^{}.
+  target=$(printf '%s\n' "$refs" | awk -v ref="$ref" '
+    $2 == ref { direct = $1 }
+    $2 == ref "^{}" { peeled = $1 }
+    END { print peeled ? peeled : direct }')
+  check "$target" "$commit" "remote tag $tag and signed build commit"
   gh release create "$tag" --repo "$repo" --draft --verify-tag --title "Sprout Mac $tag" --notes '' "$zip" "$feed"
 fi
