@@ -60,14 +60,14 @@ final class AppModel: ObservableObject {
             wallpaper.showFeedback("마을이 가득 찼어요 · 캡처는 계속할 수 있어요")
             return 0
         }
-        wallpaper.showFeedback("캡처  ·  \(building.design.kind.displayName) \(building.design.size) 착공")
+        wallpaper.showFeedback("캡처  ·  \(building.design.displayName) \(building.design.size) 착공")
         wallpaper.refresh()
         return building.serial
     }
 
     private func settled(_ serial: Int, as shot: CaptureFeatures) {
         guard let building = mine.settle(serial: serial, as: shot) else { return }
-        wallpaper.showFeedback("내용 확인  ·  \(building.design.kind.displayName) \(building.design.size)")
+        wallpaper.showFeedback("내용 확인  ·  \(building.design.displayName) \(building.design.size)")
         wallpaper.refresh()
     }
 

@@ -8,6 +8,30 @@ struct Material {
     let shot: CaptureFeatures
     let image: CGImage
     let scale: CGFloat
+
+    enum Method {
+        case rules, featurePrint
+
+        static var current: Method {
+            if #available(macOS 14, *) { return .featurePrint }
+            return .rules
+        }
+    }
+
+    // Preserve capture order even on the cold start of Vision. OCR is
+    // independent so a long page never delays the next category decision.
+    private static let categories = DispatchQueue(label: "Sprout.categories", qos: .userInitiated)
+
+    func classify(using method: Method = .current, done: @escaping (CaptureFeatures) -> Void) {
+        guard #available(macOS 14, *), method == .featurePrint else {
+            done(shot)
+            return
+        }
+        Self.categories.async {
+            let result = shot.classified(as: try? CaptureClassifier.category(of: image))
+            DispatchQueue.main.async { done(result) }
+        }
+    }
 }
 
 /// Runs a capture from hotkey to editor, and hands the town what it may know about it.
@@ -171,15 +195,11 @@ final class CaptureController: ObservableObject {
         let taken = CGRect(x: display.minX + frame.minX * display.width, y: display.maxY - frame.maxY * display.height,
                            width: frame.width * display.width, height: frame.height * display.height)
         if action == .text {
-            let serial = autoAdd ? add(material, picture: sketch.image, from: taken, readingText: false) : nil
-            ScreenGrab.read(sketch.image, scale: sketch.scale) { [weak self] lines, pixels in
-                guard let self else { return }
-                // The text is judged here and dropped; the town gets its shape and nothing else.
-                if let serial, serial > 0, shot.awaitsText { self.onSettle(serial, shot.reading(TextShape.classify(lines, pixels: pixels))) }
-                let text = lines.map(\.text).joined(separator: "\n")
-                if text.isEmpty { self.notify("읽을 글자를 찾지 못했어요") } else {
-                    Clipboard.copy(text)
-                    self.notify("글자 \(text.count)자를 클립보드에 복사했어요")
+            if autoAdd {
+                add(material, picture: sketch.image, from: taken, copyText: true)
+            } else {
+                ScreenGrab.read(sketch.image, scale: sketch.scale) { [weak self] lines, _ in
+                    self?.copyText(lines)
                 }
             }
             front?.activate(options: [])
@@ -195,24 +215,37 @@ final class CaptureController: ObservableObject {
         DispatchQueue.main.async { [history] in history.add(sketch.image) }
     }
 
-    /// The capture becomes a building now, and `picture` leaves `rect` (screen points) for its lot. Construction
-    /// starts from what the windows say; where they don't settle the content, the text is read in the
-    /// background and corrects the building while it is still going up.
-    @discardableResult
-    private func add(_ material: Material, picture: CGImage, from rect: CGRect, readingText: Bool = true) -> Int {
-        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, effect = effect
-        let serial = onCapture(material.shot, still ? SuckEffect.fade : effect.duration)
-        guard serial > 0 else { return serial }
-        if readingText && material.shot.awaitsText {
-            ScreenGrab.read(material.image, scale: material.scale) { [weak self] lines, pixels in
-                self?.onSettle(serial, material.shot.reading(TextShape.classify(lines, pixels: pixels)))
+    private func copyText(_ lines: [TextLine]) {
+        let text = lines.map(\.text).joined(separator: "\n")
+        if text.isEmpty { notify("읽을 글자를 찾지 못했어요") } else {
+            Clipboard.copy(text)
+            notify("글자 \(text.count)자를 클립보드에 복사했어요")
+        }
+    }
+
+    private func add(_ material: Material, picture: CGImage, from rect: CGRect, copyText: Bool = false) {
+        material.classify { [weak self] shot in
+            guard let self else { return }
+            let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, effect = self.effect
+            let serial = self.onCapture(shot, still ? SuckEffect.fade : effect.duration)
+            // A full town takes no materials, but text the user asked for is still copied.
+            let built = serial > 0
+            if built, let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) }) ?? NSScreen.main {
+                SuckOverlay.play(picture, from: rect, to: self.landing(serial, screen) ?? Self.rest(on: screen), on: screen,
+                                 effect: effect, reduceMotion: still)
+            }
+            let settles = built && shot.awaitsText
+            guard settles || copyText else { return }
+            // A text capture shares one OCR pass with the clipboard.
+            DispatchQueue.global(qos: .userInitiated).async {
+                let (lines, pixels) = ScreenGrab.recognize(material.image, scale: material.scale)
+                let result = shot.reading(lines, pixels: pixels)
+                DispatchQueue.main.async {
+                    if settles { self.onSettle(serial, result) }
+                    if copyText { self.copyText(lines) }
+                }
             }
         }
-        if let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) }) ?? NSScreen.main {
-            SuckOverlay.play(picture, from: rect, to: landing(serial, screen) ?? Self.rest(on: screen), on: screen,
-                             effect: effect, reduceMotion: still)
-        }
-        return serial
     }
 
     /// Where a picture goes on a display that is not showing the town.
@@ -339,7 +372,7 @@ struct CaptureTab: View {
                     Text("화면 및 시스템 오디오 녹화에서 Sprout을 켠 뒤 Sprout을 다시 실행해야 적용돼요. 새 빌드로 바꾼 뒤에는 예전 항목을 지우고 다시 허용해 주세요.")
                         .foregroundStyle(.secondary)
                 }
-                Text("캡처를 자재로 추가하면 캡처한 그림이 마을의 지을 터로 빨려 들어가 건물 한 채를 바로 짓기 시작해요. 캡처에 담긴 내용(코딩·문서·표·채팅·그림·영상)이 건물 종류를, 화면의 색이 벽과 지붕을, 캡처한 크기가 건물 크기를, 캡처한 자리가 문 위치를 정해요. 브라우저처럼 창만으로 내용을 알 수 없으면 이 Mac에서 글자 모양을 읽어 공사 중에 건물을 고쳐요. 마을에는 이 값만 남고 사진은 저장하지 않아요.")
+                Text("캡처를 자재로 추가하면 캡처한 그림이 마을의 지을 터로 빨려 들어가 건물 한 채를 바로 짓기 시작해요. 캡처에 담긴 내용(코딩·문서·표·채팅·그림·영상)이 건물 종류를, 화면의 색이 벽과 지붕을, 캡처한 크기가 건물 크기를, 캡처한 자리가 문 위치를 정해요. 글자를 더 봐야 하면 이 Mac에서 읽어 공사 중에 건물을 고쳐요. 마을에는 이 값만 남고 사진은 저장하지 않아요.")
                     .foregroundStyle(.secondary)
                 Divider()
                 Text("단축키").font(.headline)

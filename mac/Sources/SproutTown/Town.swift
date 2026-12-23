@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// What a lot holds: the art is decided only by (kind, size, seed) in JS/pixelgen.js, so these are all that is saved.
+/// The underlying category still determines frontage, construction time and town identity.
 public struct Design: Codable, Hashable {
     public let kind: BuildingKind
     public let tier: Tier
@@ -21,6 +21,8 @@ public struct Design: Codable, Hashable {
         self.tier = tier
         seed = Data(hash.finalize()).prefix(4).reduce(0) { $0 << 8 | UInt32($1) }
     }
+
+    public var displayName: String { look?.tag?.displayName ?? kind.displayName }
 
     /// Generator size: by tier. Cottages from before captures were always ordered as S, so their size varies by seed instead.
     public var size: String { kind == .cottage && look == nil ? ["S", "S", "M", "M", "L"][Int(seed % 5)] : tier.label }
@@ -152,8 +154,8 @@ public struct TownState: Codable {
 
     public var slots: Int { Rules.slots(population: population) }
 
-    /// Orders one building per capture, from what is known at once. A capture whose text is still being read
-    /// counts towards the town's identity only when `settle` confirms it.
+    /// Orders one building per capture, from what is known at once. Image categories count immediately,
+    /// even when the tag is still pending.
     mutating func take(_ shots: [CaptureFeatures], at now: Date, handoff: (BuildingKind) -> TimeInterval) {
         advance(to: now)
         var lots = availableLots()
@@ -169,17 +171,24 @@ public struct TownState: Codable {
         startQueued(at: clock)
     }
 
-    /// The text of the capture behind building `serial` has been read. It now counts towards the town's
-    /// identity, and a building still under construction takes its final design. A finished one never changes.
+    /// The text of the capture behind building `serial` has been read. A rule-based category now counts
+    /// towards the town's identity; an image category already did in `take`. A building still under
+    /// construction takes its final design. A finished one never changes.
     public mutating func settle(serial: Int, as shot: CaptureFeatures, at now: Date) {
         advance(to: now)
         guard buildings.indices.contains(serial - 1), buildings[serial - 1].pending == true else { return }
         let i = serial - 1, old = buildings[i]
         buildings[i].pending = nil
-        if shot.countsForIdentity { perKind[shot.category.kind, default: 0] += 1 }
+        if !shot.usesImageCategory && shot.countsForIdentity { perKind[shot.category.kind, default: 0] += 1 }
         let plan = CaptureFeatures.blend(shot)
         let design = design(serial: serial, plan.kind, plan.tier, generation: old.generation ?? 0, lot: old.lot, look: plan.look)
         guard !old.done, design != old.design else { return }
+        // A tag only changes the art after street adaptation. No second
+        // occupant or new frontage, and no second vote for this category.
+        if shot.usesImageCategory {
+            buildings[i].design = design
+            return
+        }
         buildings[i].draft = .init(design: old.design, until: clock)
         buildings[i].design = design
         // Its shape is decided anew, so its row is the one standing now rather than at the start of the work.

@@ -220,6 +220,7 @@ public final class PixelEngine {
             }
             func look(_ design: Design) -> Any {
                 design.look.map { ["wall": $0.wall, "wall2": $0.wall2 ?? $0.wall, "roof": $0.roof, "door": $0.door,
+                                   "tag": $0.tag?.rawValue ?? "",
                                    "ornaments": ($0.ornaments ?? []).map(\.rawValue)] as [String: Any] } ?? NSNull()
             }
             input["buildings"] = local.map { b -> [String: Any] in
