@@ -297,6 +297,17 @@ final class EditorWindow: NSWindow, NSWindowDelegate {
         model.leave = { [weak self] adding in self?.leave(adding: adding) }
     }
 
+    private lazy var annotationEditor: AnnotationEditor = {
+        let editor = AnnotationEditor(frame: .zero)
+        editor.isFieldEditor = true
+        editor.isRichText = false
+        return editor
+    }()
+
+    func windowWillReturnFieldEditor(_ sender: NSWindow, to client: Any?) -> Any? {
+        (client as? NSTextField)?.delegate is CanvasView ? annotationEditor : nil
+    }
+
     override func cancelOperation(_ sender: Any?) { performClose(nil) }
 
     // The close button and Esc.
@@ -321,5 +332,20 @@ final class EditorWindow: NSWindow, NSWindowDelegate {
                 animator().alphaValue = 0
             }, completionHandler: { [weak self] in self?.close() })
         }
+    }
+}
+
+extension Notification.Name {
+    static let annotationPasted = Notification.Name("SproutAnnotationPasted")
+}
+
+/// Reports a paste into an annotation. The town counts it; the text stays here.
+final class AnnotationEditor: NSTextView {
+    override func paste(_ sender: Any?) { paste(from: .general) }
+
+    func paste(from board: NSPasteboard) {
+        let before = string
+        guard readSelection(from: board, type: .string), string != before else { return }
+        NotificationCenter.default.post(name: .annotationPasted, object: nil)
     }
 }

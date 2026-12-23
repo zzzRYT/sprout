@@ -45,7 +45,7 @@ final class TerritoryTests: XCTestCase {
         let great = try XCTUnwrap(t.monuments.first)
         XCTAssertEqual(great.type, .great)
         XCTAssertEqual(great.identity, .bookstore)
-        XCTAssertEqual(great.artVersion, "landmarks-1")
+        XCTAssertEqual(great.artVersion, "lanes-1")
         XCTAssertEqual(great.consumed, Array(great.consumed.first!...great.consumed.last!))
         XCTAssertTrue(great.consumed.allSatisfy { t.buildings[$0-1].mergedInto == great.serial })
         XCTAssertFalse(t.demolish(serial: great.consumed[0], at: t.clock))
@@ -79,43 +79,22 @@ final class TerritoryTests: XCTestCase {
         XCTAssertTrue(great.consumed.allSatisfy { t.buildings[$0-1].mergedInto == great.serial })
     }
 
-    func testClearingUnlocksDepthThenTravelAndPreservesAddresses() throws {
-        var t = town(24)
-        t.advance(to: epoch + 359)
+    func testANewTownNeverOpensAnotherLand() {
+        var t = town(60)
+        t.record(.arrivals(60), at: epoch)
+        t.advance(to: epoch + 86400)
+        XCTAssertTrue(t.monuments.contains { $0.type.size >= .m && $0.end <= t.clock })
         XCTAssertTrue(t.projects.isEmpty)
-        t.advance(to: epoch + 360)
-        XCTAssertEqual(t.projects.map(\.project), [.forest])
-        XCTAssertFalse(t.select(.hill))
-        t.advance(to: epoch + 720)
-        XCTAssertEqual(t.projects.map(\.project), [.forest, .bridge])
+        XCTAssertEqual(t.openLands, [.valley])
         XCTAssertFalse(t.select(.river))
-        t.advance(to: epoch + 1455)
-        XCTAssertEqual(t.monuments.map(\.type), [.great, .manor])
-        XCTAssertEqual(t.openLands, Land.allCases)
-        let original = t.buildings
-        XCTAssertTrue(t.select(.river))
-        t.capture(shots(1), at: t.clock)
-        XCTAssertEqual(t.buildings.last?.land, .river)
-        XCTAssertTrue(t.select(.hill))
-        t.advance(to: t.clock + 65)
-        XCTAssertTrue(t.buildings.last!.done)
-        t = try JSONDecoder().decode(TownState.self, from: JSONEncoder().encode(t))
-        XCTAssertEqual(t.land, .hill)
-        XCTAssertEqual(Array(t.buildings.prefix(original.count)), original)
-        let engine = PixelEngine()
-        func render(_ land: Land) -> [UInt32] {
-            XCTAssertTrue(t.select(land))
-            return engine.frame(t, at: t.clock, width: 512, height: 320, dusk: true, reduceMotion: true).pixels
-        }
-        let valley = render(.valley)
-        XCTAssertTrue(render(.river) != render(.hill))
-        XCTAssertTrue(render(.valley) == valley)
     }
 
     func testTradeChoosesAmongUnlockedLandmarksAndLargeSitesUseWholeBlocks() throws {
         XCTAssertEqual(LandmarkKind.allCases.map(\.threshold), [3,5,7,10,14,19,25,32,44])
-        var books = town(120)
-        var tools = town(120, identity: .code)
+        var books = town(98)
+        var tools = town(98, identity: .code)
+        books.record(.arrivals(1), at: epoch)
+        tools.record(.arrivals(1), at: epoch)
         books.advance(to: epoch + 10000)
         tools.advance(to: epoch + 10000)
         XCTAssertTrue(books.monuments.contains { $0.type == .chapel })
@@ -133,21 +112,20 @@ final class TerritoryTests: XCTestCase {
         XCTAssertEqual(site.lines.count, 2)
         let lines = PixelEngine().lines(shops)
         XCTAssertEqual(Set(site.consumed.map { lines[$0-1].block }).count, 1)
-        XCTAssertTrue(site.lines.allSatisfy { $0 < 14 })
         XCTAssertEqual(site.consumed.sorted(), shops.buildings.filter { site.lines.contains(lines[$0.lot].line) }.map(\.serial))
     }
 
     func testLateGameSpecialisationAndOfflineReplay() throws {
         let groups: [(ContentCategory, LandmarkKind)] = [(.document, .cathedral), (.code, .castle)]
         for (category, goal) in groups {
-            var instant = town(744, identity: category)
+            var instant = town(99, identity: category)
+            instant.record(.arrivals(43), at: epoch)
             var interrupted = instant
             instant.advance(to: epoch + 86400)
-            interrupted.advance(to: epoch + 1600)
+            interrupted.advance(to: epoch + 400)
             interrupted = try JSONDecoder().decode(TownState.self, from: JSONEncoder().encode(interrupted))
             interrupted.advance(to: epoch + 86400)
-            XCTAssertEqual(instant.built, 745)
-            XCTAssertEqual(instant.population, 44)
+            XCTAssertEqual(instant.built, 100)
             XCTAssertEqual(instant.monuments, interrupted.monuments)
             XCTAssertEqual(instant.buildings, interrupted.buildings)
             let landmark = try XCTUnwrap(instant.monuments.first { $0.type.size == .l })
@@ -156,12 +134,6 @@ final class TerritoryTests: XCTestCase {
             XCTAssertEqual(landmark.lines.count, 2)
             let sources = instant.monuments.flatMap(\.consumed)
             XCTAssertEqual(Set(sources).count, sources.count)
-            for lm in instant.monuments {
-                let needed = lm.type.threshold
-                let completed = instant.buildings.filter { $0.end! <= lm.ordered }.count
-                let population = (1...completed).reduce(1) { $0 + Rules.arrivals(built: $1) }
-                XCTAssertGreaterThanOrEqual(population, needed)
-            }
         }
     }
 }

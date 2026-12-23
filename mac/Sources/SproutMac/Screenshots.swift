@@ -168,50 +168,67 @@ enum Screenshots {
         try still(restored, "rebuilt")
     }
 
-    /// Fixed made-up captures. No NSApplication, windows, screen reads or live stores.
+    /// The lanes with their journal, drawn offscreen by the wallpaper's own view. Made-up towns in throwaway stores:
+    /// no activity is monitored and no screen, clipboard or folder is read.
     static func growth(to dir: URL) throws {
-        let engine = PixelEngine()
-        let start = Date(timeIntervalSince1970: 1_800_000_000)
-        var town = TownState(key: TownState.demoKey, now: start)
-        // One capture of a document names the town's trade (a three-minute bookstore). All the rest come from
-        // unlisted apps, for a reproducible timeline of 23 one-minute houses.
-        func shots(_ category: ContentCategory, _ count: Int) -> [CaptureFeatures] {
-            (0..<count).map { TownState.demoShots[$0 % 10] }.map {
-                CaptureFeatures(colors: $0.colors, x: $0.x, y: $0.y, area: 0.05, shares: [category: 1])
-            }
+        _ = NSApplication.shared
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let store = FileManager.default.temporaryDirectory.appendingPathComponent("sprout-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: store) }
+        let noon = Calendar.current.startOfDay(for: Date()).addingTimeInterval(12 * 3600)
+
+        /// `houses` cottages with a shop after every fourth, all finished, and `newcomers` residents who moved in today.
+        func town(_ buildings: Int, newcomers: Int, hours: Double) -> TownState {
+            var town = TownState(key: TownState.demoKey, now: noon - 40 * 86400)
+            let trades: [ContentCategory] = [.document, .code, .table, .chat]
+            town.capture((0..<buildings).map { n in
+                let look = TownState.demoShots[n % 10]
+                return CaptureFeatures(colors: look.colors, x: look.x, y: look.y, area: [0.05, 0.2, 0.6][n % 3],
+                                       shares: [n % 5 == 4 ? trades[n / 5 % 4] : .other: 1])
+            }, at: town.clock)
+            town.tick(at: noon - 60)
+            town.record(.arrivals(newcomers), at: noon - 60)
+            town.record(.work(hours * 3600), at: noon - 60)
+            town.record(.rest(25 * 60), at: noon - 60)
+            for _ in 0..<12 { town.record(.capture, at: noon - 60) }
+            for _ in 0..<48 { town.record(.material, at: noon - 60) }
+            for _ in 0..<86 { town.record(.switched, at: noon - 60) }
+            town.tick(at: noon)
+            return town
         }
-        town.capture(shots(.document, 1) + shots(.other, 23), at: start)
-        func render(_ name: String, _ state: TownState, dusk: Bool = false) throws {
-            let url = dir.appendingPathComponent(name + ".png")
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let image = engine.frame(state, at: state.clock, width: 512, height: 320, dusk: dusk,
-                                     reduceMotion: false, speed: state.speed)
-            guard let cg = TownView.cgImage(image),
-                  let target = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)
-            else { throw CocoaError(.fileWriteUnknown) }
-            CGImageDestinationAddImage(target, cg, nil)
-            guard CGImageDestinationFinalize(target) else { throw CocoaError(.fileWriteUnknown) }
+
+        func shoot(_ name: String, _ state: TownState, open: Bool = false, dusk: Bool = false, editing: Bool = false,
+                   everyone: Bool = false, resting: Bool = false, size: CGSize = CGSize(width: 1512, height: 982)) throws {
+            let model = TownModel(url: store.appendingPathComponent(name + ".json")) { state }
+            model.journalOpen = open
+            model.showEveryone = everyone
+            model.resting = resting
+            model.tracked = true
+            let now = dusk ? noon + 8 * 3600 : noon
+            let view = TownView(desktop: true, recordingClock: { now }, town: { model })
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.contentView = view
+            if editing { view.setEditing(true) {} }
+            window.layoutIfNeeded()
+            view.renderFrame()
+            window.displayIfNeeded()
+            CATransaction.flush()
+            guard let pixels = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw CocoaError(.fileWriteUnknown) }
+            view.cacheDisplay(in: view.bounds, to: pixels)
+            guard let png = pixels.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+            try png.write(to: dir.appendingPathComponent(name + ".png"))
         }
-        for (name, offset) in [("clearing", 479.3), ("merge", 839.3), ("manor", 1559.3)] {
-            for i in 0..<150 {
-                town.advance(to: start + offset + Double(i) / 15)
-                try render(String(format: "%@/f%03d", name, i), town)
-            }
-        }
-        town.advance(to: start + 1580)
-        for land in [Land.river, .hill] {
-            guard town.select(land) else { throw CocoaError(.fileReadCorruptFile) }
-            town.capture(shots(land == .river ? .table : .code, land == .river ? 10 : 7), at: town.clock)
-            town.advance(to: town.clock + 2400)
-        }
-        for land in Land.allCases {
-            town.select(land)
-            try render(land.rawValue, town)
-            try render(land.rawValue + "-dusk", town, dusk: true)
-        }
-        town.setSpeed(.quadruple, at: town.clock)
-        town.capture(shots(.media, 100), at: town.clock)
-        town.tick(at: town.clock + 0.30)
-        try render("queue", town)
+
+        for count in [1, 6, 14, 40] { try shoot("town-\(count)", town(count, newcomers: 0, hours: 1), open: count == 6) }
+        for hours in [0, 4, 8] { try shoot("hours-\(hours)", town(100, newcomers: 0, hours: Double(hours))) }
+        let grown = town(100, newcomers: 70, hours: 5)
+        try shoot("landmarks-open", grown, open: true)
+        try shoot("landmarks-folded-warning", grown)
+        try shoot("landmarks-dusk", grown, dusk: true)
+        try shoot("resting", grown, resting: true)
+        try shoot("everyone", grown, everyone: true)
+        try shoot("editing", grown, open: true, editing: true, size: CGSize(width: 1280, height: 800))
+        try shoot("window", grown, size: CGSize(width: 940, height: 595))
+        try shoot("wide", grown, size: CGSize(width: 1920, height: 720))
     }
 }

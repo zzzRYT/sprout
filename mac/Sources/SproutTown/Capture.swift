@@ -248,7 +248,7 @@ public extension TownState {
             return seconds
         }
         // The engine's own run would hand over this long after its start.
-        return Delivery(start: clock.addingTimeInterval(seconds - handoff), count: count, target: index, quiet: true)
+        return Delivery(start: clock.addingTimeInterval(seconds - handoff), count: count, target: buildings.count > index ? index : nil, quiet: true)
     }
 
     /// Many captures at once, without flights: example towns, tests and the growth simulation.

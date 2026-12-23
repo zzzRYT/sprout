@@ -55,7 +55,7 @@ final class WallpaperEditor: NSStackView {
         cancel.action = #selector(clear)
         confirm.action = #selector(approve)
         finish.action = #selector(endEditingMode)
-        let speed = NSHostingView(rootView: SpeedControls(town: town))
+        let speed = FirstClickHost(rootView: SpeedControls(town: town))
         [label, cancel, confirm, speed, finish].forEach { addArrangedSubview($0) }
         clear()
     }
@@ -104,4 +104,9 @@ final class WallpaperEditor: NSStackView {
     }
 
     @objc private func endEditingMode() { exit() }
+}
+
+/// The wallpaper's window never becomes key, so every click there is a first click.
+final class FirstClickHost<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

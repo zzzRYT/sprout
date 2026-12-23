@@ -1,13 +1,18 @@
 /* Sprout Mac town engine. Swift owns the rules, the clock and the saved town; this file lays the saved
- * buildings (kind, size, seed, lot, start) onto the generator's streets and returns palette-index frames.
+ * buildings (kind, size, seed, lot, start) onto the lanes (lanes.js), or onto the original streets below when a
+ * saved town does not fit them, and returns palette-index frames.
  * pixelgen.js, scenes.js and flight.js come from the art study (np-sprout-pixelgen2); see flight.js for its patch. */
 (function (root) {
   'use strict';
   const P = root.PixelGen, S = root.Scenes, F = root.Flight, Life = root.TownLife;
   const LINE = 44, PASSAGES = [3, 9, 11, 15], PLAZA = [120, 120, 0];
+  const lanes = root.Lanes;
+  let legacy = false, slots = [], far = new Set();
+  const addresses = n => slots.slice(0,n).map(s => lanes.lots[s]);
+  const streetAt = n => legacy ? line(n) : lanes.lines[n];
   const FLIGHT = 'comet';
 
-  // Street lines nearest first. The first 16 are the art study's town square (same ids, so arches and lamps
+  // The original streets, nearest first. The first 16 are the art study's town square (same ids, so arches and lamps
   // match); after those the town grows back toward the horizon one diagonal of blocks (i + j = -1, -2, ...) at a
   // time, keeping to blocks the 512 px canvas shows across (|i - j| <= 2).
   const LINES = [];
@@ -47,7 +52,12 @@
 
   // Use the actual 1.5x frontages and the first generation on each lot.
   // Never reserve speculative space at the open end of a street.
-  function mergeSite(lots, kinds) {
+  function mergeSite(old, lots, kinds) {
+    if (!old) {
+      const at = [];
+      lots.forEach(d => { at[d.slot] = d; });
+      return lanes.mergeSite(at,kinds);
+    }
     const rows = Array.from({length: 14}, () => []), placed = place(lots);
     placed.forEach(({line: li, x, width}, i) => {
       if (li < rows.length) rows[li].push({ ...lots[i], x, width });
@@ -144,11 +154,14 @@
       const other = history.at(-1);
       if (m !== n && (d.through ? other.demolition != null && other.demolition <= d.frozen : list[m].gone)) continue;
       const b = lotDesign({history});
+      if (!legacy) lanes.adapt(b,E.placed[m]);
       b.uid = m + 1;
       row.push({ n: m, b, x: E.placed[m].x, front: L.front });
     }
     P.adapt(row, { gh: 24, fh: 19 });
-    row.at(-1).b.corner = true;
+    const end = lanes.lines[E.placed[n].line];
+    // In the lanes only some back rows turn their last house to the side street.
+    row.at(-1).b.corner = legacy || (end.row === 1 && end.id % 3 === 0);
     const [a, b] = row;
     if (L.passage && b && a.n === members[0] && b.n === members[1] &&
         b.x > a.x + a.b.w && a.b.nf > 1) {
@@ -159,13 +172,18 @@
   }
 
   function bake(li, members, list) {
-    const L = line(li), old = E.lines[li], items = members.map(n => designAt(n, members, list, L));
+    const L = streetAt(li), old = E.lines[li], items = members.map(n => designAt(n, members, list, L));
     const gone = new Set(old ? old.items.flatMap(it => it.pieces.concat(it.rubble)) : []);
     E.sc.pieces = E.sc.pieces.filter(p => !gone.has(p));
     for (const it of items) {
       it.X = L.front === 'px' ? L.S - it.b.d : it.x;
       it.Y = L.front === 'px' ? it.x : L.S - it.b.d;
-      if (li >= 14) S.hillside(E.sc, it, li, L);
+      if (!legacy) {
+        it.b.lod = it.lod = 0;
+        it.pieces = P.buildPieces(it.b,it.X,it.Y,{front:it.front,lod:0});
+        for (const p of it.pieces) p.scale = it.b.scale;
+        E.sc.add(it.pieces);
+      } else if (li >= 14) S.hillside(E.sc, it, li, L);
       else S.addItem(E.sc, it, E.T);
       it.rubble = [];
       if (list[it.n].demolition != null || list[it.n].merge != null) {
@@ -181,11 +199,21 @@
     return [...gone, ...items.flatMap(it => it.pieces)];
   }
 
-  function sceneKey(o) {
-    return [o.W,o.H,o.time,o.townSeed,o.land,o.clearing.filter(v=>v===1).length,JSON.stringify(landmarks)].join('|');
+  // Blocks with a building on them. An emptied lot beyond the end of its landmark's block opens no street of its own.
+  function openBlocks(o) {
+    const ids = new Set([12]);
+    addresses(o.buildings.length).forEach((p,n) => {
+      if (!far.has(n) || o.buildings[n].merge == null) ids.add(lanes.lines[p.line].id);
+    });
+    return ids;
   }
 
-  function setup(o) {
+  function sceneKey(o) {
+    const blocks = legacy ? '' : [...openBlocks(o)].join();
+    return [legacy,blocks,o.W,o.H,o.time,o.townSeed,o.land,o.clearing.filter(v=>v===1).length,JSON.stringify(landmarks)].join('|');
+  }
+
+  function originalScene(o) {
     const { sc, T } = S.town({ seed: o.townSeed, n: 0, time: o.time, W: o.W, H: o.H });
     // Keep the square and its two approach roads in view on a 320px canvas.
     sc.oy = 72 + Math.round((o.H - 320) / 2);
@@ -200,7 +228,12 @@
       sc.staticSprites.push({ type: 'tree', x: (depth + dx) / 2, y: (depth - dx) / 2, z: 0,
         r: rnd.int(2, 4), h: rnd.int(2, 4), kind: 'fir', bias: 1 });
     }
-    E = { landmarks: landmarks.map(d => root.LandmarkArt.build(sc,d,line)), key: sceneKey(o), sc, T, rr: null, lines: [], items: [], sites: [], keys: [], placed: [], flights: new Map(),
+    sc.fields = lanes.fields(sc);
+    return { sc, T };
+  }
+  function setup(o) {
+    const { sc, T } = legacy ? originalScene(o) : { sc:lanes.landscape(o,landmarks,openBlocks(o)) };
+    E = { landmarks: landmarks.map(d => root.LandmarkArt.build(sc,d,streetAt)), key: sceneKey(o), sc, T, rr: null, lines: [], items: [], sites: [], keys: [], placed: [], flights: new Map(),
       trees: sc.staticSprites.filter(s => s.type === 'tree' && s.x + s.y > 12),
       fixed: sc.staticSprites.filter(s => s.type !== 'tree') };
   }
@@ -217,7 +250,7 @@
     const layout = list.map(signature).join(',');
     if (!fresh && E.layout === layout) return;
     E.layout = layout;
-    E.placed = place(list.map(d => d.history[0]));
+    E.placed = legacy ? place(list.map(d => d.history[0])) : addresses(list.length);
     const byLine = [];
     E.placed.forEach((p, n) => (byLine[p.line] = byLine[p.line] || []).push(n));
     const touched = [];
@@ -230,10 +263,15 @@
     const inLot = s => E.items.some(it => it && s.x > it.X - 1 && s.x < it.X + (it.front === 'px' ? it.b.d : it.b.w) + 1.5
       && s.y > it.Y - 1 && s.y < it.Y + (it.front === 'px' ? it.b.w : it.b.d) + 1.5);
     E.static = E.fixed.concat(E.trees.filter(s => !inLot(s)));
+    E.pixels = null;
     // A simultaneous order on another street must not swallow this
     // street's animation invalidation before the per-frame pass.
     for (let n = 0; n < list.length; n++) if (E.keys[n] == null) state(n, list[n], o);
-    if (fresh) { E.rr = P.render(E.sc); P.post(E.sc, E.rr, { sprites: false }); return; }
+    if (fresh) {
+      // Landmarks take their state first, or each one is baked again right after the whole canvas.
+      for (const it of E.landmarks) landmarkState(it, list, o);
+      E.rr = P.render(E.sc); P.post(E.sc, E.rr, { sprites: false }); return;
+    }
     for (const pcs of touched) redraw(region(pcs, 60));
   }
 
@@ -274,7 +312,7 @@
       // Enter from the cross street nearest this door. The old diagonal
       // from the plaza would send workers through a whole block of houses.
       const along = it.front === 'py' ? 0 : 1;
-      const street = line(E.placed[n].line);
+      const street = streetAt(E.placed[n].line);
       site.from = site.to.slice();
       site.from[along] = it.lod === 2 ? site.to[along] + 10 :
         street.start + (site.to[along] < street.start + 22 ? -2 : 47);
@@ -288,6 +326,12 @@
     S.siteFrame(site, now, 1, E.sc, still);
     const key = now < site.t0 ? 'hidden' : it.pieces.some(p => p.anim) ? 't' + now : site.steps.filter(s => site.stepT[s] <= now).join('.');
     return change(n, key);
+  }
+  function landmarkState(it, list, o) {
+    const d = it.d, replaced = d.demolition != null && !d.consumed.every(id => list.some(b => b.serial === id));
+    const key = root.LandmarkArt.frame(it, E.sc, o, replaced), changed = it.key !== key;
+    it.key = key;
+    return changed;
   }
   function change(n, key) {
     if (E.keys[n] === key) return false;
@@ -360,7 +404,8 @@
 
   function pick(x, y) {
     if (!E || x < 0 || x >= E.rr.W || y < 0 || y >= E.rr.H) return 0;
-    const i = y * E.rr.W + x;
+    if (x>=E.width || y>=E.height) return 0;
+    const i = Math.floor((y+.5)*E.scale)*E.rr.W + Math.floor((x+.5)*E.scale);
     if (E.rr.ghost[i]) return 0;
     const id = E.rr.bid[i];
     if (id < -1) return E.landmarks.find(it => it.b.uid === id && it.selectable)?.d.serial || 0;
@@ -397,15 +442,18 @@
   let ledger = [], landmarks = [], neighbours = [];
   function frame(json) {
     const o = JSON.parse(json), now = o.now;
-    if (o.buildings) { ledger = o.buildings; landmarks = o.landmarks; neighbours = o.neighbours; }
+    const scale = Math.max(1,o.canvas[0]/o.W,o.canvas[1]/o.H), width=o.W,height=o.H;
+    o.W=Math.ceil(o.W*scale); o.H=Math.ceil(o.H*scale);
+    if (o.buildings) { legacy = o.legacy; slots = o.slots; far = new Set(o.far); ledger = o.buildings; landmarks = o.landmarks; neighbours = o.neighbours; }
     const list = o.buildings = occupants(ledger, now, o.reduce);
     o.townSeed += {valley:0,river:5923,hill:10331}[o.land];
     if (o.replay) o.replay.free = [];
     sync(o);
+    E.scale=scale; E.width=width; E.height=height;
     E.selectable = list.map(d => d.selectable ? d.serial : 0);
     const sc = E.sc;
     const t = o.reduce ? 0 : Math.max(0, now);
-    sc.sprites = E.static.slice();
+    sc.sprites = [];
     sc.frame = Math.floor(t * 8);
     const busy = new Set();
     for (let n = 0; n < list.length; n++) {
@@ -421,30 +469,26 @@
     for (const it of E.landmarks) {
       const d = it.d;
       it.selectable = d.demolition == null && now >= d.end;
-      const replaced = d.demolition != null && !d.consumed.every(id => list.some(b => b.serial === id));
-      const key = root.LandmarkArt.frame(it,sc,o,replaced);
-      if (it.key !== key) {
-        it.key = key;
-        redraw(region(it.pieces,it.top));
-      }
+      if (landmarkState(it,list,o)) redraw(region(it.pieces,it.top));
       if (now >= d.start && now < d.end) busy.add(o.population-1);
     }
-    root.Territory.clearing(sc,o,t);
-    if (o.clearing.some(p => p>0 && p<1)) {
-      for (let i=o.population-1; i>=0; i--) if (!busy.has(i)) { busy.add(i); break; }
-    }
-    Life.walk(sc, o.townSeed, t, Math.min(48,o.population), busy);
-    Life.fountain(sc, t);
+    if (legacy) {
+      root.Territory.clearing(sc,o,t);
+      Life.walk(sc,o.townSeed,t,o.everyone?o.population:Math.min(48,o.population),busy);
+      Life.fountain(sc,t);
+    } else lanes.life(sc,o,t,busy);
     Life.gauges(sc);
     const buf = E.rr.final.slice();
     Life.ambience(sc, E.rr, buf, t);
-    root.Territory.distant(sc,E.rr,buf,o,neighbours,t);
+    sc.fields(E.rr,buf,o.ripeness);
+    if (legacy) root.Territory.distant(sc,E.rr,buf,o,neighbours,t);
+    P.paintFixed(E.pixels ??= P.fixedPixels(sc, E.rr, E.static), E.rr, buf);
     P.overlay(sc, E.rr, buf);
     if (o.highlight) highlight(buf, o.highlight);
     for (const f of o.flights) flightFrame(buf, f, o);
     if (o.speed) {
       const { line, px } = F.painter(buf, sc.w, sc.h);
-      const x = sc.w - 31, y = 18;
+      const x = 10, y = 18;
       for (let j = -5; j <= 5; j++) {
         const inset = Math.abs(j) === 5 ? 2 : 0;
         line(x+inset, y+j, x+21-inset, y+j, j === 5 ? 's' : 'i');
@@ -454,7 +498,11 @@
       P.text(buf, sc.w, sc.h, x+12, y-2, o.speed+'X', P.C('cream', 4));
     }
     for (const k of E.flights.keys()) if (!o.flights.some(f => f.start === k)) E.flights.delete(k);
-    return buf;
+    if (scale===1) return buf;
+    const small=new Uint8Array(width*height);
+    for(let y=0;y<height;y++) for(let x=0;x<width;x++)
+      small[y*width+x]=buf[Math.floor((y+.5)*scale)*o.W+Math.floor((x+.5)*scale)];
+    return small;
   }
 
   // Same seed, square, lot and build clock as the 30× construction study.
@@ -470,5 +518,7 @@
   function palette() { return P.RGB; }
   function handoff(kind, count) { return F.plan(FLIGHT, kind, count, [0, 0], [0, 0]).handoff; }
 
-  root.SproutEngine = { mergeSite, frame, sprite, pick, site: landingAt, squareFrame, palette, handoff, place, line: n => Object.assign({}, line(n)) };
+  root.SproutEngine = { mergeSite, frame, sprite, pick, site: n => landingAt(n).map(v=>Math.floor(v/E.scale)), squareFrame, palette, handoff,
+    place: (list,at) => at ? at.map(s => lanes.lots[s]) : place(list), plan: lanes.plan,
+    line: (n,old) => old ? line(n) : lanes.lines[n] };
 })(this);

@@ -110,7 +110,7 @@ public struct Landmark: Codable, Equatable {
         ordered = time
         start = time + Rules.collapseDuration + Double(consumed.count - 1) * Rules.collapseSpacing
         end = start + [5.0, 6.5, 8.0][type.size.rawValue]
-        artVersion = "landmarks-1"
+        artVersion = site.version ?? "landmarks-1"
         var hash = SHA256()
         hash.update(data: key)
         hash.update(data: Data("\(serial)|\(type.rawValue)|\(artVersion)".utf8))
@@ -120,17 +120,48 @@ public struct Landmark: Codable, Equatable {
 }
 
 struct MergeSite: Decodable {
+    let version: String?
     let type: LandmarkKind
     let lines: [Int]
     let x: Double
     let consumed: [Int]
 }
 
+/// Where the saved lots of one land stand in the lanes (JS/lanes.js).
+struct LanePlan: Decodable {
+    struct Move: Decodable {
+        let lines: [Int]
+        let x: Double
+    }
+    static let lots = 114
+    /// Address of each lot, in the order the lots were first built on.
+    let slots: [Int]
+    /// Landmarks merged on the streets of 0.4, by serial.
+    let moved: [Int: Move]
+    /// Lots a landmark stands on beyond the end of its new block, at the far end of the town.
+    let far: [Int]
+}
+
 extension TownState {
+    /// nil when a saved town is too large, or was rebuilt too irregularly, for the lanes. It keeps its original streets.
+    func lanePlan(_ region: Land) -> LanePlan? {
+        let lots = buildings.lazy.filter { $0.land == region && $0.generation == nil }.map(\.lot)
+        guard lots.count <= LanePlan.lots else { return nil }
+        let old = monuments.filter { $0.land == region && $0.artVersion == "landmarks-1" }
+        guard !old.isEmpty else { return LanePlan(slots: Array(lots.indices), moved: [:], far: []) }
+        let order = Dictionary(uniqueKeysWithValues: lots.enumerated().map { ($1, $0) })
+        return PixelEngine.lanePlan(lots: order.count, monuments: old.map { lm in
+            ["serial": lm.serial, "type": lm.type.rawValue, "size": lm.type.size.label, "version": lm.artVersion,
+             "lots": lm.consumed.compactMap { order[buildings[$0 - 1].lot] }]
+        })
+    }
+
     public var land: Land { selectedLand ?? .valley }
     public var monuments: [Landmark] { landmarks ?? [] }
     public var projects: [Clearing] { clearings ?? [] }
     public var openLands: [Land] {
+        if let preservedTravel { return preservedTravel ? Land.allCases : [.valley] }
+        if selectedLand != nil && selectedLand != .valley || buildings.contains(where: { $0.land != .valley }) { return Land.allCases }
         guard let bridge = projects.last, bridge.project == .bridge, bridge.end <= clock,
               monuments.contains(where: { $0.type.size >= .m && $0.end <= clock }) else { return [.valley] }
         return Land.allCases
@@ -156,13 +187,6 @@ extension TownState {
     // Public works run alongside the ordinary FIFO. They use a spare resident
     // and never count as an extra completion or create a migration feedback loop.
     mutating func develop(at t: Date) {
-        if population >= 2 && projects.isEmpty {
-            clearings = [Clearing(project: .forest, start: t)]
-        }
-        if population >= 3 && projects.count == 1 {
-            let start = max(t, projects[0].end)
-            clearings?.append(Clearing(project: .bridge, start: start))
-        }
         guard population >= 3 else { return }
         if landmarks == nil { landmarks = [] }
         guard monuments.last.map({ $0.end <= t }) ?? true else { return }

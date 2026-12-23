@@ -107,7 +107,7 @@ public enum TownSpeed: Int, CaseIterable, Codable {
 /// One persisted town: tallies, buildings and the construction clock (§3–§5).
 public struct TownState: Codable {
     public let key: Data
-    /// Captures received so far. Each orders one building.
+    /// Captures submitted to the town, including those received at capacity.
     public private(set) var accepted = 0
     /// Settled captures per kind of content, by the building it orders; the leading one styles later landmarks.
     public private(set) var perKind: [BuildingKind: Int] = [:]
@@ -117,7 +117,10 @@ public struct TownState: Codable {
     var clearings: [Clearing]?
     var selectedLand: Land?
     public private(set) var built = 0
-    public private(set) var population = 1
+    public internal(set) var population = 1
+    public internal(set) var journal: Journal?
+    public static let limit = 100
+    var preservedTravel: Bool?
     public private(set) var clock: Date
     // Older saves used the same timeline for the town and the wall clock.
     // Advance the shared simulation once, even with several displays.
@@ -154,9 +157,11 @@ public struct TownState: Codable {
     mutating func take(_ shots: [CaptureFeatures], at now: Date, handoff: (BuildingKind) -> TimeInterval) {
         advance(to: now)
         var lots = availableLots()
-        for shot in shots {
+        let remaining = vacancies
+        for (i, shot) in shots.enumerated() {
             accepted += 1
             if shot.countsForIdentity { perKind[shot.category.kind, default: 0] += 1 }
+            guard i < remaining else { continue }
             let plan = CaptureFeatures.blend(shot)
             appendOrder(plan.kind, plan.tier, delivery: handoff(plan.kind), look: plan.look, position: plan.position,
                         pending: shot.awaitsText, lots: &lots)
@@ -210,6 +215,12 @@ public struct TownState: Codable {
             buildings[i].demolition = time
         }
         return true
+    }
+
+    /// How many more buildings the shown land can take: at most `limit` standing or on order, each on an address of its own.
+    public var vacancies: Int {
+        let addresses = buildings.lazy.filter { $0.land == land && $0.generation == nil }.count
+        return max(0, min(Self.limit - occupied, availableLots().free.count + max(0, LanePlan.lots - addresses)))
     }
 
     // Resolve available addresses once per run of captures, not once per order.
@@ -318,7 +329,7 @@ public struct TownState: Codable {
     /// at the moment a slot frees. A clock that moved backwards never rewinds progress (§5.3).
     public mutating func advance(to now: Date) {
         freezeLegacyBuildings()
-        if (population >= 2 && clearings == nil) || (population >= 3 && landmarks == nil) { develop(at: clock) }
+        if population >= 3 && landmarks == nil { develop(at: clock) }
         startQueued(at: clock)
         while true {
             let active = workers
@@ -350,6 +361,10 @@ public extension TownState {
             if (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["tierBuckets"] != nil {
                 town.accepted = 0
                 town.perKind = [:]
+            }
+            // Lands opened before one town became the rule stay open; no new ones do.
+            if town.preservedTravel == nil {
+                town.preservedTravel = town.openLands.count > 1
             }
             return town
         }

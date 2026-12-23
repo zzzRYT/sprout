@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import SproutTown
 
 /// Holds one persisted town and advances its construction clock.
@@ -34,13 +35,12 @@ final class TownModel: ObservableObject {
     var notify: ((String) -> Void)?
     private(set) var latestNews: String?
     private struct Milestones: Equatable {
-        let built, scheduled, mergers, completed, lands, cleared: Int
+        let built, scheduled, mergers, completed: Int
     }
 
     private var milestones: Milestones {
         Milestones(built: state.built, scheduled: state.scheduled.count, mergers: state.monuments.count,
-                   completed: state.monuments.filter { $0.end <= state.clock }.count,
-                   lands: state.openLands.count, cleared: state.projects.filter { $0.end <= state.clock }.count)
+                   completed: state.monuments.filter { $0.end <= state.clock }.count)
     }
 
     func visit(_ land: Land) {
@@ -54,10 +54,23 @@ final class TownModel: ObservableObject {
 
     var landNews: String {
         if let latestNews { return latestNews }
-        if state.projects.isEmpty { return "주민 2명이 모이면 숲을 개간해요." }
-        if state.projects.count == 1 { return "주민 3명이 모이면 다리를 놓고 이웃집을 합쳐요." }
-        if state.openLands.count == 1 { return "중형 이상 랜드마크가 완성되면 새 지역이 열려요." }
-        return "새 발주는 선택한 지역에 배정돼요."
+        if state.vacancies == 0 { return "마을이 가득 찼어요. 철거하면 다시 지을 수 있어요." }
+        return "건물 \(state.occupied)/\(TownState.limit)채 · 완공된 굴뚝집 한 채에 한 명이 살아요."
+    }
+
+    @Published var resting = false
+    @Published var showEveryone = false
+    @Published var journalOpen = false { didSet { journalToggled?(journalOpen) } }
+    var journalToggled: ((Bool) -> Void)?
+    /// Whether today's activity reaches this town, and whether the Trash can be counted.
+    @Published var tracked = false
+    @Published var trashUnavailable = false
+
+    func record(_ event: TownState.Activity?, at date: Date) {
+        tick(date)
+        guard state.record(event, at: date) else { return }
+        save()
+        objectWillChange.send()
     }
 
     private let url: URL
@@ -73,16 +86,14 @@ final class TownModel: ObservableObject {
     /// Publishes only when a building started or finished, not on every animation frame.
     func tick(_ now: Date = Date()) {
         let before = milestones
+        let newDay = state.journal.map { $0.day != Rules.daySerial(now, calendar: .current) } ?? false
+        if newDay { state.record(nil, at: now) }
         state.tick(at: now, holding: holding)
         deliveries.removeAll { d in state.clock.timeIntervalSince(d.start) > 10 && d.target.map { state.buildings[$0].done } ?? true }
         let after = milestones
-        guard before != after else { return }
-        if before.lands < after.lands {
-            latestNews = "다리가 열렸어요. 강 건너 나루와 언덕 너머로 떠날 수 있어요."
-        } else if let lm = state.monuments.last, before.mergers != after.mergers || before.completed != after.completed {
+        guard newDay || before != after else { return }
+        if let lm = state.monuments.last, before.mergers != after.mergers || before.completed != after.completed {
             latestNews = lm.end <= state.clock ? "\(lm.name) 완공!" : "이웃 \(lm.consumed.count)채를 합쳐 \(lm.name)을 지어요."
-        } else if let project = state.projects.last, project.start <= state.clock && project.end > state.clock {
-            latestNews = "\(project.title) 공사를 시작했어요."
         } else {
             latestNews = nil
         }
@@ -93,14 +104,15 @@ final class TownModel: ObservableObject {
 
     /// One capture, one building, started when its picture reaches the lot `seconds` from now.
     /// Only the derived features arrive here.
-    func capture(_ shot: CaptureFeatures, arrivingAfter seconds: TimeInterval) -> Building {
+    func capture(_ shot: CaptureFeatures, arrivingAfter seconds: TimeInterval) -> Building? {
         objectWillChange.send()
         tick()
         // The picture travels on the wall clock, the town counts in its own.
         let delivery = state.capture(shot, at: state.clock, arrivingAfter: seconds * Double(effectiveSpeed.rawValue), timedBy: Self.timing)
-        deliveries.append(delivery)
         save()
-        return state.buildings[delivery.target!]
+        guard let target = delivery.target else { return nil }
+        deliveries.append(delivery)
+        return state.buildings[target]
     }
 
     /// The capture behind building `serial` has had its text read. Returns the building if that changed it.
@@ -190,13 +202,14 @@ final class TownView: NSView {
     private let desktop: Bool
     private var tracking: NSTrackingArea?
     private(set) var editor: WallpaperEditor?
+    private(set) var journal: FirstClickHost<WorkJournal>?
     private var canvasSize = CGSize.zero
     private let tutorial: Bool
     private let recordingClock: (() -> Date)?
     private func clock() -> Date { recordingClock?() ?? Date() }
 
     func setEditing(_ enabled: Bool, exit: @escaping () -> Void) {
-        setAccessibilityElement(!enabled)
+        setAccessibilityElement(!enabled && journal == nil)
         editor?.removeFromSuperview()
         editor = nil
         if let tracking { removeTrackingArea(tracking) }
@@ -212,10 +225,11 @@ final class TownView: NSView {
             editor = bar
             addSubview(bar)
             bar.translatesAutoresizingMaskIntoConstraints = false
+            let centred = bar.centerXAnchor.constraint(equalTo: centerXAnchor)
+            centred.priority = .defaultHigh
             NSLayoutConstraint.activate([
-                bar.centerXAnchor.constraint(equalTo: centerXAnchor),
-                bar.topAnchor.constraint(equalTo: topAnchor, constant: 44)
-            ])
+                centred, bar.topAnchor.constraint(equalTo: topAnchor, constant: 44)
+            ] + (journal.map { [bar.trailingAnchor.constraint(lessThanOrEqualTo: $0.leadingAnchor, constant: -8)] } ?? []))
             let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .inVisibleRect, .activeAlways],
                                       owner: self, userInfo: nil)
             addTrackingArea(area)
@@ -233,7 +247,7 @@ final class TownView: NSView {
     // Invert the exact displayed layer rectangle, including integer fit,
     // backing scale, cropped edge pixels and AppKit's bottom-left origin.
     func point(at location: CGPoint, click: Bool = false) {
-        guard let editor, !editor.frame.contains(location), content.frame.contains(location) else { return }
+        guard let editor, journal?.frame.contains(location) != true, !editor.frame.contains(location), content.frame.contains(location) else { return }
         let hit = building(at: location)
         let before = editor.highlight
         editor.hover(hit)
@@ -270,7 +284,17 @@ final class TownView: NSView {
         content.magnificationFilter = .nearest
         content.minificationFilter = .nearest
         layer?.addSublayer(content)
-        setAccessibilityElement(true)
+        if !tutorial {
+            let panel = FirstClickHost(rootView: WorkJournal(town: town()))
+            journal = panel
+            panel.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(panel)
+            NSLayoutConstraint.activate([
+                panel.topAnchor.constraint(equalTo: topAnchor, constant: desktop ? 42 : 8),
+                panel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8)
+            ])
+        }
+        setAccessibilityElement(tutorial)
         setAccessibilityRole(.image)
         NotificationCenter.default.addObserver(self, selector: #selector(reschedule), name: .NSProcessInfoPowerStateDidChange, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(reschedule),
@@ -337,7 +361,6 @@ final class TownView: NSView {
         if reduceMotion { return 1 }
         let model = town(), now = model.gameTime(at: clock())
         let developing = model.state.monuments.contains { now < ($0.demolition ?? $0.end) + Rules.collapseDuration }
-            || model.state.projects.contains { now < $0.end }
         let busy = developing || model.deliveries.contains(where: { now.timeIntervalSince($0.start) < 4 }) || model.state.scheduled.contains { building in
             if let date = building.demolition { return now.timeIntervalSince(date) < Rules.collapseDuration }
             if let end = building.end { return now.timeIntervalSince(end) < 1 }
@@ -351,14 +374,14 @@ final class TownView: NSView {
         guard let window, bounds.width >= 1, bounds.height >= 1 else { return }
         let backing = window.backingScaleFactor
         let pw = Int(bounds.width * backing), ph = Int(bounds.height * backing)
-        let fit = PixelEngine.fit(physicalWidth: pw, physicalHeight: ph)
         let model = town()
         let wall = clock()
         model.tick(wall)
+        let fit = PixelEngine.fit(model.state, physicalWidth: pw, physicalHeight: ph)
         let now = model.gameTime(at: presentation ?? wall)
         let frame = engine.frame(model.state, deliveries: model.deliveries, at: now, width: fit.width, height: fit.height,
                                  dusk: PixelEngine.isDusk(wall), reduceMotion: reduceMotion, highlight: editor?.highlight,
-                                 speed: model.effectiveSpeed)
+                                 speed: model.effectiveSpeed, everyone: model.showEveryone, resting: model.resting)
         canvasSize = CGSize(width: fit.width, height: fit.height)
         let w = fit.width * fit.scale, h = fit.height * fit.scale
         CATransaction.begin()
