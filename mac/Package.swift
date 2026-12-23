@@ -7,9 +7,10 @@ let package = Package(
     products: [
         .executable(name: "Sprout", targets: ["SproutMac"]),
     ],
+    dependencies: [.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.1")],
     targets: [
         .target(name: "SproutTown", resources: [.copy("JS"), .copy("SyntheticPrints.archive")]),
-        .executableTarget(name: "SproutMac", dependencies: ["SproutTown"], resources: [.copy("JournalArt")]),
+        .executableTarget(name: "SproutMac", dependencies: ["SproutTown", "Sparkle"], resources: [.copy("JournalArt")]),
         .testTarget(name: "SproutTownTests", dependencies: ["SproutTown", "SproutMac"],
                     resources: [.copy("Fixtures"), .copy("SyntheticExpenses.png")]),
     ]
