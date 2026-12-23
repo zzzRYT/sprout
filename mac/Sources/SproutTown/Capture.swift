@@ -282,7 +282,14 @@ public extension TownState {
         return Delivery(start: clock.addingTimeInterval(seconds - handoff), count: count, target: buildings.count > index ? index : nil, quiet: true)
     }
 
-    /// Many captures at once, without flights: example towns, tests and the growth simulation.
+    /// Synthetic shots bring their own supplies, leaving the user's balance untouched.
+    mutating func simulateCaptures(_ shots: [CaptureFeatures], at now: Date) {
+        let balance = materials
+        stock = shots.count
+        capture(shots, at: now)
+        stock = balance
+    }
+
     mutating func capture(_ shots: [CaptureFeatures], at now: Date) {
         take(shots, at: now) { _ in 0 }
     }

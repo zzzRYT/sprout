@@ -83,7 +83,7 @@ struct WorkJournal: View {
                     dashes
                     entry("캡처", "\(today?.captures ?? 0)회", "house", Text("건물 짓기"))
                     dashes
-                    entry("복사·붙여넣기", "\(today?.materials ?? 0)회", "cargo", Text("건축 자재 쌓기"))
+                    entry("복사·붙여넣기", "\(today?.materials ?? 0)회", "cargo", Text("남은 자재 \(town.state.materials)개"))
                     dashes
                     entry("앱 전환", "\(today?.switches ?? 0)회", "walk", Text("주민 이동"))
                     dashes
