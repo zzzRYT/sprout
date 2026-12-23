@@ -155,7 +155,10 @@ extension CGImage {
     }
 
     static func load(_ url: URL) -> CGImage? {
-        CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+        // ImageIO may defer decoding until after the temporary screenshot has been deleted.
+        guard let data = try? Data(contentsOf: url),
+              let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 
     /// A 32×32 RGBA8 thumbnail: all the town's colour analysis ever sees.

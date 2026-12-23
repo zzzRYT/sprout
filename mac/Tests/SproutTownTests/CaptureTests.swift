@@ -509,6 +509,19 @@ final class CaptureToolTests: XCTestCase {
         XCTAssertFalse(model.canUndo)
     }
 
+    func testFrozenCaptureSurvivesTemporaryFileRemoval() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try XCTUnwrap(image(400, 200).png).write(to: file)
+        let frozen = try XCTUnwrap(CGImage.load(file))
+        try FileManager.default.removeItem(at: file)
+
+        let view = OverlayView(image: frozen, mode: .area, candidates: []) { _ in }
+        view.frame = CGRect(x: 0, y: 0, width: 200, height: 100)
+        let cut = try XCTUnwrap(view.crop(CGRect(x: 50, y: 60, width: 100, height: 30)))
+        XCTAssertEqual(pixel(cut, 10, 10), [255, 255, 255])
+    }
+
     func testOverlaySelectionMapsToPixelsAndScreenShare() throws {
         let view = OverlayView(image: image(400, 200), mode: .area, candidates: []) { _ in }
         view.frame = CGRect(x: 0, y: 0, width: 200, height: 100)
