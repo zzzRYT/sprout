@@ -26,3 +26,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: swift test --package-path mac
+      - name: Verify local universal bundle
+        run: |
+          mac/scripts/bundle.sh
+          app=mac/.build/Sprout.app
+          test -x "$app/Contents/Frameworks/Sparkle.framework/Sparkle"
+          otool -l "$app/Contents/MacOS/Sprout" | grep -F '@executable_path/../Frameworks'
+          if plutil -extract SUFeedURL raw "$app/Contents/Info.plist"; then exit 1; fi

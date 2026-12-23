@@ -10,9 +10,14 @@ open mac/.build/Sprout.app      # 마을 창과 메뉴 막대의 집 아이콘
 
 ## 설치와 업데이트
 
-[GitHub Releases](https://github.com/zzzRYT/sprout/releases)에서 **Sprout-macOS.zip**을 내려받아 압축을 푼다. 이전 앱을 종료하고 응용 프로그램 폴더에 새 앱을 넣은 뒤 **우클릭 → 열기**를 선택한다. macOS 15 이상에서 차단되면 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기**를 선택한다. 임시 서명 빌드이므로 업데이트할 때마다 **화면 및 시스템 오디오 녹화**에서 이전 Sprout을 제거하고 새 앱에 다시 권한을 부여한다. 휴지통을 세려고 **전체 디스크 접근**을 허용했다면 그 항목도 똑같이 한다.
+공증된 첫 버전은 [GitHub Releases](https://github.com/zzzRYT/sprout/releases)에서 Sprout-macOS.zip을 받아 응용 프로그램 폴더에 설치한다. 이후 메뉴바의 「업데이트 확인…」을 사용한다. 기존 임시 서명에서 전환할 때 권한을 다시 요청할 수 있다.
 
-릴리스 버전은 `mac/VERSION` 한 곳에서 관리한다. `v` 뒤에 해당 버전을 붙인 태그를 푸시하면 범용 앱을 빌드해 배포한다. 태그와 앱 버전이 다르면 빌드가 중단된다.
+### Mac 릴리스
+
+1. 새 버전으로 mac/VERSION을 올리고 테스트한다. 개인 로그인 키체인에 유효한 Developer ID Application 인증서가 하나 있어야 한다. Sparkle 키체인 계정은 `com.jinjinstar.sprout.mac`이다. 기존 키를 유지한다.
+2. 저장소 루트에서 `mac/scripts/bundle.sh "v$(cat mac/VERSION)"`으로 후보를 만들고 `mac/scripts/release.sh --preview`로 ZIP과 피드 서명을 검증한다. 미리보기는 배포하지 않는다.
+3. 제출 승인 후 개인 팀의 Sprout-Notary 프로필로 `mac/scripts/release.sh --notarize`를 실행한다. 공증과 staple, Gatekeeper 검증을 거쳐 최종 ZIP과 피드를 다시 서명한다.
+4. 배포 승인 후 같은 커밋의 버전 태그에 출력된 verified 폴더의 Sprout-macOS.zip과 appcast.xml을 함께 올리고 GitHub Release를 Latest로 지정한다. 태그만으로는 배포되지 않는다. 피드는 latest/download/appcast.xml에서 받고 ZIP은 각 버전의 고정 주소로 받는다. 서명된 XML은 편집하지 않는다.
 
 ## 처음 열 때
 
