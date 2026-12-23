@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sprout — 캡처할 때마다 자라는 마을</title>
+<style>
+body { margin: auto; max-width: 920px; padding: 5vh 6vw; background: #fff9eb; color: #193e33; font: 17px/1.6 system-ui; word-break: keep-all }
+header { display: flex; justify-content: space-between; align-items: center }
+strong { font-size: 24px }
+a { color: #176144; text-underline-offset: 4px }
+h1 { font-size: clamp(32px, 6vw, 60px); line-height: 1.2; letter-spacing: -.05em; margin-bottom: 0 }
+img { display: block; width: 100%; border-radius: 16px; margin: 28px 0 }
+#download { background: #146044; color: white; padding: 14px 22px; border-radius: 12px; text-decoration: none; font-weight: bold }
+#download:not([hidden]) { display: inline-block }
+#notes { white-space: pre-wrap; overflow-wrap: anywhere }
+</style>
+<header><strong>🌱 Sprout</strong><a href="https://github.com/zzzRYT/sprout/releases">GitHub 릴리스 ↗</a></header>
+<main>
+<h1>캡처할 때마다<br>내 마을이 자라요</h1>
+<p>Mac에서 화면을 캡처하고, 조금씩 달라지는 마을을 움직이는 배경화면으로 만나 보세요.</p>
+<div aria-live="polite">
+<p id="status">최신 정식 버전을 확인하고 있어요.</p>
+<a hidden id="download">macOS용 다운로드 ↓</a>
+</div>
+<noscript>다운로드 정보를 보려면 JavaScript를 켜 주세요.</noscript>
+<img src="town.png" alt="들판과 산을 배경으로 붉은 지붕의 집들이 모인 Sprout 마을">
+<section hidden id="release">
+<h2>변경 사항</h2>
+<p id="notes"></p>
+</section>
+</main>
+<script type="module">
+import { latest } from './release.mjs'
+const result = await latest()
+document.querySelector('#status').textContent = result.status
+if (result.url) {
+  const link = document.querySelector('#download')
+  link.href = result.url
+  link.hidden = false
+  document.querySelector('#notes').textContent = result.notes
+  document.querySelector('#release').hidden = false
+}
+</script>
+</html>
