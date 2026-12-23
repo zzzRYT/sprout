@@ -22,7 +22,10 @@ extension TownState {
     public mutating func record(_ event: Activity?, at date: Date, calendar: Calendar = .current) -> Bool {
         let day = Rules.daySerial(date, calendar: calendar)
         let reset = journal?.day != day
-        if reset { journal = Journal(day: day) }
+        if reset {
+            stock = materials
+            journal = Journal(day: day)
+        }
         // Only the part of an interval that lies within today.
         func today(_ elapsed: TimeInterval) -> TimeInterval {
             elapsed.isFinite ? min(max(0, elapsed), date.timeIntervalSince(calendar.startOfDay(for: date))) : 0
@@ -37,7 +40,9 @@ extension TownState {
             develop(at: clock)
             startQueued(at: clock)
         case .capture: journal?.captures += 1
-        case .material: journal?.materials += 1
+        case .material:
+            stock = materials + 1
+            journal?.materials += 1
         case .switched: journal?.switches += 1
         case nil: return reset
         }

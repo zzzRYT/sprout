@@ -37,7 +37,7 @@ final class ClassificationTests: XCTestCase {
         XCTAssertEqual(undecided, read)
         XCTAssertNil(read.tag)
         var town = TownState(key: TownState.demoKey, now: now)
-        town.capture([read], at: now)
+        town.simulateCaptures([read], at: now)
         town.settle(serial: 1, as: shot, at: now + 1)
         XCTAssertEqual(town.buildings.map(\.design.kind), [.cottage])
         XCTAssertNil(town.buildings.first?.design.look?.ornaments)
@@ -75,7 +75,7 @@ final class ClassificationTests: XCTestCase {
             let (category, text, tag, name) = item
             let image = shot.classified(as: category)
             XCTAssertEqual(image.awaitsText, category == .code || category == .table)
-            town.capture([image], at: now)
+            town.simulateCaptures([image], at: now)
             let initial = town.buildings[index]
             XCTAssertEqual(initial.design.kind, category.kind)
             let read = image.reading(lines(text), pixels: pixels)
@@ -102,7 +102,7 @@ final class ClassificationTests: XCTestCase {
     func testAllSixDesignsRenderOnCategoryLots() {
         let categories: [ContentCategory] = [.code, .code, .chat, .table, .table, .design]
         var plain = TownState(key: TownState.demoKey, now: now)
-        plain.capture(categories.map { shot.classified(as: $0) }, at: now)
+        plain.simulateCaptures(categories.map { shot.classified(as: $0) }, at: now)
         plain.advance(to: now + 5000)
         // Preview even the gated art without enabling its capture route.
         var tagged = plain
@@ -156,12 +156,12 @@ final class ClassificationTests: XCTestCase {
     func testAFullTownCountsClassifiedCapturesWithoutBuilding() {
         var town = TownState(key: TownState.demoKey, now: now)
         let image = shot.classified(as: .code), read = image.reading(lines("빌드 실패"), pixels: pixels)
-        town.capture(Array(repeating: image, count: TownState.limit), at: now)
+        town.simulateCaptures(Array(repeating: image, count: TownState.limit), at: now)
         XCTAssertEqual(town.vacancies, 0)
         let buildings = town.buildings
         let delivery = town.capture(image, at: now, arrivingAfter: 0, timedBy: PixelEngine())
         XCTAssertNil(delivery.target)
-        town.capture([shot.classified(as: nil)], at: now)
+        town.simulateCaptures([shot.classified(as: nil)], at: now)
         town.settle(serial: 0, as: read, at: now)
         town.settle(serial: TownState.limit + 1, as: read, at: now)
         XCTAssertEqual(town.buildings, buildings)
@@ -174,7 +174,7 @@ final class ClassificationTests: XCTestCase {
         var town = try XCTUnwrap(TownState.load(from: fixture))
         let old = town.buildings.count
         let image = shot.classified(as: .table)
-        town.capture([image], at: town.clock)
+        town.simulateCaptures([image], at: town.clock)
         let ordered = try XCTUnwrap(town.buildings.last)
         town.settle(serial: ordered.serial, as: image.reading(lines("SKU Stock"), pixels: pixels), at: town.clock)
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

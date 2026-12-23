@@ -121,6 +121,9 @@ public struct TownState: Codable {
     public private(set) var built = 0
     public internal(set) var population = 1
     public internal(set) var journal: Journal?
+    // Older saves only tracked the logs visible in the daily journal.
+    var stock: Int?
+    public var materials: Int { stock ?? journal?.materials ?? 0 }
     public static let limit = 100
     var preservedTravel: Bool?
     public private(set) var clock: Date
@@ -163,7 +166,8 @@ public struct TownState: Codable {
         for (i, shot) in shots.enumerated() {
             accepted += 1
             if shot.countsForIdentity { perKind[shot.category.kind, default: 0] += 1 }
-            guard i < remaining else { continue }
+            guard i < remaining, materials > 0 else { continue }
+            stock = materials - 1
             let plan = CaptureFeatures.blend(shot)
             appendOrder(plan.kind, plan.tier, delivery: handoff(plan.kind), look: plan.look, position: plan.position,
                         pending: shot.awaitsText, lots: &lots)
@@ -413,7 +417,7 @@ public extension TownState {
     static func demo(now: Date) -> TownState {
         var town = TownState(key: demoKey, now: now.addingTimeInterval(-3 * 86400 - 60))
         for d in (0...3).reversed() {
-            town.capture(demoShots, at: now.addingTimeInterval(-Double(d) * 86400 - 45))
+            town.simulateCaptures(demoShots, at: now.addingTimeInterval(-Double(d) * 86400 - 45))
         }
         town.advance(to: now)
         return town

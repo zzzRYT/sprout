@@ -151,7 +151,7 @@ public final class PixelEngine {
             "townSeed": town.key.prefix(4).reduce(0) { $0 << 8 | Int($1) } % 100_000,
             "speed": speed?.rawValue ?? 0, "population": town.population, "highlight": highlight ?? 0,
             "everyone": everyone, "resting": resting, "ripeness": town.journal?.ripeness ?? 0,
-            "materials": town.journal?.materials ?? 0, "switches": town.journal?.switches ?? 0,
+            "materials": town.materials, "switches": town.journal?.switches ?? 0,
             "collapseDuration": Rules.collapseDuration,
             "land": town.land.rawValue,
             "clearing": town.projects.map { project in
