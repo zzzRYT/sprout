@@ -17,7 +17,11 @@ open mac/.build/Sprout.app      # 마을 창과 메뉴 막대의 집 아이콘
 1. 새 버전으로 mac/VERSION을 올리고 테스트한다. 개인 로그인 키체인에 유효한 Developer ID Application 인증서가 하나 있어야 한다. Sparkle 키체인 계정은 `com.jinjinstar.sprout.mac`이다. 기존 키를 유지한다.
 2. 저장소 루트에서 `mac/scripts/bundle.sh "v$(cat mac/VERSION)"`으로 후보를 만들고 `mac/scripts/release.sh --preview`로 ZIP과 피드 서명을 검증한다. 미리보기는 배포하지 않는다.
 3. 제출 승인 후 개인 팀의 Sprout-Notary 프로필로 `mac/scripts/release.sh --notarize`를 실행한다. 공증과 staple, Gatekeeper 검증을 거쳐 최종 ZIP과 피드를 다시 서명한다.
-4. 배포 승인 후 같은 커밋의 버전 태그에 출력된 verified 폴더의 Sprout-macOS.zip과 appcast.xml을 함께 올리고 GitHub Release를 Latest로 지정한다. 태그만으로는 배포되지 않는다. 피드는 latest/download/appcast.xml에서 받고 ZIP은 각 버전의 고정 주소로 받는다. 서명된 XML은 편집하지 않는다.
+4. 출력된 폴더 경로를 `assets` 변수에 넣고 `mac/scripts/verify-release.sh "$assets"`를 실행한다. 폴더 이름은 `verified`여야 한다. 로컬 Sparkle 도구와 키체인을 사용해 피드와 ZIP 서명, 버전, 주소, 길이를 확인하고 임시 폴더에 푼 앱의 서명과 공증 티켓, Gatekeeper 판정을 검사한다. 기본 실행은 GitHub를 호출하지 않는다.
+5. 초안 작성 승인 후 빌드한 커밋의 태그가 원격에 있는지 확인하고 `mac/scripts/verify-release.sh "$assets" --draft`를 실행한다. 재검증한 Sprout-macOS.zip과 appcast.xml만 기존 버전 태그의 새 GitHub Release 초안에 첨부한다. 태그가 가리키는 커밋과 빌드의 일치 여부는 별도로 확인한다. 업로드가 중단되면 초안의 두 첨부 파일을 확인한다.
+6. 공개는 별도 승인 후 Latest로 지정한다. 피드는 latest/download/appcast.xml에서 받고 ZIP은 각 버전의 고정 주소로 받는다. 서명된 XML은 편집하지 않는다.
+
+통합 테스트는 `mac/scripts/test-verify-release.sh "$assets"`로 실행한다. 공증본의 복사본과 가짜 GitHub CLI를 사용해 변조, 미리보기, 태그 누락 거부와 초안 첨부 대상을 확인한다.
 
 ## 처음 열 때
 
