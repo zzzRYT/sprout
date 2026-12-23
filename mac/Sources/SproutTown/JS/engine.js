@@ -181,6 +181,8 @@
       if (!legacy) {
         it.b.lod = it.lod = 0;
         it.pieces = P.buildPieces(it.b,it.X,it.Y,{front:it.front,lod:0});
+        // A dedicated building settles its storeys only while it is built.
+        it.b.scale = lanes.scale(it.b.nf);
         for (const p of it.pieces) p.scale = it.b.scale;
         E.sc.add(it.pieces);
       } else if (li >= 14) S.hillside(E.sc, it, li, L);

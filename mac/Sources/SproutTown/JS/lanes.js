@@ -179,8 +179,8 @@
     if (!b.biz) b.timber=true;
     if (b.kind==='book') delete b.feat.oriel;
     if ([1,5].includes(lines[lot.line].id) && !lines[lot.line].row) b.nf=1;
-    b.scale=b.nf>=4?.42:b.nf===3?.52:b.nf===2?.60:.69;
   }
+  const scale=nf=>nf>=4?.42:nf===3?.52:nf===2?.60:.69;
 
   const caps=[
    ['...kkkkk...','..khhhhbk..','.khhwhhhbk.','.kbbbbbbbbk','..kkkkkkkk.'],
@@ -250,5 +250,5 @@
     }
   }
 
-  root.Lanes={lines,lots,plan,mergeSite,landscape,life,adapt,fields};
+  root.Lanes={lines,lots,plan,mergeSite,landscape,life,adapt,scale,fields};
 })(this);
