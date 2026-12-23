@@ -11,7 +11,7 @@ struct EditSelection: Equatable {
         self.serial = serial
         if let b = town.buildings.first(where: { $0.serial == serial && $0.land == town.land && $0.canDemolish }) {
             ordered = b.ordered
-            name = b.design.kind.displayName
+            name = b.design.displayName
         } else if let lm = town.monuments.first(where: { $0.serial == serial && $0.land == town.land &&
             $0.demolition == nil && $0.end <= town.clock }) {
             ordered = lm.ordered

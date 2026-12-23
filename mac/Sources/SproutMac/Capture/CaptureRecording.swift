@@ -3,7 +3,8 @@ import SproutTown
 import SwiftUI
 
 /// `Sprout --record-captures <dir>`: made-up screens go through the same colour analysis, text reading, mapping,
-/// renderer, editor and settings views as real captures. No screen is read and the real town is not touched.
+/// renderer, editor and settings views as real captures. Categories always come from the macOS 13 rules,
+/// so image classification and dedicated buildings do not appear. No screen is read and the real town is not touched.
 extension Screenshots {
     struct Example {
         let name: String
@@ -101,7 +102,7 @@ extension Screenshots {
         return ctx.makeImage()!
     }
 
-    /// The same steps a real capture takes: colours from the thumbnail and the window shares at once, then
+    /// The steps a real capture takes on macOS 13: colours from the thumbnail and the window shares at once, then
     /// the text read on this Mac where the windows did not settle the category.
     static func features(_ example: Example, pixelsPerPoint scale: CGFloat = 2) -> (first: CaptureFeatures, read: CaptureFeatures) {
         let image = fakeScreen(example, width: Int(480 * scale), height: Int(300 * scale))
@@ -131,7 +132,7 @@ extension Screenshots {
         var now = Date(timeIntervalSince1970: 1_800_000_000 + 12 * 3600)
         var town = TownState(key: TownState.demoKey, now: now)
         let read = examples.map { features($0) }
-        func names(_ design: Design) -> String { "\(design.kind.displayName) \(design.size)" }
+        func names(_ design: Design) -> String { "\(design.displayName) \(design.size)" }
         var summary = "## 캡처 1장 → 건물 1채\n\n| 캡처 | 창 겹침 | 바로 착공 | 읽은 글자 형태 | 완공 때 확정 | 랜드마크 집계 | 면적 | 1층 벽 / 2층 벽 | 지붕 | 장식 |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
         for (i, example) in examples.enumerated() {
             let shot = read[i]

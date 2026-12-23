@@ -181,6 +181,8 @@
       if (!legacy) {
         it.b.lod = it.lod = 0;
         it.pieces = P.buildPieces(it.b,it.X,it.Y,{front:it.front,lod:0});
+        // A dedicated building settles its storeys only now.
+        if (it.b.tag) it.b.scale = lanes.scale(it.b);
         for (const p of it.pieces) p.scale = it.b.scale;
         E.sc.add(it.pieces);
       } else if (li >= 14) S.hillside(E.sc, it, li, L);
@@ -238,7 +240,7 @@
       fixed: sc.staticSprites.filter(s => s.type !== 'tree') };
   }
 
-  const signature = d => [d.kind, d.size, d.seed, d.look ? d.look.wall + d.look.wall2 + d.look.roof + d.look.door + d.look.ornaments : '', d.draft ? d.draft.seed + '@' + d.draft.until : '', d.through, d.frozen, d.demolition, d.gone].join(':');
+  const signature = d => [d.kind, d.size, d.seed, d.look ? d.look.wall + d.look.wall2 + d.look.roof + d.look.door + d.look.ornaments + d.look.tag : '', d.draft ? d.draft.seed + '@' + d.draft.until : '', d.through, d.frozen, d.demolition, d.gone].join(':');
   const sig = (members, list) => members.map(n => signature(list[n])).join(',');
 
   // Applies the saved list: rebakes changed lines, then the whole canvas once on a fresh setup.
