@@ -90,7 +90,7 @@ public final class PixelEngine {
     public init() {
         let context = JSContext()!
         context.exceptionHandler = { _, error in NSLog("Sprout engine: \(error?.toString() ?? "unknown error")") }
-        for name in ["pixelgen", "scenes", "life", "flight", "collapse", "landmark", "territory", "lanes", "engine"] {
+        for name in ["pixelgen", "folk", "scenes", "life", "flight", "collapse", "landmark", "territory", "lanes", "engine"] {
             let url = Bundle.module.url(forResource: name, withExtension: "js", subdirectory: "JS")!
             context.evaluateScript(try! String(contentsOf: url), withSourceURL: url)
         }

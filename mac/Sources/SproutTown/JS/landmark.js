@@ -53,6 +53,7 @@
       return root.Collapse.frame(it, o.reduce ? o.collapseDuration : t-d.demolition, sc, o.collapseDuration);
     }
     if (t < d.start) return 'empty';
+    site.worker = o.population-1;
     if (t < d.end + 1 || it.key !== 'done') S.siteFrame(site,t,1,sc,o.reduce);
     if (t >= d.end) {
       const phase = o.reduce ? 0 : Math.floor(t*5) % 3;

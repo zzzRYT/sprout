@@ -3,8 +3,8 @@
  * then only moving silhouettes and visible windows change between scene bakes. */
 (function (root, make) {
   if (typeof module === 'object' && module.exports) module.exports = make(require('./pixelgen.js'));
-  else root.TownLife = make(root.PixelGen);
-})(this, function (P) {
+  else root.TownLife = make(root.PixelGen, () => root.Folk);
+})(this, function (P, folk) {
   'use strict';
   const { C, ihash, bayer } = P;
   const wrap = (x, size) => (x % size + size) % size;
@@ -167,18 +167,7 @@
     [[50,98],[106,98],[106,104],[69,104],[69,96],[50,96]],
     [[78,124],[78,103],[98,103],[98,74],[95,74],[95,100],[66,100],[66,124]]
   ];
-  const coats = [
-    ['blue',2,'red'], ['leaf',3,'wood'], ['red',3,'ochre'],
-    ['sage',3,'blue'], ['ochre',3,'green'], ['rose',2,'slate']
-  ];
-  const stride = [
-    ['..hhh..','.hhhhh.','.khssk.','..sss..','..bbb..','.sbbbs.','..bbb..','..ppp..','..p.p..','..f.f..'],
-    ['..hhh..','.hhhhh.','.khssk.','..sss..','..bbb..','.sbbb..','..bbbs.','..ppp..','.p...p.','ff...ff'],
-    ['..hhh..','.hhhhh.','.khssk.','..sss..','..bbb..','..bbbs.','.sbbb..','..ppp..','...p...','..ff...'],
-    ['..hhh..','.hhhhh.','.khssk.','..sss..','..bbb..','..bbbs.','.sbbb..','..ppp..','.p..p..','.ff.ff.']
-  ];
-  const left = stride.map(rows => rows.map(row => row.split('').reverse().join('')));
-  function walk(sc, seed, t, population, busy, square = false) {
+  function walk(sc, seed, t, population, busy, weather, square = false) {
     const paths = square ? squareStreets : streets;
     const sprites = [];
     for (let id = 0; id < population; id++) {
@@ -203,16 +192,12 @@
         const u = travel / (1-ramp), phase = u * duration * pace * 1.25;
         const frame = t === 1 ? 0 : Math.floor(phase) % 4;
         const x = leg.x + dx * u, y = leg.y + dy * u;
-        const [coat, shade, hat] = coats[id % coats.length];
-        const map = { ...P.SPRC, b: [coat, shade], h: [hat, 2] };
-        sprites.push({ type: 'grid', x, y, z: t === 1 ? 0 : .38*(1-Math.cos(phase*Math.PI)), ax: 3, rows: (dx < dy ? left : stride)[frame],
-          map, bias: 2, lit: 1 });
+        sprites.push(folk().person(id, x, y, { pose: frame, back: dx + dy < 0, left: dx < dy, weather }));
         break;
       }
     }
     sprites.sort((a, b) => a.x + a.y - b.x - b.y);
     for (const s of sprites) {
-      sc.sprites.push({ type: 'grid', x: s.x, y: s.y, z: 0, rows: ['.kkkkk.'], ax: 3, bias: 1 });
       sc.sprites.push(s);
     }
   }

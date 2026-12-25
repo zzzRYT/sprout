@@ -299,6 +299,7 @@
     if (!site || site.orderedStart !== d.start || site.replaySpeed !== replay?.speed) {
       site = E.sites[n] = S.makeSite(it, d.start, undefined, d.duration, d.starter);
       site.orderedStart = d.start;
+      site.worker = d.worker;
       site.replaySpeed = replay?.speed;
       if (replay && d.start >= replay.start) {
         // A synthetic recording has its own clock. Do not start the next
@@ -456,6 +457,7 @@
     const sc = E.sc;
     const t = o.reduce ? 0 : Math.max(0, now);
     sc.sprites = [];
+    sc.weather = o.weather;
     sc.frame = Math.floor(t * 8);
     const busy = new Set();
     for (let n = 0; n < list.length; n++) {
@@ -476,7 +478,7 @@
     }
     if (legacy) {
       root.Territory.clearing(sc,o,t);
-      Life.walk(sc,o.townSeed,t,o.everyone?o.population:Math.min(48,o.population),busy);
+      Life.walk(sc,o.townSeed,t,o.everyone?o.population:Math.min(48,o.population),busy,o.weather);
       Life.fountain(sc,t);
     } else lanes.life(sc,o,t,busy);
     Life.gauges(sc);

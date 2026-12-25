@@ -178,26 +178,14 @@
     b.lean=false;
     if (!b.biz) b.timber=true;
     if (b.kind==='book') delete b.feat.oriel;
-    if ([1,5].includes(lines[lot.line].id) && !lines[lot.line].row) b.nf=1;
+    if (low(lot)) b.nf=1;
     b.scale=scale(b);
   }
+  // The two blocks behind the square stay low, and only some back rows turn their last house to the side street.
+  const low=lot=>[1,5].includes(lines[lot.line].id) && !lines[lot.line].row;
+  const last=lot=>{ const l=lines[lot.line]; return l.row===1 && l.id%3===0 && lot===lots[l.first+l.count-1]; };
   const scale=b=>b.nf>=4?.42:b.nf===3?.52:b.nf===2?.60:.69;
 
-  const caps=[
-   ['...kkkkk...','..khhhhbk..','.khhwhhhbk.','.kbbbbbbbbk','..kkkkkkkk.'],
-   ['....www....','...kkkkk...','..kwhhhbk..','..khhhhbbk.','..kbbbbbbk.'],
-   ['...kkkkk...','..kwhhhbk..','..khhhhbk..','kkkkkkkkkkk','kbhhhhhhhbk'],
-   ['....kkk....','...kbhbk...','..kbhhhbk..','.kbhhhhwk..','.kkkkkkkkk.']
-  ]
-  const face=['..krrssssk.','..krsksksk.','..krsssssk.','...kksskk..']
-  const hair=['..krrrrrrk.','..krrrrrrk.','..krrrrrrk.','...krrrrk..']
-  const bodies=[
-   ['..kcccddk..','..ksccwck..','..ksccwck..','...kdddk...','...kk.kk...','..kk..kk...'],
-   ['...kcccdk..','..kcccwcck.','.ksdccwcsk.','..kkdddkk..','..kk..kk...','.kk....kk..'],
-   ['...kcccdk..','...kdccck..','...kdcssk..','...kdddkk..','....kkk....','....kkk....'],
-   ['..kcccdk...','..kdccwck..','..kdccwcsk.','..kkdddkk..','...kk..kk..','..kk...kk..']
-  ]
-  const coats=['blue','red','cream','sage','rose','green','ochre','slate'];
   // Residents stop where they are while the user rests, and hurry for two seconds after each app switch.
   let lag=0, seen=0, hurry=-1, switches=null;
   function travelled(o,t) {
@@ -225,12 +213,7 @@
         if(clock>=l.duration+l.wait){clock-=l.duration+l.wait; continue;}
         const u=Math.min(1,clock/l.duration), x=l.x+u*l.dx,y=l.y+u*l.dy;
         const pose=o.resting||u===1?0:Math.floor(clock*8)%4;
-        const map={k:['ink',0],w:['cream',4],r:['wood',id%3+1],s:[id%3?'cream':'ochre',3],
-          h:[coats[(id+3)%8],3],b:[coats[(id+3)%8],1],c:[coats[id%8],3],d:[coats[id%8],1]};
-        let rows=caps[(id+Math.floor(id/8))%4].concat(l.dx+l.dy<0?hair:face,bodies[pose]);
-        if(l.dx<l.dy) rows=rows.map(row=>row.split('').reverse().join(''));
-        if(o.resting) rows=rows.slice(0,-3).concat(['wwdddddddww','.kk.kk.kk..']);
-        crowd.push({type:'grid',x,y,z:pose===2?-1:0,ax:5,rows,map,bias:1,lit:1,upright:true});
+        crowd.push(root.Folk.person(id,x,y,{pose:o.resting?'rest':pose,back:l.dx+l.dy<0,left:l.dx<l.dy,weather:o.weather}));
         break;
       }
     }
@@ -251,5 +234,5 @@
     }
   }
 
-  root.Lanes={lines,lots,plan,mergeSite,landscape,life,adapt,scale,fields};
+  root.Lanes={lines,lots,plan,mergeSite,landscape,life,adapt,scale,low,last,fields};
 })(this);
