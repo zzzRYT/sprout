@@ -49,6 +49,7 @@ enum Screenshots {
         for (name, shots, dusk, fast) in clips {
             var town = TownState.demo(now: t0.addingTimeInterval(-86400))
             let captured = t0.addingTimeInterval(0.5), before = town.buildings.count
+            for _ in shots { town.record(.material, at: captured) }
             let deliveries = shots.map { town.capture($0, at: captured, arrivingAfter: SuckEffect.direct.duration, timedBy: engine) }
             let start = town.buildings.dropFirst(before).first?.start ?? captured
             let speed = 30.0
@@ -77,7 +78,7 @@ enum Screenshots {
         let url = store.appendingPathComponent("town.json")
         let model = TownModel(url: url) {
             var town = TownState(key: TownState.demoKey, now: start - 86400)
-            town.capture(TownState.demoShots, at: start - 86400)
+            town.simulateCaptures(TownState.demoShots, at: start - 86400)
             town.advance(to: start)
             return town
         }
@@ -163,7 +164,7 @@ enum Screenshots {
         restored.advance(to: now)
         try still(original, "original")
         try still(restored, "rubble")
-        restored.capture(Array(TownState.demoShots.prefix(1)), at: now + 1)
+        restored.simulateCaptures(Array(TownState.demoShots.prefix(1)), at: now + 1)
         restored.advance(to: now + 90)
         try still(restored, "rebuilt")
     }
@@ -181,7 +182,7 @@ enum Screenshots {
         func town(_ buildings: Int, newcomers: Int, hours: Double) -> TownState {
             var town = TownState(key: TownState.demoKey, now: noon - 40 * 86400)
             let trades: [ContentCategory] = [.document, .code, .table, .chat]
-            town.capture((0..<buildings).map { n in
+            town.simulateCaptures((0..<buildings).map { n in
                 let look = TownState.demoShots[n % 10]
                 return CaptureFeatures(colors: look.colors, x: look.x, y: look.y, area: [0.05, 0.2, 0.6][n % 3],
                                        shares: [n % 5 == 4 ? trades[n / 5 % 4] : .other: 1])

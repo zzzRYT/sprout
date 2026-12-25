@@ -26,7 +26,7 @@ final class GrowthTests: XCTestCase {
                 n += 1
                 let shot = CaptureFeatures(colors: [RGB(0.9, 0.9, 0.9), RGB(0.8, 0.3, 0.3)], x: Double(roll % 97) / 97, y: 0.5,
                                            area: [0.05, 0.05, 0.2, 0.2, 0.6][roll % 5], shares: [deck[roll % deck.count]: 1])
-                town.capture([shot], at: epoch + Double(day) * 86400 + 9 * 3600 + Double(i) * 9 * 3600 / Double(perDay))
+                town.simulateCaptures([shot], at: epoch + Double(day) * 86400 + 9 * 3600 + Double(i) * 9 * 3600 / Double(perDay))
             }
             town.advance(to: epoch + Double(day + 1) * 86400)
             growth.days.append((town.built, town.population))

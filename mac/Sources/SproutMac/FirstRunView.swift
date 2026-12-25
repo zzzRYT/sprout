@@ -19,7 +19,7 @@ struct FirstRunView: View {
                     if let first = town.state.buildings.first {
                         if first.done {
                             Text("캡처하면 마을이 자라요").font(.title2.bold())
-                            Text("화면을 캡처할 때마다 건물 한 채를 바로 짓기 시작해요.")
+                            Text("캡처할 때 자재 1개로 건물 한 채를 지어요.")
                             Text("영역 캡처 \(model.capture.hotkeys.shortcut(for: .area)?.display ?? "단축키 없음")  ·  단축키는 캡처 탭에서 바꿔요.")
                                 .foregroundStyle(gold)
                             HStack { CapturePermission(capture: model.capture) }

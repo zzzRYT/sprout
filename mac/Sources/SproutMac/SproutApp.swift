@@ -71,7 +71,9 @@ final class AppModel: ObservableObject {
 
     private func captured(_ shot: CaptureFeatures, arrivingAfter seconds: TimeInterval) -> Int {
         guard let building = mine.capture(shot, arrivingAfter: seconds) else {
-            wallpaper.showFeedback("마을이 가득 찼어요 · 캡처는 계속할 수 있어요")
+            wallpaper.showFeedback(mine.state.vacancies == 0
+                ? "마을이 가득 찼어요 · 캡처는 계속할 수 있어요"
+                : "건축 자재가 부족해요 · 캡처는 완료됐어요")
             return 0
         }
         wallpaper.showFeedback("캡처  ·  \(building.design.displayName) \(building.design.size) 착공")

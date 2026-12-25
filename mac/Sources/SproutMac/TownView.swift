@@ -130,7 +130,7 @@ final class TownModel: ObservableObject {
     func capture(_ shots: [CaptureFeatures]) {
         objectWillChange.send()
         tick()
-        state.capture(shots, at: state.clock)
+        state.simulateCaptures(shots, at: state.clock)
         save()
     }
 
