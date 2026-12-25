@@ -234,12 +234,22 @@
     return out;
   }
 
+  const BOW = [C('red', 3), C('tile2', 4), C('gold', 3), C('grass', 3), C('azure', 1), C('blossom', 2)];
   // ------------------------------------------------------------------ what falls and flies, frame by frame
   // `c` is the climate of this very moment, `t` the clock; a still picture gets the light of the rain but no drops.
   function paint(sc, rr, buf, c, t, still) {
     const { w: W, h: H } = sc, night = sc.time === 'dusk', { cls, up } = rr, s = sc.climate;
     const dull = GLOOM[Math.round(clamp(c.rain * 1.3) * 3)];
     if (dull !== GLOOM[0]) for (let i = 0; i < buf.length; i++) buf[i] = dull[buf[i]];
+    if (!night && c.wet > .4 && c.rain < .2 && c.snow < .04) {
+      // A rainbow stands in the open sky while the lanes dry.
+      const open = new Set(RAMP.sky.concat(RAMP.storm, C('pale', 4))), strong = Math.min(.75, (c.wet - .4) * 3) * (1 - c.rain * 5), cx = Math.round(W * .3);
+      let ground = 0; while (ground < H && cls[ground * W] === 0) ground++;
+      for (let y = 0; y < ground - 20; y++) for (let x = Math.max(0, cx - 200); x < Math.min(W, cx + 200); x++) {
+        const i = y * W + x; if (cls[i] !== 0 || !open.has(buf[i]) || bayer(x, y) >= strong) continue;
+        const band = Math.floor((88 - Math.hypot((x - cx) / 2, y - ground - 32)) / 2.4); if (band >= 0 && band < BOW.length) buf[i] = BOW[band];
+      }
+    }
     if (still) return;
     const tone = col => night ? NIGHT[col] : col, dot = (x, y, col) => { if (x >= 0 && y >= 0 && x < W && y < H) buf[y * W + x] = col; };
     const area = W * H, season = s.mix > .5 ? s.to : s.from;

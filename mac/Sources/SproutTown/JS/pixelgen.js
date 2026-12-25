@@ -1602,6 +1602,7 @@
       else if (cls[i] === 2) {
         // selective outline: silhouette against sky, and the top edge over a much farther building
         const b = rr.pcs[pid[i]] && rr.pcs[pid[i]].b;
+        if (b && b.glaze) c = glaze(rr, i, c, night);
         if (!(b && (b.lod | 0) >= 2)) {
           const up = py > 0 ? i - W : -1;
           edge = (up >= 0 && cls[up] === 0) || (px > 0 && cls[i - 1] === 0) || (px < W - 1 && cls[i + 1] === 0);
@@ -1639,6 +1640,16 @@
       const i = at[k];
       if (cls[i] !== 2 || depth[i] <= limit[k]) target[i] = col[k];
     }
+  }
+  // Landmarks were drawn with plain dark windows. This gives them the panes and sills of the houses around them.
+  function glaze({ emit, pid, dim, W }, i, c, night) {
+    const pane = j => j >= 0 && emit[j] === 1 && pid[j] === pid[i];
+    if (emit[i] === 1) {
+      if (night || c !== C('ink', 1) && c !== C('ink', 2) || !pane(i + W)) return c;
+      const high = !pane(i - W) ? 0 : !pane(i - 2 * W) ? 1 : 2, left = !pane(i - 1);
+      return high === 0 || high === 1 && left ? C(left ? 'sky' : 'slate', dim[i] ? 1 : 2) : high === 1 || high === 2 && left && !pane(i - 3 * W) ? C('slate', dim[i] ? 1 : 2) : c;
+    }
+    return emit[i] === 0 && pane(i - W) && pane(i - 2 * W) && pane(i - 3 * W) ? C('stone', dim[i] ? 3 : 4) : c;
   }
   // haze + night for one pixel (also used for sprites so they sit in the same light)
   function finish(scene, rr, i, px, py, c, em, night) {
@@ -1680,7 +1691,7 @@
     }
   }
   const UP = new Uint8Array(HEX.length);
-  (function () { for (let i = 0; i < HEX.length; i++) UP[i] = nearest(mix(RGB[i], [255, 190, 90], 0.35), null, i < BASE ? BASE : HEX.length); })();
+  (function () { for (let i = 0; i < HEX.length; i++) UP[i] = nearest(mix(RGB[i], [255, 190, 90], 0.35), null, BASE); })();
   function lift(c, n) { let x = c; for (let i = 0; i < n; i++) x = UP[x]; return x; }
 
   function skyCol(scene, px, py) {

@@ -276,7 +276,7 @@
   }
   function setup(o) {
     const { sc, T } = legacy ? originalScene(o) : { sc:lanes.landscape(o,landmarks,openBlocks(o)) };
-    E = { landmarks: landmarks.map(d => root.LandmarkArt.build(sc,d,streetAt)), key: sceneKey(o), sc, T, rr: null, lines: [], items: [], sites: [], keys: [], placed: [], flights: new Map(),
+    E = { landmarks: landmarks.map(d => { const it = root.LandmarkArt.build(sc,d,streetAt); it.b.glaze = !classic; return it; }), key: sceneKey(o), sc, T, rr: null, lines: [], items: [], sites: [], keys: [], placed: [], flights: new Map(),
       trees: sc.staticSprites.filter(s => s.type === 'tree' && s.x + s.y > 12),
       fixed: sc.staticSprites.filter(s => s.type !== 'tree'), lamps: sc.staticSprites.filter(s => s.lamp) };
     season(o);

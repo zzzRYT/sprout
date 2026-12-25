@@ -151,10 +151,11 @@ public final class PixelEngine {
             "replay": replay.map { ["start": $0.start.timeIntervalSince1970, "speed": $0.speed] } ?? NSNull(),
             "townSeed": town.key.prefix(4).reduce(0) { $0 << 8 | Int($1) } % 100_000,
             "speed": speed?.rawValue ?? 0, "population": town.population, "highlight": highlight ?? 0,
-            "everyone": everyone, "resting": resting, "classic": art == .classic, "climate": climate?.input ?? NSNull(), "ripeness": town.journal?.ripeness ?? 0,
+            "everyone": everyone, "resting": resting, "ripeness": town.journal?.ripeness ?? 0,
             "materials": town.journal?.materials ?? 0, "switches": town.journal?.switches ?? 0,
             "collapseDuration": Rules.collapseDuration,
             "land": town.land.rawValue,
+            "classic": art == .classic, "climate": climate?.input ?? NSNull(),
             "clearing": town.projects.map { project in
                 min(1, max(0, t.timeIntervalSince(project.start) / project.end.timeIntervalSince(project.start)))
             },
