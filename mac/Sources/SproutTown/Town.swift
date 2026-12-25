@@ -63,6 +63,8 @@ public struct Building: Codable, Identifiable, Equatable {
     var region: Land?
     public var land: Land { region ?? .valley }
     public internal(set) var mergedInto: Int?
+    /// The resident who wished for it.
+    public internal(set) var patron: Int?
     public var canDemolish: Bool { done && demolition == nil && mergedInto == nil }
     public var id: Int { serial }
     public var duration: TimeInterval { isStarter == true ? 7.2 : Rules.duration(design.kind, design.tier) }
@@ -112,7 +114,7 @@ public struct TownState: Codable {
     /// Captures submitted to the town, including those received at capacity.
     public private(set) var accepted = 0
     /// Settled captures per kind of content, by the building it orders; the leading one styles later landmarks.
-    public private(set) var perKind: [BuildingKind: Int] = [:]
+    public internal(set) var perKind: [BuildingKind: Int] = [:]
     public internal(set) var buildings: [Building] = []
     // Absent in pre-territory saves. The original town is always the valley.
     var landmarks: [Landmark]?
@@ -124,6 +126,8 @@ public struct TownState: Codable {
     // Older saves only tracked the logs visible in the daily journal.
     var stock: Int?
     public var materials: Int { stock ?? journal?.materials ?? 0 }
+    /// What the user does for the town, and what the residents ask. Absent in saves from before the game.
+    public internal(set) var helper: Helper?
     public static let limit = 100
     var preservedTravel: Bool?
     public private(set) var clock: Date
@@ -361,6 +365,7 @@ public struct TownState: Codable {
             startQueued(at: t)
         }
         clock = max(clock, now)
+        restock()
     }
 }
 

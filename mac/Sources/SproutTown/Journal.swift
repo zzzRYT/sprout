@@ -10,12 +10,16 @@ public struct Journal: Codable, Equatable {
     /// Time away from the keyboard and mouse.
     public fileprivate(set) var rest: TimeInterval = 0
     public fileprivate(set) var captures = 0
+    /// Times the user helped the town. Absent in older saves.
+    public internal(set) var helped: Int?
     public var ripeness: Double { min(seconds / 28800, 1) }
 }
 
 extension TownState {
     public enum Activity {
         case work(TimeInterval), rest(TimeInterval), arrivals(Int), material, switched, capture
+        /// The user helped, and won this many materials by it.
+        case helped(Int)
     }
 
     @discardableResult
@@ -25,6 +29,7 @@ extension TownState {
         if reset {
             stock = materials
             journal = Journal(day: day)
+            helper?.chores.removeAll { $0.done != nil }
         }
         // Only the part of an interval that lies within today.
         func today(_ elapsed: TimeInterval) -> TimeInterval {
@@ -44,6 +49,10 @@ extension TownState {
             stock = materials + 1
             journal?.materials += 1
         case .switched: journal?.switches += 1
+        case .helped(let count):
+            stock = materials + count
+            let before = journal?.helped ?? 0
+            journal?.helped = before + 1
         case nil: return reset
         }
         return true
