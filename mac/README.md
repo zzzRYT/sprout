@@ -91,7 +91,7 @@ open mac/.build/Sprout.app      # 마을 창과 메뉴 막대의 집 아이콘
 마을 그림은 JavaScriptCore에서 돌아가는 생성기가 그린다. JavaScriptCore는 `com.apple.security.cs.allow-jit` 엔타이틀먼트로 서명된 바이너리에서만 JIT을 쓰므로, `bundle.sh`로 만든 앱에서는 프레임이 수 ms지만 서명 없는 `swift run`·`swift test`에서는 전체 그림 한 장에 수 초가 걸린다.
 
 - `Sources/SproutTown/` 플랫폼 공통 규칙: 건물 종류와 크기(`Kind.swift`), 시드·자재 집계·발주·공사 시계·이주(`Town.swift`), 이미지 분류(`CaptureClassifier.swift`), 세부 태그(`CaptureTag.swift`), 캡처 → 건물 매핑(`Capture.swift`), 창 겹침 비율과 글자 형태 판정(`TextShape.swift`), 하루 활동 집계와 주택 수(`Journal.swift`), 그림 엔진(`PixelEngine.swift`)
-- `Sources/SproutTown/JS/`: 픽셀 생성기 2차 시안을 바탕으로 `pixelgen.js`가 건물·지형·조명을, `scenes.js`가 거리와 공사 단계를, `flight.js`가 재료 운반을 그린다. `lanes.js`가 골목 마을의 블록과 필지, 길, 논밭, 주민을 맡고, `life.js`는 하늘·새·깃발·불빛과 예전 거리의 주민을 맡는다. `house.js`가 골목 마을의 집 29가지 형태를, `monuments.js`가 랜드마크의 새 모습을, `folk.js`가 모든 주민을, `weather.js`가 계절과 날씨를 그린다. `engine.js`가 저장된 건물을 필지에 놓고 이 그림들을 합친다. 건물은 완공 상태로 한 번 구워 두고, 공사 중인 현장만 다시 굽는다. 계절이나 쌓인 눈이 바뀌면 모양은 두고 색만 16프레임에 나눠 다시 칠한다. 계절과 날씨는 `Scenery.swift`가 정한다.
+- `Sources/SproutTown/JS/`: 픽셀 생성기 2차 시안을 바탕으로 `pixelgen.js`가 건물·지형·조명을, `scenes.js`가 거리와 공사 단계를, `flight.js`가 재료 운반을 그린다. `lanes.js`가 골목 마을의 블록과 필지, 길, 논밭, 주민을 맡고, `life.js`는 하늘·새·깃발·불빛과 예전 거리의 주민을 맡는다. `house.js`가 골목 마을의 집 29가지 형태를, `monuments.js`가 랜드마크의 새 모습을, `country.js`가 마을 바깥의 숲·개울·흙길·목장을, `folk.js`가 모든 주민을, `weather.js`가 계절과 날씨를 그린다. `engine.js`가 저장된 건물을 필지에 놓고 이 그림들을 합친다. 건물은 완공 상태로 한 번 구워 두고, 공사 중인 현장만 다시 굽는다. 계절이나 쌓인 눈이 바뀌면 모양은 두고 색만 16프레임에 나눠 다시 칠한다. 계절과 날씨는 `Scenery.swift`가 정한다.
 - 캡처가 고르는 기본 종류는 6종이라 건물 종류 중 일부는 가까운 그림을 빌려 쓴다(영화관→사진관, 우체국→서점, 설계 사무소→시계탑; `BuildingKind.art`). 잡화점·음반점·사진관은 0.3까지의 마을에만 남아 있고 캡처로는 새로 짓지 않는다.
 - `Sources/SproutMac/` SwiftUI 창(내 마을·예시 마을·캡처), 메뉴 막대, 배경화면 창(`Wallpaper.swift`), 활동 감지(`ActivityMonitor.swift`), 작업 일지(`WorkJournal.swift`)
 - `Sources/SproutMac/Capture/` 캡처 도구: 단축키 저장·등록·기록 칸(`Hotkeys.swift`), 화면 찍기·글자 읽기·기록·고정 창(`ScreenGrab.swift`), 얼린 화면 위 선택(`CaptureOverlay.swift`), 주석과 내보내기(`Sketch.swift`), 편집기(`CaptureEditor.swift`), 빨려 들어가는 연출(`Suck.swift`), 흐름과 캡처 탭(`CaptureController.swift`)
@@ -135,6 +135,8 @@ open mac/.build/Sprout.app      # 마을 창과 메뉴 막대의 집 아이콘
 | `point/02-houses` | 새 집 그림까지, 계절 없음 |
 | `point/03-seasons` | 사계절과 날씨까지 |
 | `point/04-finish` | 큰 건물의 유리창, 무지개, 이 안내까지 |
+| `point/05-landmarks` | 큰 건물 스물여섯 가지 모습까지 |
+| `point/06-country` | 마을 바깥의 숲과 개울까지 |
 
 ```sh
 # 그 지점의 앱을 옆 폴더에 빌드해서 비교한다(지금 작업은 그대로)
@@ -145,7 +147,7 @@ git worktree add ../sprout-point point/02-houses
 git restore --source point/02-houses --staged --worktree mac && git commit -m "마을 그림을 point/02-houses로 되돌리기"
 ```
 
-두 번째 명령은 `mac/` 전체를 그 지점으로 되돌린다. 그 뒤에 들어온 다른 Mac 변경이 있으면 함께 사라지므로 `git diff point/04-finish -- mac`으로 먼저 확인한다.
+두 번째 명령은 `mac/` 전체를 그 지점으로 되돌린다. 그 뒤에 들어온 다른 Mac 변경이 있으면 함께 사라지므로 `git diff point/06-country -- mac`으로 먼저 확인한다.
 
 ## 하루 활동과 작업 일지
 
