@@ -4,10 +4,11 @@
  * pixelgen.js, scenes.js and flight.js come from the art study (np-sprout-pixelgen2); see flight.js for its patch. */
 (function (root) {
   'use strict';
-  const P = root.PixelGen, S = root.Scenes, F = root.Flight, Life = root.TownLife;
+  const P = root.PixelGen, S = root.Scenes, F = root.Flight, Life = root.TownLife, Weather = root.Weather;
   const LINE = 44, PASSAGES = [3, 9, 11, 15], PLAZA = [120, 120, 0];
   const lanes = root.Lanes;
-  let legacy = false, slots = [], far = new Set();
+  // `classic` keeps the houses as they were drawn before house.js.
+  let legacy = false, classic = false, slots = [], far = new Set();
   const addresses = n => slots.slice(0,n).map(s => lanes.lots[s]);
   const streetAt = n => legacy ? line(n) : lanes.lines[n];
   const FLIGHT = 'comet';
@@ -111,6 +112,28 @@
   function redraw(reg) {
     P.render(E.sc, { rr: E.rr, region: reg });
     P.post(E.sc, E.rr, { region: reg, sprites: false });
+    E.rr.eaves = null;
+  }
+
+  // Dresses the scene for the season. A change of weather repaints the picture in sixteen bands, one a frame, so the
+  // town never stops for it.
+  const BANDS = 16;
+  function season(o) {
+    const { sc } = E, steps = Weather.steps(o.climate), key = JSON.stringify(steps || null);
+    if (E.climate === key) return;
+    E.climate = key;
+    sc.climate = steps;
+    sc.dress = steps ? Weather.dress(sc, steps) : null;
+    sc.wear = steps ? e => Weather.sprite(sc, e) : null;
+    E.pixels = null;
+    E.band = 0;
+  }
+  function repaint(now) {
+    const { sc, rr } = E, slow = !(now - E.seen < .3), tall = slow ? sc.h : Math.ceil(sc.h / BANDS);
+    E.seen = now;
+    if (E.band == null) return;
+    P.post(sc, rr, { region: [0, E.band * tall, sc.w, (E.band + 1) * tall], sprites: false });
+    E.band = (E.band + 1) * tall < sc.h ? E.band + 1 : null;
   }
 
   // Reuse the first occupant's street frontage. Vary the massing as
@@ -139,10 +162,26 @@
     return b;
   }
 
+  // A house knows its lot and what stood there before, and nothing of its neighbours.
+  function houseAt(n, d, L) {
+    const lot = lanes.lots[slots[n]];
+    let b, before;
+    for (const h of d.history) {
+      if (d.through && !(h.serial <= d.through && (h === d.history[0] || (h.start != null && h.start <= d.frozen)))) continue;
+      b = P.genBuilding(h.kind, h.size, h.seed, h.look);
+      b.w = lot.width;
+      root.House.plan(b, { before, low: lanes.low(lot), corner: lanes.last(lot) });
+      before = b.house.form;
+    }
+    b.uid = n + 1;
+    return { n, b, x: lot.x, front: L.front };
+  }
+
   // Adapt a private copy of the row for each address. The generator can
   // change both sides of a shared roof, so keep only the requested house.
   // The saved ledger cut reconstructs the row even after demolition/reuse.
   function designAt(n, members, list, L) {
+    if (!classic && !legacy) return houseAt(n, list[n], L);
     const d = list[n], row = [];
     for (const m of members) {
       let history = list[m].history;
@@ -180,10 +219,12 @@
       it.Y = L.front === 'px' ? it.x : L.S - it.b.d;
       if (!legacy) {
         it.b.lod = it.lod = 0;
-        it.pieces = P.buildPieces(it.b,it.X,it.Y,{front:it.front,lod:0});
-        // A dedicated building settles its storeys only now.
-        if (it.b.tag) it.b.scale = lanes.scale(it.b);
-        for (const p of it.pieces) p.scale = it.b.scale;
+        it.pieces = it.b.house ? root.House.build(it.b,it.X,it.Y,it.front) : P.buildPieces(it.b,it.X,it.Y,{front:it.front,lod:0});
+        // The old art squeezes tall houses, and a dedicated building settles its storeys only now.
+        if (!it.b.house) {
+          if (it.b.tag) it.b.scale = lanes.scale(it.b);
+          for (const p of it.pieces) p.scale = it.b.scale;
+        }
         E.sc.add(it.pieces);
       } else if (li >= 14) S.hillside(E.sc, it, li, L);
       else S.addItem(E.sc, it, E.T);
@@ -212,7 +253,7 @@
 
   function sceneKey(o) {
     const blocks = legacy ? '' : [...openBlocks(o)].join();
-    return [legacy,blocks,o.W,o.H,o.time,o.townSeed,o.land,o.clearing.filter(v=>v===1).length,JSON.stringify(landmarks)].join('|');
+    return [legacy,classic,blocks,o.W,o.H,o.time,o.townSeed,o.land,o.clearing.filter(v=>v===1).length,JSON.stringify(landmarks)].join('|');
   }
 
   function originalScene(o) {
@@ -235,9 +276,10 @@
   }
   function setup(o) {
     const { sc, T } = legacy ? originalScene(o) : { sc:lanes.landscape(o,landmarks,openBlocks(o)) };
-    E = { landmarks: landmarks.map(d => root.LandmarkArt.build(sc,d,streetAt)), key: sceneKey(o), sc, T, rr: null, lines: [], items: [], sites: [], keys: [], placed: [], flights: new Map(),
+    E = { landmarks: landmarks.map(d => { const it = root.LandmarkArt.build(sc,d,streetAt,classic); it.b.glaze = !classic; return it; }), key: sceneKey(o), sc, T, rr: null, lines: [], items: [], sites: [], keys: [], placed: [], flights: new Map(),
       trees: sc.staticSprites.filter(s => s.type === 'tree' && s.x + s.y > 12),
-      fixed: sc.staticSprites.filter(s => s.type !== 'tree') };
+      fixed: sc.staticSprites.filter(s => s.type !== 'tree'), lamps: sc.staticSprites.filter(s => s.lamp) };
+    season(o);
   }
 
   const signature = d => [d.kind, d.size, d.seed, d.look ? d.look.wall + d.look.wall2 + d.look.roof + d.look.door + d.look.ornaments + d.look.tag : '', d.draft ? d.draft.seed + '@' + d.draft.until : '', d.through, d.frozen, d.demolition, d.gone].join(':');
@@ -272,7 +314,7 @@
     if (fresh) {
       // Landmarks take their state first, or each one is baked again right after the whole canvas.
       for (const it of E.landmarks) landmarkState(it, list, o);
-      E.rr = P.render(E.sc); P.post(E.sc, E.rr, { sprites: false }); return;
+      E.rr = P.render(E.sc); P.post(E.sc, E.rr, { sprites: false }); E.band = null; return;
     }
     for (const pcs of touched) redraw(region(pcs, 60));
   }
@@ -299,6 +341,7 @@
     if (!site || site.orderedStart !== d.start || site.replaySpeed !== replay?.speed) {
       site = E.sites[n] = S.makeSite(it, d.start, undefined, d.duration, d.starter);
       site.orderedStart = d.start;
+      site.worker = d.worker;
       site.replaySpeed = replay?.speed;
       if (replay && d.start >= replay.start) {
         // A synthetic recording has its own clock. Do not start the next
@@ -360,12 +403,13 @@
     return point;
   }
 
+  const door = n => { const { b } = E.items[n]; return b.toWorld(b.w / 2, b.d + (b.jetty ? 2.5 : 2), 0); };
   // Where the materials for lot `n` land on the canvas as of the last frame; the plaza when the lot is not in it.
   function landingAt(n) {
     if (!E) return null;
     const it = n >= 0 ? E.items[n] : null, s = it && E.sites[n];
     // a queued lot keeps its pile until its turn comes
-    const to = s ? s.to : it ? it.b.toWorld(it.b.w / 2, it.b.d + (it.b.jetty ? 2.5 : 2), 0) : PLAZA;
+    const to = s ? s.to : it ? door(n) : PLAZA;
     return landing(E.sc.ox + 2 * (to[0] - to[1]), E.sc.oy + to[0] + to[1]);
   }
 
@@ -448,14 +492,19 @@
     o.W=Math.ceil(o.W*scale); o.H=Math.ceil(o.H*scale);
     if (o.buildings) { legacy = o.legacy; slots = o.slots; far = new Set(o.far); ledger = o.buildings; landmarks = o.landmarks; neighbours = o.neighbours; }
     const list = o.buildings = occupants(ledger, now, o.reduce);
+    classic = !!o.classic;
     o.townSeed += {valley:0,river:5923,hill:10331}[o.land];
     if (o.replay) o.replay.free = [];
     sync(o);
+    season(o);
+    repaint(now);
     E.scale=scale; E.width=width; E.height=height;
     E.selectable = list.map(d => d.selectable ? d.serial : 0);
     const sc = E.sc;
     const t = o.reduce ? 0 : Math.max(0, now);
     sc.sprites = [];
+    const climate = o.climate;
+    o.weather = sc.weather = climate ? { umbrella: climate.rain > .15, scarf: climate.cover > .3 || (climate.mix > .5 ? climate.to : climate.from) === 'winter' } : {};
     sc.frame = Math.floor(t * 8);
     const busy = new Set();
     for (let n = 0; n < list.length; n++) {
@@ -476,16 +525,24 @@
     }
     if (legacy) {
       root.Territory.clearing(sc,o,t);
-      Life.walk(sc,o.townSeed,t,o.everyone?o.population:Math.min(48,o.population),busy);
+      Life.walk(sc,o.townSeed,t,o.everyone?o.population:Math.min(48,o.population),busy,o.weather);
       Life.fountain(sc,t);
-    } else lanes.life(sc,o,t,busy);
+    } else {
+      if (sc.brook) root.Country.live(sc,t);
+      lanes.life(sc,o,t,busy);
+    }
     Life.gauges(sc);
     const buf = E.rr.final.slice();
     Life.ambience(sc, E.rr, buf, t);
+    if (sc.brook) root.Country.flow(sc, E.rr, buf, t);
     sc.fields(E.rr,buf,o.ripeness);
     if (legacy) root.Territory.distant(sc,E.rr,buf,o,neighbours,t);
-    P.paintFixed(E.pixels ??= P.fixedPixels(sc, E.rr, E.static), E.rr, buf);
+    P.paintFixed(E.pixels ??= P.fixedPixels(sc, E.rr, sc.wear ? E.static.concat(Weather.decor(sc, E.lamps)).map(sc.wear) : E.static), E.rr, buf);
     P.overlay(sc, E.rr, buf);
+    if (climate) {
+      if (climate.rain > .04) E.rr.eaves ??= Weather.eaves(E.rr);
+      Weather.paint(sc, E.rr, buf, climate, t, o.reduce);
+    }
     if (o.highlight) highlight(buf, o.highlight);
     for (const f of o.flights) flightFrame(buf, f, o);
     if (o.speed) {
@@ -520,7 +577,7 @@
   function palette() { return P.RGB; }
   function handoff(kind, count) { return F.plan(FLIGHT, kind, count, [0, 0], [0, 0]).handoff; }
 
-  root.SproutEngine = { mergeSite, frame, sprite, pick, site: n => landingAt(n).map(v=>Math.floor(v/E.scale)), squareFrame, palette, handoff,
+  root.SproutEngine = { mergeSite, frame, sprite, pick, door, scales: () => E.items.map(it => it.b.scale), site: n => landingAt(n).map(v=>Math.floor(v/E.scale)), squareFrame, palette, handoff,
     place: (list,at) => at ? at.map(s => lanes.lots[s]) : place(list), plan: lanes.plan,
     line: (n,old) => old ? line(n) : lanes.lines[n] };
 })(this);

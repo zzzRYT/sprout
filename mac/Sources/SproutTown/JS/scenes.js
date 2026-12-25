@@ -1,8 +1,8 @@
 /* Scene compositions from the art study: the desktop town and the construction animation. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./pixelgen.js'));
-  else root.Scenes = factory(root.PixelGen);
-})(typeof self !== 'undefined' ? self : this, function (PG) {
+  else root.Scenes = factory(root.PixelGen, () => root.Folk);
+})(typeof self !== 'undefined' ? self : this, function (PG, folk) {
   'use strict';
   const { C } = PG;
   let UID = 1;
@@ -119,7 +119,10 @@
   }
 
   function signSprite(sc, b, arr) {
-    for (const e of b.extras || []) (arr || sc.sprites).push({ ...e, z: e.z*(b.scale || 1) });
+    for (const x of b.extras || []) {
+      const e = sc.wear ? sc.wear(x) : x;
+      (arr || sc.sprites).push({ ...e, z: e.z*(b.scale || 1), rows: e.frames ? e.frames[Math.floor((sc.frame | 0) / e.rate) % e.frames.length] : e.rows });
+    }
     if (!b.sign || (b.lod | 0) > 0) return;
     const [x, y, z] = b.sign.at;
     (arr || sc.sprites).push({ type: 'grid', x, y, z: (z + 4)*(b.scale || 1), rows: PG.signRows(b.sign.icon), ax: 5, bias: 7 });
@@ -127,7 +130,7 @@
   // One lantern design on the square and along the two street axes.
   function lamp(sc, x, y, sprites) {
     const night = sc.time === 'dusk';
-    sprites.push({ type: 'grid', x, y, z: 0, ax: 2, lit: 1, bias: 2,
+    sprites.push({ type: 'grid', x, y, z: 0, ax: 2, lit: 1, bias: 2, lamp: true,
       rows: ['..k..','.kkk.','kgygk','kgygk','.kkk.','..i..','..i..','..i..','..i..','..i..','.iki.'],
       map: { ...PG.SPRC, g: night ? ['glow',2] : ['ochre',3], y: night ? ['glow',3] : ['cream',4] } });
     if (night) sc.lights.push([x, y, 0, 10]);
@@ -330,12 +333,14 @@
     // worker: walk in, then hammer until done; one spark per hit
     if (!done) {
       const wt = (t - site.t0) / Math.max(0.001, site.walk), wall = (t - site.t0) / sp;
-      let x, y, fr;
-      if (still) { [x, y] = site.to; fr = 2; }
-      else if (wt < 1) { x = site.from[0] + (site.to[0] - site.from[0]) * wt; y = site.from[1] + (site.to[1] - site.from[1]) * wt; fr = Math.floor(wall / 0.14) % 2; }
-      else { x = site.to[0]; y = site.to[1]; fr = 2 + (Math.floor(wall / 0.22) % 2); }
-      spr.push({ type: 'grid', x, y, z: 0, rows: PG.SPR.worker[fr], ax: 2, bias: 2, lit: 1 });
-      if (fr === 3) spr.push({ type: 'px', x: x - 0.6, y: y - 1.2, z: 6, col: C('glow', 3), lit: 1, bias: 3 });
+      const [x0, y0] = site.from, [x1, y1] = site.to, going = !still && wt < 1, u = going ? wt : 1;
+      const x = x0 + (x1 - x0) * u, y = y0 + (y1 - y0) * u, up = still || Math.floor(wall / 0.22) % 2 === 0;
+      // The house stands across -y from a street of 'py' fronts, which is up and to the right.
+      const left = going ? x1 - x0 < y1 - y0 : site.it.front === 'px';
+      spr.push({ ...folk().person(site.worker | 0, x, y, going
+        ? { pose: Math.floor(wall * 8) % 4, back: x1 - x0 + y1 - y0 < 0, left, weather: sc.weather }
+        : { pose: up ? 'up' : 'down', left, weather: sc.weather }), bias: 2 });
+      if (!going && !up) spr.push({ type: 'px', x: x + (left ? -1.8 : 1.8), y: y - (left ? -1.8 : 1.8), z: 6, col: C('glow', 3), lit: 1, bias: 3 });
     }
     // gauge above the site
     const gw = still ? !done : t < site.end + 0.6 * sp;

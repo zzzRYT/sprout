@@ -104,10 +104,37 @@
       for (let j=0;j<crops.length;j++) {
         const {i,shade}=crops[j];
         if(rr.cls[i]===2 || rr.ghost[i]) continue;
-        const c=C(j<count?'harvest':'crop',shade);
+        // Snow fills the furrows and leaves the ears, so the ripe part still shows.
+        const cover=sc.climate?sc.climate.cover:0;
+        const buried=cover>.2&&(shade<(cover>.65?3:2)||P.ihash(i,7)<cover*.55);
+        const c=buried?C('snow',shade+1):C(j<count?'harvest':'crop',shade);
         buf[i]=sc.time==='dusk'?P.NIGHT[c]:c;
       }
     };
+  }
+
+  // The woods of the old art: trees strewn evenly over the canvas.
+  function scatter(sc, o, road, active, inset) {
+    const st=sc.staticSprites;
+    const rng=P.rng(o.townSeed+933), trees=[];
+    // Scattered over the canvas, not over a square of ground, whose corners show on very wide displays.
+    const anywhere=()=>{ const u=rng.int(-o.W/4-6,o.W/4+6), v=rng.int(24,o.H-sc.oy+12); return [Math.round((u+v)/2),Math.round((v-u)/2)]; };
+    const tries=k=>Math.round((o.W/2+12)*(o.H-sc.oy)/2*k);
+    for(let t=0,n=tries(.0152);t<n;t++){
+      const [x,y]=anywhere();
+      if(x+y<52 || road(x,y,2) || trees.some(p=>Math.hypot(p.x-x,p.y-y)<6)) continue;
+      if(plots.some(([a,b,w,h])=>Math.abs(398+2*(x-y)-a-(a<398?inset:-inset))/(w+10)+Math.abs(40+x+y-b-8)/(h+12)<1.1)) continue;
+      if([...active].some(id=>Math.abs(x-48*(id%5)-24)<24 && Math.abs(y-48*Math.floor(id/5)-24)<24)) continue;
+      const r=rng.int(4,8);
+      trees.push({type:'tree',x,y,z:0,r,h:Math.floor(r*.66)+1,kind:x+y<82||rng.f()<.4?'fir':'oak',bias:1,seed:t});
+    }
+    for(let k=0,n=tries(.0217);k<n;k++){
+      const [x,y]=anywhere();
+      if(x+y<88 || road(x,y,1)) continue;
+      st.push({type:'grid',x,y,z:0,ax:2,rows:rng.f()<.36?['.wy..','..g.v','.vss.']:['..v.','vg.g'],
+        wild:1,map:{s:['green',1],v:['grass',3],g:['green',2],w:rng.f()<.8?['cream',4]:['rose',3],y:['glow',3]},bias:1});
+    }
+    st.push(...trees);
   }
 
   function landscape(o, monuments, active) {
@@ -150,25 +177,9 @@
     block([117.5,125.5,8,122.5,130.5,10],{t:'raw',col:C('sky',1)});
     for(const x of [109,131]) S.lamp(sc,x,121,st);
     for(let x=48;x<=192;x+=48) for(let y=48;y<=192;y+=48) if(road(x,y)) S.lamp(sc,x-3,y+3,st);
-    const rng=P.rng(o.townSeed+933), trees=[], inset=Math.max(0,398-Math.floor(o.W/2));
-    // Scattered over the canvas, not over a square of ground, whose corners show on very wide displays.
-    const anywhere=()=>{ const u=rng.int(-o.W/4-6,o.W/4+6), v=rng.int(24,o.H-sc.oy+12); return [Math.round((u+v)/2),Math.round((v-u)/2)]; };
-    const tries=k=>Math.round((o.W/2+12)*(o.H-sc.oy)/2*k);
-    for(let t=0,n=tries(.0152);t<n;t++){
-      const [x,y]=anywhere();
-      if(x+y<52 || road(x,y,2) || trees.some(p=>Math.hypot(p.x-x,p.y-y)<6)) continue;
-      if(plots.some(([a,b,w,h])=>Math.abs(398+2*(x-y)-a-(a<398?inset:-inset))/(w+10)+Math.abs(40+x+y-b-8)/(h+12)<1.1)) continue;
-      if([...active].some(id=>Math.abs(x-48*(id%5)-24)<24 && Math.abs(y-48*Math.floor(id/5)-24)<24)) continue;
-      const r=rng.int(4,8);
-      trees.push({type:'tree',x,y,z:0,r,h:Math.floor(r*.66)+1,kind:x+y<82||rng.f()<.4?'fir':'oak',bias:1,seed:t});
-    }
-    for(let k=0,n=tries(.0217);k<n;k++){
-      const [x,y]=anywhere();
-      if(x+y<88 || road(x,y,1)) continue;
-      st.push({type:'grid',x,y,z:0,ax:2,rows:rng.f()<.36?['.wy..','..g.v','.vss.']:['..v.','vg.g'],
-        map:{s:['green',1],v:['grass',3],g:['green',2],w:rng.f()<.8?['cream',4]:['rose',3],y:['glow',3]},bias:1});
-    }
-    st.push(...trees);
+    const inset=Math.max(0,398-Math.floor(o.W/2));
+    if(o.classic) scatter(sc,o,road,active,inset); else root.Country.lay(sc,o,{road,active,plots,inset});
+    sc.corners=[[112.5,138.5],[128.5,139.5]];
     return sc;
   }
 
@@ -178,26 +189,14 @@
     b.lean=false;
     if (!b.biz) b.timber=true;
     if (b.kind==='book') delete b.feat.oriel;
-    if ([1,5].includes(lines[lot.line].id) && !lines[lot.line].row) b.nf=1;
+    if (low(lot)) b.nf=1;
     b.scale=scale(b);
   }
+  // The two blocks behind the square stay low, and only some back rows turn their last house to the side street.
+  const low=lot=>[1,5].includes(lines[lot.line].id) && !lines[lot.line].row;
+  const last=lot=>{ const l=lines[lot.line]; return l.row===1 && l.id%3===0 && lot===lots[l.first+l.count-1]; };
   const scale=b=>b.nf>=4?.42:b.nf===3?.52:b.nf===2?.60:.69;
 
-  const caps=[
-   ['...kkkkk...','..khhhhbk..','.khhwhhhbk.','.kbbbbbbbbk','..kkkkkkkk.'],
-   ['....www....','...kkkkk...','..kwhhhbk..','..khhhhbbk.','..kbbbbbbk.'],
-   ['...kkkkk...','..kwhhhbk..','..khhhhbk..','kkkkkkkkkkk','kbhhhhhhhbk'],
-   ['....kkk....','...kbhbk...','..kbhhhbk..','.kbhhhhwk..','.kkkkkkkkk.']
-  ]
-  const face=['..krrssssk.','..krsksksk.','..krsssssk.','...kksskk..']
-  const hair=['..krrrrrrk.','..krrrrrrk.','..krrrrrrk.','...krrrrk..']
-  const bodies=[
-   ['..kcccddk..','..ksccwck..','..ksccwck..','...kdddk...','...kk.kk...','..kk..kk...'],
-   ['...kcccdk..','..kcccwcck.','.ksdccwcsk.','..kkdddkk..','..kk..kk...','.kk....kk..'],
-   ['...kcccdk..','...kdccck..','...kdcssk..','...kdddkk..','....kkk....','....kkk....'],
-   ['..kcccdk...','..kdccwck..','..kdccwcsk.','..kkdddkk..','...kk..kk..','..kk...kk..']
-  ]
-  const coats=['blue','red','cream','sage','rose','green','ochre','slate'];
   // Residents stop where they are while the user rests, and hurry for two seconds after each app switch.
   let lag=0, seen=0, hurry=-1, switches=null;
   function travelled(o,t) {
@@ -225,12 +224,7 @@
         if(clock>=l.duration+l.wait){clock-=l.duration+l.wait; continue;}
         const u=Math.min(1,clock/l.duration), x=l.x+u*l.dx,y=l.y+u*l.dy;
         const pose=o.resting||u===1?0:Math.floor(clock*8)%4;
-        const map={k:['ink',0],w:['cream',4],r:['wood',id%3+1],s:[id%3?'cream':'ochre',3],
-          h:[coats[(id+3)%8],3],b:[coats[(id+3)%8],1],c:[coats[id%8],3],d:[coats[id%8],1]};
-        let rows=caps[(id+Math.floor(id/8))%4].concat(l.dx+l.dy<0?hair:face,bodies[pose]);
-        if(l.dx<l.dy) rows=rows.map(row=>row.split('').reverse().join(''));
-        if(o.resting) rows=rows.slice(0,-3).concat(['wwdddddddww','.kk.kk.kk..']);
-        crowd.push({type:'grid',x,y,z:pose===2?-1:0,ax:5,rows,map,bias:1,lit:1,upright:true});
+        crowd.push(root.Folk.person(id,x,y,{pose:o.resting?'rest':pose,back:l.dx+l.dy<0,left:l.dx<l.dy,weather:o.weather}));
         break;
       }
     }
@@ -245,11 +239,12 @@
       sc.sprites.push({type:'grid',x:119,y:137,z:0,ax:10-4*(n-[0,4,7][row])-2*row,ay:-4*row,bias:2,
         rows:['.kkk.','kooyk','koyyk','kwook','.kkk.'],map:{k:['wood',0],w:['wood',1],o:['wood',3],y:['ochre',3]}});
     }
-    for(let i=0;i<6;i++){
+    // The well freezes over once the snow lies thick.
+    if(!(sc.climate&&sc.climate.cover>=.5)) for(let i=0;i<6;i++){
       const a=i*Math.PI/3,u=(t*1.05+i*.39)%1;
       sc.sprites.push({type:'px',x:120+Math.cos(a)*3*u,y:128+Math.sin(a)*3*u,z:10+u*(10-17*u),col:C('sky',i%2+1),lit:1,bias:2});
     }
   }
 
-  root.Lanes={lines,lots,plan,mergeSite,landscape,life,adapt,scale,fields};
+  root.Lanes={lines,lots,plan,mergeSite,landscape,life,adapt,scale,low,last,fields};
 })(this);
