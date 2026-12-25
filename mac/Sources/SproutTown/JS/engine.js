@@ -527,10 +527,14 @@
       root.Territory.clearing(sc,o,t);
       Life.walk(sc,o.townSeed,t,o.everyone?o.population:Math.min(48,o.population),busy,o.weather);
       Life.fountain(sc,t);
-    } else lanes.life(sc,o,t,busy);
+    } else {
+      if (sc.brook) root.Country.live(sc,t);
+      lanes.life(sc,o,t,busy);
+    }
     Life.gauges(sc);
     const buf = E.rr.final.slice();
     Life.ambience(sc, E.rr, buf, t);
+    if (sc.brook) root.Country.flow(sc, E.rr, buf, t);
     sc.fields(E.rr,buf,o.ripeness);
     if (legacy) root.Territory.distant(sc,E.rr,buf,o,neighbours,t);
     P.paintFixed(E.pixels ??= P.fixedPixels(sc, E.rr, sc.wear ? E.static.concat(Weather.decor(sc, E.lamps)).map(sc.wear) : E.static), E.rr, buf);

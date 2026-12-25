@@ -65,6 +65,7 @@
   for (const c of RAMP.grass) grassy[c] = 1;
   for (const c of [C('sage', 2), C('sage', 3), C('ochre', 2), C('ochre', 3)]) grassy[c] = 1; // the old farmland
   for (const c of RAMP.path) paved[c] = 1;
+  const watery = new Uint8Array(N); for (const c of [C('sky', 0), C('sky', 1), C('blue', 1)]) watery[c] = 1;
   const KEEP = 256; // "not even night changes this one"
 
   const round = (v, n) => Math.round(clamp(v) * n) / n;
@@ -82,7 +83,7 @@
       if (v === 255) return cover > .1;
       return v / 200 < cover * 1.6 - .16 + .3 * (at(noise, x * 2, y >> 1) - .5) + .07 * (ihash(x >> 1, rr.bid[i], 5) - .5);
     };
-    const puddle = (x, y, road) => at(pool, x + 17, y + 60) < wet * (road ? .42 : .07);
+    const puddle = (x, y, share) => at(pool, x + 17, y + 60) < wet * share;
     return (i, x, y, c, edge, rr) => {
       const kind = rr.cls[i];
       if (kind === 0) {
@@ -97,7 +98,7 @@
             if (dim) return C('snow', at(grain, x, y) < .12 ? 1 : 2);
             return C('snow', at(noise, x + 120, y + 70) > .7 || c === C('grass', 3) ? 4 : 3);
           }
-          if (wet && puddle(x, y, false)) return C('puddle', dim ? 0 : puddle(x, y - 1, false) ? 1 : 0);
+          if (wet && puddle(x, y, .07)) return C('puddle', dim ? 0 : puddle(x, y - 1, .07) ? 1 : 0);
           let season = turn(x, y);
           // Green lingers in patches under the turning trees, and far fields are too pale to show the spring.
           if (season === 'autumn' && at(noise, x + 200, y + 150) * .75 + at(grain, x, y) * .25 < .3 || season === 'spring' && sc.haze && rr.depth[i] < sc.haze[0] - bayer(x, y) * 8) season = 'summer';
@@ -107,9 +108,10 @@
         }
         if (paved[c]) {
           if (cover && at(noise, x + 40, y) * .6 + at(grain, x, y) * .4 < cover * .72 - .06) return C('snow', dim ? 1 : at(grain, x, y) < .3 ? 3 : 2);
-          if (wet && puddle(x, y, true)) {
+          const share = sc.brook && sc.brook.mask[i] ? .15 : .42; // earth drinks most of it
+          if (wet && puddle(x, y, share)) {
             // A puddle holds the house behind it upside down.
-            if (!puddle(x, y - 1, true)) return C('puddle', 0);
+            if (!puddle(x, y - 1, share)) return C('puddle', 0);
             for (let d = 1; d < 13 && y - 2 * d >= 0; d++) if (rr.cls[i - d * W] === 2) {
               const j = i - (2 * d - 1) * W; if (rr.cls[j] !== 2) break;
               if (rr.emit[j] === 1 && night) return C('glow', 1) + KEEP;
@@ -118,6 +120,11 @@
             return C('puddle', dim ? 1 : at(grain, x, y) < .16 ? 3 : 2);
           }
           if (wet > .15) return WET[c];
+        }
+        if (sc.brook && watery[c]) {
+          // The brook freezes when the snow lies, and goes grey under a grey sky.
+          if (cover >= .45) return C('snow', at(grain, x, y) < .06 ? 3 : at(noise, x + 33, y * 2) < .3 ? 0 : 1);
+          if (s.cloud >= .5) return C('puddle', c === C('blue', 1) ? 0 : c === C('sky', 1) ? 2 : 1);
         }
         return c;
       }
@@ -150,6 +157,11 @@
 
   // ------------------------------------------------------------------ trees and plants
   const autumnal = ['maple', 'maple', 'gold', 'tile2', 'spring'];
+  // The ramp of a tree's leaves and the step they start at.
+  function foliage(seed, season) {
+    const pick = ihash(seed, 7, 1), leaf = season === 'spring' ? (pick < .3 ? 'blossom' : 'spring') : season === 'autumn' ? autumnal[Math.floor(pick * 5)] : 'leaf';
+    return [leaf, leaf === 'blossom' || leaf === 'tile2' ? 1 : 0];
+  }
   function tree(s, { season, cover }) {
     const { r, h } = s, seed = s.seed | 0;
     return (sx, sy, put) => {
@@ -178,8 +190,7 @@
         return;
       }
       for (let y = 0; y < h; y++) { put(sx, sy - y, C('wood', 1)); put(sx + 1, sy - y, C('wood', 0)); }
-      const pick = ihash(seed, 7, 1), leaf = season === 'spring' ? (pick < .3 ? 'blossom' : 'spring') : season === 'autumn' ? autumnal[Math.floor(pick * 5)] : 'leaf';
-      const up = leaf === 'blossom' || leaf === 'tile2' ? 1 : 0;
+      const [leaf, up] = foliage(seed, season);
       for (let dy = -r - 1; dy <= r + 1; dy++) for (let dx = -r - 2; dx <= r + 2; dx++) {
         const d = Math.sqrt(dx * dx * .7 + dy * dy), edge = r + (ihash(dx, dy, seed) - .5) * 1.2; if (d > edge) continue;
         const rim = d > edge - 1 && (dx > 0 || dy > 0), lit = dx + dy < -r * .5 ? 3 : dx + dy > r * .6 ? 1 : 2;
@@ -208,7 +219,7 @@
     const cover = Math.round(s.cover * 4) / 4, key = s.from + s.to + s.mix + cover; if (e.worn && e.worn.key === key) return e.worn.as;
     const seed = (e.seed | 0) + Math.round(e.x * 7 + e.y * 13), season = ihash(seed, 77) < s.mix ? s.to : s.from;
     let as = e;
-    if (e.type === 'tree') as = { ...e, draw: tree(e, { season, cover }) };
+    if (e.type === 'tree') as = { ...e, draw: (e.grow || tree)(e, { season, cover }) };
     else if (e.type === 'grid') {
       as = { ...e, map: { ...(e.map || P.SPRC) } };
       if (e.wild) { Object.assign(as.map, WILD[season]); if (cover > .3 && ihash(seed, 5) < cover) as.rows = []; }
@@ -307,5 +318,5 @@
     return out;
   }
 
-  root.Weather = { steps, dress, sprite, decor, paint, eaves, KEEP };
+  root.Weather = { steps, dress, sprite, decor, paint, eaves, tree, leaf: foliage, field: (x, y) => at(noise, x, y), KEEP };
 })(this);

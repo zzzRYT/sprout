@@ -1490,7 +1490,7 @@
           pid[i] = -1; bid[i] = -1;
           up[i] = 0; dim[i] = 0;
           if (gcol < 0) { cls[i] = 0; out[i] = 0; depth[i] = -1e9; continue; }
-          const sh = !opt.noShadow && shadowed(gxw, gyw, 0.0);
+          const sh = scene.shade && scene.shade[i] || !opt.noShadow && shadowed(gxw, gyw, 0.0);
           out[i] = sh ? groundShadow(gcol) : gcol; dim[i] = sh ? 1 : 0;
           depth[i] = gxw + gyw; cls[i] = 1;
         }

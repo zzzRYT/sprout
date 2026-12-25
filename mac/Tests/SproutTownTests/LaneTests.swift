@@ -52,6 +52,38 @@ final class LaneTests: XCTestCase {
         XCTAssertEqual(result?.toString(), "[\(LanePlan.lots),[]]")
     }
 
+    /// As the town opens, no tree, brook or track gets in the way of a street or of an address yet to come, and the woods stay put.
+    func testTheCountryKeepsClearOfTheTown() throws {
+        let context = try XCTUnwrap(PixelEngine().engine.context)
+        let result = context.evaluateScript("""
+        (() => {
+          const { lines, landscape } = Lanes, bad = [];
+          // Which blocks have a house once the town has this many, at the sizes a town of that many is drawn in.
+          const opened = houses => new Set(lines.filter(l => l.first < houses).map(l => l.id));
+          for (const [W, H, canvas, stages] of [[605, 393, [500, 385], [1, 12, 21]], [756, 491, [748, 484], [42, 70, 999]], [1290, 540, [600, 440], [22, 41]]]) {
+            const ids = [...opened(stages[stages.length - 1])];
+            let before;
+            for (const n of stages) {
+              const open = opened(n), sc = landscape({ W, H, canvas, time: 'day', townSeed: 7 }, [], open), { mask, reach } = sc.brook;
+              const on = (x, y) => { const px = Math.round(2 * (x - y) + sc.ox); return px < 0 || px >= W ? 0 : mask[Math.round(x + y + sc.oy) * W + px] || 0; };
+              if (reach.length < 100) bad.push(['no brook', W]);
+              for (const id of ids) for (let u = 0; u <= 48; u += 2) for (let v = 0; v <= 48; v += 2) if (on(id % 5 * 48 + u, Math.floor(id / 5) * 48 + v) === 1) bad.push(['water in block', id, W]);
+              const trees = sc.staticSprites.filter(s => s.type === 'tree');
+              for (const t of trees) {
+                if ([...open].some(id => Math.abs(t.x - id % 5 * 48 - 24) < 24 && Math.abs(t.y - Math.floor(id / 5) * 48 - 24) < 24)) bad.push(['tree in block', n, W]);
+                if (on(t.x, t.y) % 5) bad.push(['tree in the way', t.x, t.y, W]);
+              }
+              const now = new Set(trees.map(t => t.x + ',' + t.y));
+              if (before && [...now].filter(k => before.has(k)).length < now.size * .9) bad.push(['woods moved', n, W]);
+              before = now;
+            }
+          }
+          return JSON.stringify(bad.slice(0, 6));
+        })()
+        """)
+        XCTAssertEqual(result?.toString(), "[]")
+    }
+
     /// Trees, flowers and lamps are painted from a list made once; it must match drawing each of them, also after a building rises.
     func testFixedPixelsMatchDrawingEverySprite() throws {
         let context = try XCTUnwrap(PixelEngine().engine.context)

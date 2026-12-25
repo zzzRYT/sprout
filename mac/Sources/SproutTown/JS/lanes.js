@@ -113,6 +113,30 @@
     };
   }
 
+  // The woods of the old art: trees strewn evenly over the canvas.
+  function scatter(sc, o, road, active, inset) {
+    const st=sc.staticSprites;
+    const rng=P.rng(o.townSeed+933), trees=[];
+    // Scattered over the canvas, not over a square of ground, whose corners show on very wide displays.
+    const anywhere=()=>{ const u=rng.int(-o.W/4-6,o.W/4+6), v=rng.int(24,o.H-sc.oy+12); return [Math.round((u+v)/2),Math.round((v-u)/2)]; };
+    const tries=k=>Math.round((o.W/2+12)*(o.H-sc.oy)/2*k);
+    for(let t=0,n=tries(.0152);t<n;t++){
+      const [x,y]=anywhere();
+      if(x+y<52 || road(x,y,2) || trees.some(p=>Math.hypot(p.x-x,p.y-y)<6)) continue;
+      if(plots.some(([a,b,w,h])=>Math.abs(398+2*(x-y)-a-(a<398?inset:-inset))/(w+10)+Math.abs(40+x+y-b-8)/(h+12)<1.1)) continue;
+      if([...active].some(id=>Math.abs(x-48*(id%5)-24)<24 && Math.abs(y-48*Math.floor(id/5)-24)<24)) continue;
+      const r=rng.int(4,8);
+      trees.push({type:'tree',x,y,z:0,r,h:Math.floor(r*.66)+1,kind:x+y<82||rng.f()<.4?'fir':'oak',bias:1,seed:t});
+    }
+    for(let k=0,n=tries(.0217);k<n;k++){
+      const [x,y]=anywhere();
+      if(x+y<88 || road(x,y,1)) continue;
+      st.push({type:'grid',x,y,z:0,ax:2,rows:rng.f()<.36?['.wy..','..g.v','.vss.']:['..v.','vg.g'],
+        wild:1,map:{s:['green',1],v:['grass',3],g:['green',2],w:rng.f()<.8?['cream',4]:['rose',3],y:['glow',3]},bias:1});
+    }
+    st.push(...trees);
+  }
+
   function landscape(o, monuments, active) {
     // Height to spare goes to the sky first, so the town never hangs at the top over an empty wood.
     const sc = new P.Scene(o.W,o.H,Math.round(o.W/2),40+Math.max(0,Math.round((o.H-o.canvas[1])*2/3)));
@@ -153,25 +177,8 @@
     block([117.5,125.5,8,122.5,130.5,10],{t:'raw',col:C('sky',1)});
     for(const x of [109,131]) S.lamp(sc,x,121,st);
     for(let x=48;x<=192;x+=48) for(let y=48;y<=192;y+=48) if(road(x,y)) S.lamp(sc,x-3,y+3,st);
-    const rng=P.rng(o.townSeed+933), trees=[], inset=Math.max(0,398-Math.floor(o.W/2));
-    // Scattered over the canvas, not over a square of ground, whose corners show on very wide displays.
-    const anywhere=()=>{ const u=rng.int(-o.W/4-6,o.W/4+6), v=rng.int(24,o.H-sc.oy+12); return [Math.round((u+v)/2),Math.round((v-u)/2)]; };
-    const tries=k=>Math.round((o.W/2+12)*(o.H-sc.oy)/2*k);
-    for(let t=0,n=tries(.0152);t<n;t++){
-      const [x,y]=anywhere();
-      if(x+y<52 || road(x,y,2) || trees.some(p=>Math.hypot(p.x-x,p.y-y)<6)) continue;
-      if(plots.some(([a,b,w,h])=>Math.abs(398+2*(x-y)-a-(a<398?inset:-inset))/(w+10)+Math.abs(40+x+y-b-8)/(h+12)<1.1)) continue;
-      if([...active].some(id=>Math.abs(x-48*(id%5)-24)<24 && Math.abs(y-48*Math.floor(id/5)-24)<24)) continue;
-      const r=rng.int(4,8);
-      trees.push({type:'tree',x,y,z:0,r,h:Math.floor(r*.66)+1,kind:x+y<82||rng.f()<.4?'fir':'oak',bias:1,seed:t});
-    }
-    for(let k=0,n=tries(.0217);k<n;k++){
-      const [x,y]=anywhere();
-      if(x+y<88 || road(x,y,1)) continue;
-      st.push({type:'grid',x,y,z:0,ax:2,rows:rng.f()<.36?['.wy..','..g.v','.vss.']:['..v.','vg.g'],
-        wild:1,map:{s:['green',1],v:['grass',3],g:['green',2],w:rng.f()<.8?['cream',4]:['rose',3],y:['glow',3]},bias:1});
-    }
-    st.push(...trees);
+    const inset=Math.max(0,398-Math.floor(o.W/2));
+    if(o.classic) scatter(sc,o,road,active,inset); else root.Country.lay(sc,o,{road,active,plots,inset});
     sc.corners=[[112.5,138.5],[128.5,139.5]];
     return sc;
   }
