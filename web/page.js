@@ -26,13 +26,16 @@ function notice(text) {
 
 const view = $('view'), context = view.getContext('2d', { alpha: false }), small = document.createElement('canvas'), smallContext = small.getContext('2d', { alpha: false });
 const still = matchMedia('(prefers-reduced-motion: reduce)');
+const look = { season: 'calendar', weather: 'auto', ...JSON.parse(store.get('look') || '{}') };
+// Slow computers often have the system's animations off, which says little about a town. The user can say otherwise here.
+const moves = () => look.motion ?? !still.matches;
 let buffer = null, spent = 0, due = 0, stopped = false, fit = { width: 1, height: 1, scale: 1 };
 
 // The next frame is asked for once this one is on the screen, so a slow computer never has two to do. A hidden page never asks.
 function ask() {
   if (stopped) return;
   const dots = devicePixelRatio || 1;
-  worker.postMessage({ type: 'frame', pw: Math.max(1, Math.round(innerWidth * dots)), ph: Math.max(1, Math.round(innerHeight * dots)), reduce: still.matches, spent, buffer }, buffer ? [buffer] : []);
+  worker.postMessage({ type: 'frame', pw: Math.max(1, Math.round(innerWidth * dots)), ph: Math.max(1, Math.round(innerHeight * dots)), reduce: !moves(), spent, buffer }, buffer ? [buffer] : []);
   buffer = null;
 }
 
@@ -146,6 +149,7 @@ function show() {
     cardFor = first;
     if (first === 'none') card('내 마을에 첫 집을 지어 보세요', '굴뚝집 한 채는 선물이에요. 이웃이 바로 지어 줄 거예요.', ['집 하나 만들기', () => send('first')], ['저장한 마을 열기', () => $('file').click()]);
     if (first === 'building') card('첫 굴뚝집을 짓고 있어요', '별빛을 따라 자재가 도착하면 주민이 집을 지어요.');
+    if (first === 'done' && !moves()) notice('시스템 설정에 맞춰 움직임을 껐어요. 「설정 › 움직임」에서 켤 수 있어요.');
     if (first === 'done') card('이웃을 도우면 마을이 자라요', '할 일을 끝내거나 마을의 말풍선을 누르면 자재가 모여요. 자재로 부탁을 들어주면 이웃이 집을 지어요.', ['마을 돕기', () => { $('card').hidden = true; $('words').focus(); }]);
   }
 }
@@ -194,7 +198,8 @@ $('confirm-no').onclick = () => edit(false);
 $('confirm-yes').onclick = () => { if (picked) send('demolish', picked); choose(null); };
 
 $('settings-open').onclick = () => { $('settings').hidden = !$('settings').hidden; $('settings-open').setAttribute('aria-expanded', !$('settings').hidden); };
-const look = { season: 'calendar', weather: 'auto', ...JSON.parse(store.get('look') || '{}') };
+$('motion').checked = moves();
+$('motion').onchange = () => { look.motion = $('motion').checked; store.set('look', JSON.stringify(look)); };
 for (const name of ['season', 'weather']) {
   $(name).value = look[name];
   $(name).onchange = () => { look[name] = $(name).value; store.set('look', JSON.stringify(look)); send('look', { look }); $('weather').disabled = look.season === 'off'; };

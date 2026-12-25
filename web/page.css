@@ -26,6 +26,7 @@ button:disabled { cursor: default; }
 .brief { margin-left: 8px; font-weight: 700; color: var(--rust); }
 .paper:not(.open) .sheet { display: none; }
 .sheet { min-height: 0; overflow-y: auto; }
+.sheet, #chores { scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
 .sheet > :first-child { border-top: 2px solid var(--rule); }
 .tally { margin: 0; padding: 4px 0; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .tally b { color: var(--rust); }
@@ -65,6 +66,7 @@ li > span { flex: 1; min-width: 0; word-break: keep-all; overflow-wrap: anywhere
 #show { right: 8px; bottom: 8px; background: rgb(26 33 59 / .5); color: #fff; } #show:not(:hover, :focus-visible) { opacity: .35; }
 #settings { right: 8px; bottom: 54px; width: 250px; padding: 12px; display: grid; gap: 8px; }
 #settings label { display: flex; justify-content: space-between; align-items: center; }
+#settings input { width: 18px; height: 18px; accent-color: var(--gold); }
 #settings select { color: #fff; background: #333c5e; border: 0; border-radius: 4px; height: 26px; }
 #settings p { margin: 0; font-size: 12px; color: #d8dcea; }
 #card { left: 50%; top: 24px; transform: translateX(-50%); width: min(480px, calc(100vw - 24px)); padding: 18px 22px; border-top: 3px solid var(--gold); border-radius: 0 0 8px 8px; font-size: 15px; }

@@ -44,6 +44,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - if: runner.os == 'Linux' # for the pictures
+        run: sudo apt-get update -q && sudo apt-get install -qy fonts-noto-cjk
       - run: node --test web/test.mjs
       - run: node web/build.mjs
       - run: for browser in ${{ matrix.browsers }}; do node web/browser.mjs $browser || failed=1; done; exit ${failed:-0}

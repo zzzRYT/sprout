@@ -91,6 +91,8 @@ try {
   await type('#file', file);
   await until(`${text('thanks')} === '${full.helper.thanks}'`);
   await click('#settings-open');
+  // GitHub's Windows machines have animations off.
+  if (!await run(`document.getElementById('motion').checked`)) await click('#motion');
   await sleep(4000);
   await picture('full');
   await click('#settings-open');

@@ -13,6 +13,8 @@ node web/build.mjs   # web/dist/sprout.html (약 470 KB)
 - **창 하나로 쓰기**: 주소창 없이 열려면 `msedge --app=file:///C:/.../sprout.html`(Windows)이나 `google-chrome --app=file:///home/.../sprout.html`(Linux)로 연다.
 - **배경화면으로 쓰기**: HTML 파일을 배경으로 까는 앱에 이 파일을 고른다. Windows는 [Lively Wallpaper](https://github.com/rocksdanister/lively), Linux는 [Hidamari](https://github.com/jeffshee/hidamari)가 웹 페이지 배경을 지원한다고 안내한다. 「화면만 보기」(H 키)를 누르면 마을만 남는다. 이 앱들과 함께 쓰는 것은 아직 확인하지 않았다.
 
+최근 버전의 Edge, Chrome, Firefox에서 열린다. Linux에는 한글 글꼴(예: `fonts-noto-cjk`)이 있어야 글자가 보인다.
+
 ## 저장
 
 마을은 연 브라우저에만 저장된다. 다른 브라우저나 배경화면 앱에서 열면 다른 마을이다. 「설정 › 마을을 파일로 저장」과 「저장한 마을 열기」로 옮긴다.
@@ -22,6 +24,7 @@ Mac의 마을은 `~/Library/Application Support/Sprout/town.json`을 복사해 �
 ## Mac 앱과 다른 점
 
 - 캡처, 복사 · 붙여넣기, 휴지통, 업무 시간은 브라우저가 볼 수 없어서 없다. 논밭도 익지 않는다.
+- 시스템에서 애니메이션을 꺼 두면 마을도 멈춘 그림으로 시작한다. 「설정 › 움직임」에서 켠다.
 - 창이 가려지거나 최소화되면 아무 일도 하지 않고, 다시 보일 때 지난 시간만큼 자란다.
 - 화면이 작은 노트북에서는 배율을 1.25 · 1.5배처럼 잘게 맞춘다.
 
