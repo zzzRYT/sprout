@@ -87,12 +87,18 @@ public struct Climate: Equatable {
                 mix = 0.5 - month.end.timeIntervalSince(date) / Self.turn / 2
             }
         }
-        let cold = from == to ? (from == .winter ? 1 : 0) : from == .winter ? 1 - mix : to == .winter ? mix : 0
+        let cold: Double = from == to ? (from == .winter ? 1 : 0) : from == .winter ? 1 - mix : to == .winter ? mix : 0
         // A share of the hours of each season is wet: a dry autumn, summer showers, a snowy winter.
         let gate = { (s: Season) -> Double in [.spring: 0.65, .summer: 0.6, .autumn: 0.66, .winter: 0.59][s]! }
         let threshold = gate(from) * (1 - mix) + gate(to) * mix, share = Self.smooth((cold - 0.3) / 0.4)
         let now = date.timeIntervalSince1970 / 3600
-        let falling = { (hour: Double) in Self.smooth((Self.noise(hour / 9, seed) * 0.72 + Self.noise(hour / 2.6, ~seed) * 0.28 - threshold) / 0.2) }
+        let falling = { (hour: Double) -> Double in Self.smooth((Self.noise(hour / 9, seed) * 0.72 + Self.noise(hour / 2.6, ~seed) * 0.28 - threshold) / 0.2) }
+        // What fell over the last hours, fading as it melts or dries.
+        let fallen = { (hours: Double, step: Double, fade: Double) -> Double in
+            stride(from: step / 2, to: hours, by: step).reduce(0.0) { (sum: Double, ago: Double) -> Double in
+                sum + falling(now - ago) * exp(-ago / fade)
+            }
+        }
         let ground = 0.4 * Self.smooth(cold)
         switch scenery.weather {
         case .clear: cover = ground
@@ -102,9 +108,8 @@ public struct Climate: Equatable {
             rain = falling(now) * (1 - share)
             snow = falling(now) * share
             // What fell lately is still lying: snow for days, puddles for an afternoon.
-            let lying = stride(from: 0.5, to: 72, by: 1).reduce(0) { $0 + falling(now - $1) * exp(-$1 / 30) } * 0.055
-            cover = min(0.9, ground + lying) * Self.smooth(cold * 1.6)
-            wet = min(1, stride(from: 0.25, to: 10, by: 0.5).reduce(0) { $0 + falling(now - $1) * exp(-$1 / 2.5) } * 0.32) * (1 - share)
+            cover = min(0.9, ground + fallen(72, 1, 30) * 0.055) * Self.smooth(cold * 1.6)
+            wet = min(1, fallen(10, 0.5, 2.5) * 0.32) * (1 - share)
             // The thaw leaves puddles of its own.
             if from == .winter, to == .spring { wet = max(wet, 2 * mix * (1 - mix)) }
         }
