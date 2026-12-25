@@ -104,7 +104,10 @@
       for (let j=0;j<crops.length;j++) {
         const {i,shade}=crops[j];
         if(rr.cls[i]===2 || rr.ghost[i]) continue;
-        const c=C(j<count?'harvest':'crop',shade);
+        // Snow fills the furrows and leaves the ears, so the ripe part still shows.
+        const cover=sc.climate?sc.climate.cover:0;
+        const buried=cover>.2&&(shade<(cover>.65?3:2)||P.ihash(i,7)<cover*.55);
+        const c=buried?C('snow',shade+1):C(j<count?'harvest':'crop',shade);
         buf[i]=sc.time==='dusk'?P.NIGHT[c]:c;
       }
     };
@@ -166,9 +169,10 @@
       const [x,y]=anywhere();
       if(x+y<88 || road(x,y,1)) continue;
       st.push({type:'grid',x,y,z:0,ax:2,rows:rng.f()<.36?['.wy..','..g.v','.vss.']:['..v.','vg.g'],
-        map:{s:['green',1],v:['grass',3],g:['green',2],w:rng.f()<.8?['cream',4]:['rose',3],y:['glow',3]},bias:1});
+        wild:1,map:{s:['green',1],v:['grass',3],g:['green',2],w:rng.f()<.8?['cream',4]:['rose',3],y:['glow',3]},bias:1});
     }
     st.push(...trees);
+    sc.corners=[[112.5,138.5],[128.5,139.5]];
     return sc;
   }
 
@@ -228,7 +232,8 @@
       sc.sprites.push({type:'grid',x:119,y:137,z:0,ax:10-4*(n-[0,4,7][row])-2*row,ay:-4*row,bias:2,
         rows:['.kkk.','kooyk','koyyk','kwook','.kkk.'],map:{k:['wood',0],w:['wood',1],o:['wood',3],y:['ochre',3]}});
     }
-    for(let i=0;i<6;i++){
+    // The well freezes over once the snow lies thick.
+    if(!(sc.climate&&sc.climate.cover>=.5)) for(let i=0;i<6;i++){
       const a=i*Math.PI/3,u=(t*1.05+i*.39)%1;
       sc.sprites.push({type:'px',x:120+Math.cos(a)*3*u,y:128+Math.sin(a)*3*u,z:10+u*(10-17*u),col:C('sky',i%2+1),lit:1,bias:2});
     }

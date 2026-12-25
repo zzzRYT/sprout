@@ -82,7 +82,9 @@
       const i = y * w + x;
       if (!rr.cls[i] && !rr.ghost[i]) buf[i] = col;
     };
-    sc.clouds.forEach(([cx, cy, radius], n) => {
+    const grey = !!sc.climate && sc.climate.cloud >= .5;
+    const banks = grey ? sc.clouds.concat(sc.clouds.map(([x, y, r]) => [x + w * .21, y * 1.35 + 4, Math.round(r * 1.35)])) : sc.clouds;
+    banks.forEach(([cx, cy, radius], n) => {
       // Keep the banks spread out even after the app has run for days.
       const x = Math.round(wrap(cx + 36 + t * 1.6 + 18 * wave(t, 23 + n * 8, n), w + 72) - 36);
       const y = Math.round(cy);
@@ -94,10 +96,10 @@
         if (!top) continue;
         for (let j = 0; j < top; j++) {
           const shade = j < Math.min(top - 1, 2 + (dx > radius * .24 ? 2 : 0));
-          dot(x + dx, y - j, dark ? C('dusk', shade ? 2 : 4) : C('pale', shade ? 3 : 4));
+          dot(x + dx, y - j, grey ? C('storm', (dark ? 0 : 3) + (shade ? 0 : 1)) : dark ? C('dusk', shade ? 2 : 4) : C('pale', shade ? 3 : 4));
         }
       }
-      for (let dx = -radius; dx < -radius * .42; dx++) dot(x + dx, y + 2, C(dark ? 'dusk' : 'pale', dark ? 3 : 4));
+      for (let dx = -radius; dx < -radius * .42; dx++) dot(x + dx, y + 2, grey ? C('storm', dark ? 1 : 4) : C(dark ? 'dusk' : 'pale', dark ? 3 : 4));
     });
     for (const [x, y] of towers) {
       const rows = pennant[Math.floor(t * 5 + x) % 4];
@@ -107,7 +109,7 @@
       });
     }
     const birds = [['k...k', '.k.k.', '..k..'], ['.....', 'kk.kk', '..k..'], ['.....', '..k..', 'kk.kk']];
-    for (let n = 0; n < 2; n++) {
+    if (!grey) for (let n = 0; n < 2; n++) {
       const lead = wrap(t * (n ? 13 : 17) + w * (.2 + n * .62), w + 160) - 60;
       for (let j = 0; j < (n ? 2 : 3); j++) {
         const x = Math.round(n ? w - lead + j * 12 : lead - j * 12);

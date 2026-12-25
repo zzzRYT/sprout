@@ -280,7 +280,7 @@
           off = q === 3 ? -1 : q === 2 && x % 4 === 0 ? -1 : q === 0 && x % 4 === 1 ? 1 : ihash(t, row, S) < .07 ? 1 : ihash(t, row, S + 9) < .06 ? -1 : 0;
         }
         tx.put(u, v, M, off);
-        if (M.moss && ihash(u >> 1, v >> 1, S + 5) < .1 + .3 * v / tx.h) tx.raw(u, v, C('moss', cls === 'R' ? 1 : 2), C('moss', 1), 6);
+        if (M.moss && ihash(u >> 1, v >> 1, S + 5) < .1 + .3 * v / tx.h) tx.raw(u, v, C('moss', cls === 'R' ? 1 : 2), C('moss', 1));
       }
       if (m !== 'thatch') for (let u = 0; u < tx.w; u++) { tx.put(u, 0, M, 1); if (tx.h > 1) tx.put(u, 1, M, u % 4 ? 0 : -1); }
       if (o.sky) {
@@ -681,7 +681,7 @@
       c.step = 1; const k = (R - R1) / top, wallM = h.finish === 'brick' ? 'redbrick' : h.wall;
       const ring = Array.from({ length: 16 }, (_, i) => { const t = (i + .5) * Math.PI / 8, nx = Math.cos(t), ny = Math.sin(t); return [nx, ny, k, nx * cx + ny * cy + R, 'tl']; });
       const shut = (u, q) => { for (const [a, z] of [[-6, 17], [-3, 30]]) { const du = u - a, v = q - z; if (du >= 0 && du < 3 && v >= 0 && v < 5) return ['ink', v === 4 && !du ? 1 : 2, 1]; if (du >= -1 && du < 4 && v === -1) return ['cream', 4, 4]; if (du >= -1 && du < 4 && v === 5) return ['wood', 2]; } if (u >= -7 && u < -2 && q < 10) return ['wood', u % 2 ? 2 : 3]; if (u >= -8 && u < -1 && q < 11) return ['stone', 4]; return q < 6 ? ['stone', 3 + c.stonework(u, q)] : wallM === 'redbrick' ? (q % 2 && (u + (q >> 1) * 2) % 4 === 0 ? -1 : 0) : ihash(u >> 1, q >> 1, S) < .05 ? -1 : 0; };
-      for (const [a, e] of [[0, 14], [14, 28], [28, top]]) { c.solid([...ring, [0, 0, 1, e, 'pz'], [0, 0, -1, -a, 'nz']], { tl: { t: 'tube', cx, cy, r: q => R - k * q, mat: wallM, paint: shut }, pz: { t: 'mat', mat: 'stone' } }, [cx, cy, R, a, e]); c.next(); }
+      for (const [a, e] of [[0, 14], [14, 28], [28, top]]) { c.solid([...ring, [0, 0, 1, e, 'pz'], [0, 0, -1, -a, 'nz']], { tl: { t: 'tube', bare: 1, cx, cy, r: q => R - k * q, mat: wallM, paint: shut }, pz: { t: 'mat', mat: 'stone' } }, [cx, cy, R, a, e]); c.next(); }
       c.solid([...ring.map(p => [p[0], p[1], 0, p[3] + .5, 'tl']), [0, 0, 1, 15, 'pz'], [0, 0, -1, -13, 'nz']], { tl: { t: 'tube', cx, cy, r: () => R + .5, mat: 'door', paint: (u, q) => q === 14 ? 1 : 0 }, pz: { t: 'mat', mat: 'door', off: -1 } }, [cx, cy, R + .5, 13, 15]);
       c.cone(cx, cy, R1 + 1, top - 1, .4, top + 11, h.roof); c.finial(cx, cy, top + 11); c.next();
       c.box(cx - .4, cy, top + 1, cx + .4, cy + R1 + 2.4, top + 3, 'wood');
@@ -715,7 +715,7 @@
       const fire = (u, q) => u >= -6 && u <= -1 && q < 7 ? (q === 6 || u === -6 || u === -1 ? ['stone', 4] : q < 4 ? ['glow', q < 2 ? 3 : 2, 3] : ['ink', 0]) : q === 10 || q === 11 && 0 ? ['ink', 1] : q % 2 && (u + 40 + (q >> 1) % 2 * 2) % 4 === 0 ? -1 : ihash(u >> 1, q >> 1, 5) < .1 ? -1 : 0;
       for (const [a, e] of [[0, 10], [10, 17], [17, 24], [24, 31], [31, H]]) {
         const ra = prof(a), re = prof(e), k = (ra - re) / (e - a), ring = Array.from({ length: 16 }, (_, i) => { const t = (i + .5) * Math.PI / 8, nx = Math.cos(t), ny = Math.sin(t); return [nx, ny, k, nx * cx + ny * cy + ra + k * a, 'tl']; });
-        c.solid([...ring, [0, 0, 1, e, 'pz'], [0, 0, -1, -a, 'nz']], { tl: { t: 'tube', cx, cy, r: q => ra - k * (q - a), mat: 'redbrick', paint: fire }, pz: { t: 'mat', mat: 'ink' } }, [cx, cy, ra, a, e]); if (a === 0 || a === 17) c.next();
+        c.solid([...ring, [0, 0, 1, e, 'pz'], [0, 0, -1, -a, 'nz']], { tl: { t: 'tube', bare: 1, cx, cy, r: q => ra - k * (q - a), mat: 'redbrick', paint: fire }, pz: { t: 'mat', mat: 'ink' } }, [cx, cy, ra, a, e]); if (a === 0 || a === 17) c.next();
       }
       c.tube(cx, cy, 1.9, H - 1, H + 2, 'stone'); c.b.smoke.push(c.world(cx, cy, H + 2)); c.b.smokeDark = true; c.next();
       c.put('wood', W - 2, D + .8); c.put('wood', W - 5, D + 1); c.hang(); details(c, m, { balcony: 0 });

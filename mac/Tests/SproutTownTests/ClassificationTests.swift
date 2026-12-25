@@ -114,7 +114,7 @@ final class ClassificationTests: XCTestCase {
         for art in Scenery.Art.allCases {
             let engine = PixelEngine()
             func render(_ town: TownState) -> [[UInt32]] {
-                _ = engine.frame(town, at: town.clock, width: 512, height: 320, dusk: false, reduceMotion: true, scenery: Scenery(art: art))
+                _ = engine.frame(town, at: town.clock, width: 512, height: 320, dusk: false, reduceMotion: true, art: art)
                 return town.buildings.map { engine.isolatedSprite(serial: $0.serial).pixels }
             }
             func door(_ lot: Int) -> String {

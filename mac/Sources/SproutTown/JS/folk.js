@@ -38,7 +38,7 @@
     let body=stroke?stroke.body:bodies[pose]||bodies[0];
     if(weather.scarf) body=[body[0].replace(/[cd]/g,ch=>ch==='c'?'a':'e'),...body.slice(1)];
     // An umbrella hides the hat. Whoever hammers has no hand free for one.
-    const covered=weather.umbrella && !stroke && ihash(id,3)<.75;
+    const covered=weather.umbrella && !stroke && ihash(id,3)<.88;
     let rows=covered?umbrella.concat(wide(head),wide(body)):cap.concat(head,body), ax=covered?6:5;
     if(stroke) rows=rows.map((row,i)=>row+stroke.tool[i]);
     if(left) { rows=mirror(rows); ax=rows[0].length-1-ax; }

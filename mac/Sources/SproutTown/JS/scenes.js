@@ -119,7 +119,10 @@
   }
 
   function signSprite(sc, b, arr) {
-    for (const e of b.extras || []) (arr || sc.sprites).push({ ...e, z: e.z*(b.scale || 1), rows: e.frames ? e.frames[Math.floor((sc.frame | 0) / e.rate) % e.frames.length] : e.rows });
+    for (const x of b.extras || []) {
+      const e = sc.wear ? sc.wear(x) : x;
+      (arr || sc.sprites).push({ ...e, z: e.z*(b.scale || 1), rows: e.frames ? e.frames[Math.floor((sc.frame | 0) / e.rate) % e.frames.length] : e.rows });
+    }
     if (!b.sign || (b.lod | 0) > 0) return;
     const [x, y, z] = b.sign.at;
     (arr || sc.sprites).push({ type: 'grid', x, y, z: (z + 4)*(b.scale || 1), rows: PG.signRows(b.sign.icon), ax: 5, bias: 7 });
@@ -127,7 +130,7 @@
   // One lantern design on the square and along the two street axes.
   function lamp(sc, x, y, sprites) {
     const night = sc.time === 'dusk';
-    sprites.push({ type: 'grid', x, y, z: 0, ax: 2, lit: 1, bias: 2,
+    sprites.push({ type: 'grid', x, y, z: 0, ax: 2, lit: 1, bias: 2, lamp: true,
       rows: ['..k..','.kkk.','kgygk','kgygk','.kkk.','..i..','..i..','..i..','..i..','..i..','.iki.'],
       map: { ...PG.SPRC, g: night ? ['glow',2] : ['ochre',3], y: night ? ['glow',3] : ['cream',4] } });
     if (night) sc.lights.push([x, y, 0, 10]);

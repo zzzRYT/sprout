@@ -41,7 +41,7 @@ final class HouseTests: XCTestCase {
         town.advance(to: town.clock + 5000)
         let engine = PixelEngine()
         func scales(_ art: Scenery.Art) -> String {
-            _ = engine.frame(town, at: town.clock, width: 512, height: 320, dusk: false, reduceMotion: true, scenery: Scenery(art: art))
+            _ = engine.frame(town, at: town.clock, width: 512, height: 320, dusk: false, reduceMotion: true, art: art)
             return engine.engine.context.evaluateScript("SproutEngine.scales().join()").toString()
         }
         XCTAssertEqual(scales(.village), "1,1,1,1")

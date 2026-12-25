@@ -104,16 +104,23 @@
     const glowSet = new Set(RAMP.glow.slice(1));
     const navy = RGB[IDX['262b44']];
     const count = i => i < BASE ? BASE : HEX.length;
-    for (let i = 0; i < HEX.length; i++) NIGHT[i] = nearest(mix(mix(RGB[i], [0, 0, 0], 0.24), navy, 0.32), glowSet, count(i));
+    // Snow and water stay blue in any light, straw and dry grass stay warm.
+    const only = (...names) => { const kept = new Set(names.flatMap(k => RAMP[k])); return HEX.map((_, i) => i).filter(i => !kept.has(i)); };
+    const within = new Map();
+    for (const k of ['snow', 'puddle', 'storm']) for (const c of RAMP[k]) if (c >= BASE) within.set(c, only('snow', 'storm', 'slate', 'ink', 'puddle'));
+    for (const k of ['thatch', 'straw', 'maple']) for (const c of RAMP[k]) if (c >= BASE) within.set(c, only(...(k === 'thatch' ? [] : ['straw']), 'thatch', 'maple', 'ochre', 'wood', 'cream', 'tile2'));
+    const near = (i, rgb, not) => nearest(rgb, within.has(i) ? new Set(within.get(i)) : not, count(i));
+    // Night is applied after the haze, so far snow has to stay one of the season's own blues.
+    const far = (i, rgb, not) => within.has(i) && within.get(i).includes(C('thatch', 1)) ? nearest(rgb, new Set(HEX.map((_, j) => j).filter(j => j < BASE || !['snow', 'storm', 'puddle'].some(k => RAMP[k].includes(j))))) : near(i, rgb, not);
+    for (let i = 0; i < HEX.length; i++) NIGHT[i] = near(i, mix(mix(RGB[i], [0, 0, 0], 0.24), navy, 0.32), glowSet);
     const sat = c => { const mx = Math.max(...c), mn = Math.min(...c); return mx ? (mx - mn) / mx : 0; };
     const keep = f => new Set(RGB.map((c, i) => i).filter(i => !f(RGB[i])));
     const S1 = keep(c => sat(c) < 0.5 && luma(c) > 70), S2 = keep(c => sat(c) < 0.36 && luma(c) > 100);
     const S1n = keep(c => sat(c) < 0.6), S2n = keep(c => sat(c) < 0.45 && luma(c) < 120);
     const hz = RGB[IDX['c0cbdc']], hzN = RGB[IDX['3a4466']];
     for (let i = 0; i < HEX.length; i++) {
-      const n = count(i);
-      HAZE1[i] = nearest(mix(RGB[i], hz, 0.22), S1, n); HAZE2[i] = nearest(mix(RGB[i], hz, 0.42), S2, n);
-      HAZE1N[i] = nearest(mix(RGB[i], hzN, 0.25), S1n, n); HAZE2N[i] = nearest(mix(RGB[i], hzN, 0.45), S2n, n);
+      HAZE1[i] = near(i, mix(RGB[i], hz, 0.22), S1); HAZE2[i] = near(i, mix(RGB[i], hz, 0.42), S2);
+      HAZE1N[i] = far(i, mix(RGB[i], hzN, 0.25), S1n); HAZE2N[i] = far(i, mix(RGB[i], hzN, 0.45), S2n);
     }
   })();
 
@@ -1471,7 +1478,7 @@
           if (fc !== 'R' && !opt.noShadow) sh = shadowed(wx, wy, wz);
           const c = shade(best, surf, fid, fc, lx, ly, hz, sh, px, py);
           out[i] = c.col; emit[i] = c.em; dim[i] = sh || fc === 'R' ? 1 : 0;
-          up[i] = lie(best, bf, wz);
+          up[i] = surf && surf.bare ? 0 : lie(best, bf, wz); // no snow holds on a mill's or a kiln's sloping wall
           depth[i] = wx + wy + wz; pid[i] = best._i; bid[i] = best.b ? best.b.uid | 0 : -1; cls[i] = 2;
         } else {
           const t = (sy - sx / 2) / 2; // ground z = 0
@@ -1590,21 +1597,23 @@
         if (!ghost[i] && (emit[i] === 1 || emit[i] === 3)) rr.windows.add(i);
         else if (opt.region) rr.windows.delete(i);
       }
+      let edge = false;
       if (cls[i] === 0) c = scene.backdrop ? scene.backdrop[i] : skyCol(scene, px, py);
       else if (cls[i] === 2) {
         // selective outline: silhouette against sky, and the top edge over a much farther building
         const b = rr.pcs[pid[i]] && rr.pcs[pid[i]].b;
         if (!(b && (b.lod | 0) >= 2)) {
           const up = py > 0 ? i - W : -1;
-          let edge = (up >= 0 && cls[up] === 0) || (px > 0 && cls[i - 1] === 0) || (px < W - 1 && cls[i + 1] === 0);
+          edge = (up >= 0 && cls[up] === 0) || (px > 0 && cls[i - 1] === 0) || (px < W - 1 && cls[i + 1] === 0);
           if (!edge && up >= 0 && cls[up] === 2 && bid[up] !== bid[i] && depth[i] - depth[up] > 6) edge = true;
           if (edge) c = outlineOf(c);
         }
       }
-      F[i] = finish(scene, rr, i, px, py, c, cls[i] === 2 ? emit[i] : 0, night);
+      if (scene.dress) c = scene.dress(i, px, py, c, edge, rr);
+      F[i] = c > 255 ? c & 255 : finish(scene, rr, i, px, py, c, cls[i] === 2 ? emit[i] : 0, night);
       if (ghost[i]) {
         const edge = (px > 0 && !ghost[i - 1]) || (px < W - 1 && !ghost[i + 1]) || (py > 0 && !ghost[i - W]) || (py < H - 1 && !ghost[i + W]);
-        F[i] = edge ? C('pale', 4) : ghostCol(scene, px, py, F[i], rr, i);
+        F[i] = edge ? ghostInk(scene) : ghostCol(scene, px, py, F[i], rr, i);
       }
     }
     if (night) for (const l of scene.lights) lightPool(scene, rr, l, [rx0, ry0, rx1, ry1]);
@@ -1647,9 +1656,10 @@
     if (em === 3) return ihash(px, py, (scene.frame | 0)) < 0.3 ? C('glow', 3) : C('glow', 2);
     return NIGHT[c];
   }
+  const ghostInk = scene => scene.climate && scene.climate.cover > .3 ? C('puddle', 1) : C('pale', 4); // chalk is lost on snow
   function ghostCol(scene, px, py, c, rr, i) {
     // blueprint preview of parts not yet built: sparse dither over what is behind
-    return (px % 4 === 0 && py % 2 === 0) || ((px + 2 * py) % 8 === 0) ? C('pale', 4) : c;
+    return (px % 4 === 0 && py % 2 === 0) || ((px + 2 * py) % 8 === 0) ? ghostInk(scene) : c;
   }
   function outlineOf(c) { // darkest step of the colour's own ramp (never black)
     for (const k of ['tile', 'tile2', 'slate', 'stone', 'wood', 'cream', 'rose', 'pale', 'sage', 'ochre', 'oxblood', 'moss']) {
@@ -1781,6 +1791,7 @@
     }
   }
   function drawTree(s, sx, sy, put) {
+    if (s.draw) return s.draw(sx, sy, put);
     const r = s.r, h = s.h, conifer = s.kind === 'fir';
     for (let y = 0; y < h; y++) { put(sx, sy - y, C('wood', 1)); put(sx + 1, sy - y, C('wood', 0)); }
     if (conifer) {

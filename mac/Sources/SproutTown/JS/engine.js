@@ -4,7 +4,7 @@
  * pixelgen.js, scenes.js and flight.js come from the art study (np-sprout-pixelgen2); see flight.js for its patch. */
 (function (root) {
   'use strict';
-  const P = root.PixelGen, S = root.Scenes, F = root.Flight, Life = root.TownLife;
+  const P = root.PixelGen, S = root.Scenes, F = root.Flight, Life = root.TownLife, Weather = root.Weather;
   const LINE = 44, PASSAGES = [3, 9, 11, 15], PLAZA = [120, 120, 0];
   const lanes = root.Lanes;
   // `classic` keeps the houses as they were drawn before house.js.
@@ -112,6 +112,28 @@
   function redraw(reg) {
     P.render(E.sc, { rr: E.rr, region: reg });
     P.post(E.sc, E.rr, { region: reg, sprites: false });
+    E.rr.eaves = null;
+  }
+
+  // Dresses the scene for the season. A change of weather repaints the picture in sixteen bands, one a frame, so the
+  // town never stops for it.
+  const BANDS = 16;
+  function season(o) {
+    const { sc } = E, steps = Weather.steps(o.climate), key = JSON.stringify(steps || null);
+    if (E.climate === key) return;
+    E.climate = key;
+    sc.climate = steps;
+    sc.dress = steps ? Weather.dress(sc, steps) : null;
+    sc.wear = steps ? e => Weather.sprite(sc, e) : null;
+    E.pixels = null;
+    E.band = 0;
+  }
+  function repaint(now) {
+    const { sc, rr } = E, slow = !(now - E.seen < .3), tall = slow ? sc.h : Math.ceil(sc.h / BANDS);
+    E.seen = now;
+    if (E.band == null) return;
+    P.post(sc, rr, { region: [0, E.band * tall, sc.w, (E.band + 1) * tall], sprites: false });
+    E.band = (E.band + 1) * tall < sc.h ? E.band + 1 : null;
   }
 
   // Reuse the first occupant's street frontage. Vary the massing as
@@ -256,7 +278,8 @@
     const { sc, T } = legacy ? originalScene(o) : { sc:lanes.landscape(o,landmarks,openBlocks(o)) };
     E = { landmarks: landmarks.map(d => root.LandmarkArt.build(sc,d,streetAt)), key: sceneKey(o), sc, T, rr: null, lines: [], items: [], sites: [], keys: [], placed: [], flights: new Map(),
       trees: sc.staticSprites.filter(s => s.type === 'tree' && s.x + s.y > 12),
-      fixed: sc.staticSprites.filter(s => s.type !== 'tree') };
+      fixed: sc.staticSprites.filter(s => s.type !== 'tree'), lamps: sc.staticSprites.filter(s => s.lamp) };
+    season(o);
   }
 
   const signature = d => [d.kind, d.size, d.seed, d.look ? d.look.wall + d.look.wall2 + d.look.roof + d.look.door + d.look.ornaments + d.look.tag : '', d.draft ? d.draft.seed + '@' + d.draft.until : '', d.through, d.frozen, d.demolition, d.gone].join(':');
@@ -291,7 +314,7 @@
     if (fresh) {
       // Landmarks take their state first, or each one is baked again right after the whole canvas.
       for (const it of E.landmarks) landmarkState(it, list, o);
-      E.rr = P.render(E.sc); P.post(E.sc, E.rr, { sprites: false }); return;
+      E.rr = P.render(E.sc); P.post(E.sc, E.rr, { sprites: false }); E.band = null; return;
     }
     for (const pcs of touched) redraw(region(pcs, 60));
   }
@@ -473,12 +496,15 @@
     o.townSeed += {valley:0,river:5923,hill:10331}[o.land];
     if (o.replay) o.replay.free = [];
     sync(o);
+    season(o);
+    repaint(now);
     E.scale=scale; E.width=width; E.height=height;
     E.selectable = list.map(d => d.selectable ? d.serial : 0);
     const sc = E.sc;
     const t = o.reduce ? 0 : Math.max(0, now);
     sc.sprites = [];
-    sc.weather = o.weather;
+    const climate = o.climate;
+    o.weather = sc.weather = climate ? { umbrella: climate.rain > .15, scarf: climate.cover > .3 || (climate.mix > .5 ? climate.to : climate.from) === 'winter' } : {};
     sc.frame = Math.floor(t * 8);
     const busy = new Set();
     for (let n = 0; n < list.length; n++) {
@@ -507,8 +533,12 @@
     Life.ambience(sc, E.rr, buf, t);
     sc.fields(E.rr,buf,o.ripeness);
     if (legacy) root.Territory.distant(sc,E.rr,buf,o,neighbours,t);
-    P.paintFixed(E.pixels ??= P.fixedPixels(sc, E.rr, E.static), E.rr, buf);
+    P.paintFixed(E.pixels ??= P.fixedPixels(sc, E.rr, sc.wear ? E.static.concat(Weather.decor(sc, E.lamps)).map(sc.wear) : E.static), E.rr, buf);
     P.overlay(sc, E.rr, buf);
+    if (climate) {
+      if (climate.rain > .04) E.rr.eaves ??= Weather.eaves(E.rr);
+      Weather.paint(sc, E.rr, buf, climate, t, o.reduce);
+    }
     if (o.highlight) highlight(buf, o.highlight);
     for (const f of o.flights) flightFrame(buf, f, o);
     if (o.speed) {
