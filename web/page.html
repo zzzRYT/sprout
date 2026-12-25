@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sprout</title>
+<link rel="icon" href="/*favicon*/">
+<style>:root {
+/*icons*/
+}
+/*style*/</style>
+</head>
+<body>
+<main id="town"><p id="wait">마을을 펼치는 중이에요</p><canvas id="view" role="img" aria-label="마을"></canvas></main>
+
+<section id="board" class="paper" aria-label="마을 부탁판" hidden>
+  <button class="fold" id="board-fold" aria-expanded="true"><b class="title">마을 부탁판</b><span class="brief" id="board-brief"></span></button>
+  <div class="sheet">
+    <p class="tally"><i class="cargo"></i>자재 <b id="materials">0개</b><i class="bar"></i><i class="heart">♥</i>고마움 <b id="thanks">0</b><span id="next"></span></p>
+    <h2>이웃의 부탁<small id="feasting">들어주면 바로 지어요</small></h2>
+    <ul id="wishes"></ul>
+    <h2>작은 손길<small>마을에서 말풍선을 눌러도 돼요</small></h2>
+    <ul id="favors"></ul>
+    <h2>내 할 일<small>끝낼 때마다 자재 +5</small></h2>
+    <ul id="chores"></ul>
+    <form id="write"><input id="words" maxlength="80" placeholder="할 일을 적고 Enter" aria-label="할 일" autocomplete="off"><button class="stamp">적기</button></form>
+    <p id="reply" role="status"></p>
+  </div>
+</section>
+
+<section id="journal" class="paper" aria-label="마을 소식" hidden>
+  <button class="fold" id="journal-fold" aria-expanded="false"><b class="title">마을 소식</b><span class="brief" id="journal-brief"></span></button>
+  <div class="sheet">
+    <p class="tally"><i class="resident"></i>주민 <b id="population"></b><i class="bar"></i><i class="house"></i>주택 <b id="homes"></b><b id="shortage" class="alarm"></b></p>
+    <p id="summary"></p>
+    <p id="landmarks"></p>
+    <p id="news"></p>
+  </div>
+</section>
+
+<nav id="tools" aria-label="마을 조작" hidden>
+  <span role="group" aria-label="마을 배속" id="speeds"><button data-rate="1">1×</button><button data-rate="2">2×</button><button data-rate="4">4×</button></span>
+  <button id="edit" aria-pressed="false">철거</button>
+  <button id="full">전체 화면</button>
+  <button id="hide" title="H 키로도 숨기고 되돌려요">화면만 보기</button>
+  <button id="settings-open" aria-expanded="false" aria-controls="settings">설정</button>
+</nav>
+<button id="show" hidden>메뉴 보이기</button>
+
+<section id="settings" class="card" aria-label="설정" hidden>
+  <label>계절 <select id="season"><option value="calendar">날짜 따라<option value="spring">봄<option value="summer">여름<option value="autumn">가을<option value="winter">겨울<option value="off">계절 없음</select></label>
+  <label>날씨 <select id="weather"><option value="auto">자동<option value="clear">맑음<option value="rain">비<option value="snow">눈</select></label>
+  <label id="land-row" hidden>지역 <select id="land"></select></label>
+  <button id="export">마을을 파일로 저장</button>
+  <button id="import">저장한 마을 열기</button>
+  <button id="undo-import" hidden>열기 전 마을로 되돌리기</button>
+  <p>마을은 이 브라우저에만 저장돼요. 다른 컴퓨터나 Mac의 Sprout로 옮길 때는 파일로 저장하세요.</p>
+</section>
+
+<section id="card" class="card" hidden>
+  <h1 id="card-title"></h1>
+  <p id="card-text"></p>
+  <p id="card-buttons"></p>
+</section>
+<section id="confirm" class="card" aria-live="polite" hidden><span id="confirm-text"></span> <button id="confirm-yes">철거</button> <button id="confirm-no">끝내기</button></section>
+<p id="notice" role="alert" hidden></p>
+<input type="file" id="file" accept=".json,application/json" hidden>
+
+<script type="text/plain" id="engine">/*worker*/</script>
+<script>/*script*/</script>
+</body>
+</html>

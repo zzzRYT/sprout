@@ -26,3 +26,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: swift test --package-path mac
+
+  # The one-file version, played from the disk in the browsers people have on Linux and Windows.
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, browsers: chrome firefox }
+          - { os: windows-latest, browsers: edge firefox }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test web/test.mjs
+      - run: node web/build.mjs
+      - run: for browser in ${{ matrix.browsers }}; do node web/browser.mjs $browser || failed=1; done; exit ${failed:-0}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sprout-${{ matrix.os }}
+          path: web/dist
