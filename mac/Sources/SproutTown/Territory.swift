@@ -145,10 +145,15 @@ struct LanePlan: Decodable {
 extension TownState {
     /// nil when a saved town is too large, or was rebuilt too irregularly, for the lanes. It keeps its original streets.
     func lanePlan(_ region: Land) -> LanePlan? {
-        let lots = buildings.lazy.filter { $0.land == region && $0.generation == nil }.map(\.lot)
+        let first = buildings.indices.filter { buildings[$0].land == region && buildings[$0].generation == nil }, lots = first.map { buildings[$0].lot }
         guard lots.count <= LanePlan.lots else { return nil }
         let old = monuments.filter { $0.land == region && $0.artVersion == "landmarks-1" }
-        guard !old.isEmpty else { return LanePlan(slots: Array(lots.indices), moved: [:], far: []) }
+        guard !old.isEmpty else {
+            // A house stands at the number of its order, so houses rebuilt in between leave addresses out. Those past the last
+            // address take the ones left out, and no house ever moves.
+            var spare = Set(0..<LanePlan.lots).subtracting(first).sorted()[...]
+            return LanePlan(slots: first.map { $0 < LanePlan.lots ? $0 : spare.removeFirst() }, moved: [:], far: [])
+        }
         let order = Dictionary(uniqueKeysWithValues: lots.enumerated().map { ($1, $0) })
         return PixelEngine.lanePlan(lots: order.count, monuments: old.map { lm in
             ["serial": lm.serial, "type": lm.type.rawValue, "size": lm.type.size.label, "version": lm.artVersion,
