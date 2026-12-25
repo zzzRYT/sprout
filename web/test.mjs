@@ -90,3 +90,23 @@ test('a file the rules could stumble over is refused', () => {
   assert.throws(broken(t => { t.helper.chores.push({ id: 1, title: { toString: 'x' } }); }));
   assert.throws(broken(t => { t.landmarks[0].consumed = [0]; }));
 });
+
+test('pressing whoever calls in the picture helps them', () => {
+  const said = [], self = Object.assign({ postMessage: message => said.push(message) }, world);
+  new Function(readFileSync(new URL('worker.js', import.meta.url), 'utf8')).call(self);
+  const tell = data => { said.length = 0; self.onmessage({ data }); return said; }, of = type => said.find(m => m.type === type);
+  const saved = JSON.parse(fixture.plays[0].ends.at(-1).town);
+  saved.wallClock = Date.now() / 1000 - T.EPOCH;
+  tell({ type: 'open', text: JSON.stringify(saved) });
+  assert.ok(of('opened') && of('save'));
+  tell({ type: 'frame', pw: 1496, ph: 968, reduce: true, spent: 0, buffer: null });
+  const { width, height, scale, rate, pixels } = of('frame');
+  assert.deepEqual([width, height, scale, rate, pixels.byteLength], [748, 484, 2, 1, 748 * 484 * 4]);
+  let at;
+  for (let i = 0; !at && i < width * height; i++) if (Engine.asks(i % width, Math.floor(i / width)) > 0) at = [i % width, Math.floor(i / width)];
+  tell({ type: 'point', x: at[0], y: at[1], press: true });
+  assert.equal(JSON.parse(of('save').text).helper.thanks, saved.helper.thanks + 1);
+  // A file that is no town changes nothing.
+  tell({ type: 'open', text: '{}', imported: true });
+  assert.deepEqual(said.map(m => m.type), ['unreadable']);
+});
