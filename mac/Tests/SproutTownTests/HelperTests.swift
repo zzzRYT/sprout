@@ -41,13 +41,13 @@ final class HelperTests: XCTestCase {
     }
 
     /// Without the Trash to count, this is how a town finds the residents its landmarks wait for.
-    func testEveryTenThanksBringANewNeighbourOnce() {
+    func testEnoughThanksBringANewNeighbourOnce() {
         var town = town()
         func finish() -> Reply? {
             town.help(.add("일"), at: epoch, calendar: utc)
             return town.help(.finish(town.board.chores[0].id), at: epoch, calendar: utc)
         }
-        for _ in 0..<9 { _ = finish() }
+        for _ in 1..<Rules.newcomerThanks { _ = finish() }
         XCTAssertEqual(town.population, 1)
         XCTAssertTrue(finish()!.text.contains("이사"))
         XCTAssertEqual(town.population, 2)

@@ -140,6 +140,7 @@
   function ambience(sc, rr, buf, t) {
     skyMotion(sc, rr, buf, t);
     if (sc.time !== 'dusk') return;
+    const beat = wrap(t, 19);
     for (const i of rr.windows) {
       const id = rr.bid[i], x = i % sc.w, y = Math.floor(i / sc.w);
       if (rr.emit[i] === 3) {
@@ -149,7 +150,8 @@
       // Keep the original window mask. An occasional pane catches the
       // firelight for a second or two, out of phase with the next house.
       const room = (x >> 2) + 7 * (y >> 3);
-      const cycle = wrap(t + 19 * ihash(id, room), 19);
+      let cycle = beat + 19 * ihash(id, room);
+      if (cycle >= 19) cycle -= 19;
       if (cycle < 1.5) buf[i] = C('glow', cycle < .4 ? 1 : cycle < 1.15 ? 2 : 3);
     }
   }

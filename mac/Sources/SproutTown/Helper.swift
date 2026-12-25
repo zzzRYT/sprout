@@ -64,7 +64,7 @@ public extension Rules {
     static let cottageCost = 5, shopCost = [8, 12, 16], feastCost = 30
     static let choreThanks = 1, favorThanks = 1, wishThanks = 2, feastThanks = 5
     /// Word gets around: every so many thanks someone new moves in.
-    static let newcomerThanks = 10
+    static let newcomerThanks = 15
     static let wishes = 3, favors = 2
     static let feastDuration: TimeInterval = 1800
     /// How long a favor stays in the picture after it was done, to see it through.
