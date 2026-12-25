@@ -52,6 +52,14 @@ final class AppModel: ObservableObject {
             demo.showEveryone = showEveryone
         }
     }
+    /// The residents' requests on the wallpaper. Off, it is the plain town it was before the game.
+    @Published var askingOnDesktop = UserDefaults.standard.object(forKey: "askingOnDesktop") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(askingOnDesktop, forKey: "askingOnDesktop")
+            mine.askingOnDesktop = askingOnDesktop
+            demo.askingOnDesktop = askingOnDesktop
+        }
+    }
     /// The picture, season and weather of both towns. The town itself never changes with them.
     @Published var scenery = Scenery(
         art: Scenery.Art(rawValue: UserDefaults.standard.string(forKey: "townArt") ?? "") ?? .village,
@@ -67,7 +75,31 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private lazy var wallpaper = WallpaperController { [unowned self] in town(wallpaperTown) }
+    private lazy var wallpaper = WallpaperController(openGame: { [unowned self] in play(wallpaperTown) }) { [unowned self] in town(wallpaperTown) }
+    private var game: (window: NSWindow, id: TownID)?
+
+    /// Opens the town in a window of its own, to play instead of only having it behind the icons.
+    func play(_ id: TownID) {
+        guard !needsTutorial || id == .demo else { return openTown() }
+        town(id).boardOpen = true
+        if game?.id != id {
+            let window = game?.window ?? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1220, height: 800),
+                                                  styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            if game == nil {
+                window.isReleasedWhenClosed = false
+                window.collectionBehavior = .fullScreenPrimary
+                window.center()
+            }
+            window.title = id == .mine ? "Sprout 마을" : "Sprout 예시 마을"
+            window.contentView = NSHostingView(rootView: GameView(town: town(id)))
+            game = (window, id)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        game?.window.makeKeyAndOrderFront(nil)
+    }
+    /// Brings up the window with the settings and the first lesson.
+    var openTown: () -> Void = {}
+
 
     private func captured(_ shot: CaptureFeatures, arrivingAfter seconds: TimeInterval) -> Int {
         guard let building = mine.capture(shot, arrivingAfter: seconds) else {
@@ -176,8 +208,11 @@ final class AppModel: ObservableObject {
         mine.scenery = scenery
         demo.scenery = scenery
         for town in [mine, demo] {
+            town.askingOnDesktop = askingOnDesktop
             town.journalOpen = UserDefaults.standard.bool(forKey: "journalOpen")
             town.journalToggled = { UserDefaults.standard.set($0, forKey: "journalOpen") }
+            town.deskBoardOpen = UserDefaults.standard.bool(forKey: "boardOpen")
+            town.boardToggled = { UserDefaults.standard.set($0, forKey: "boardOpen") }
         }
         activities.enable(tracking)
         capture.didCapture = { [weak self] in self?.activities.event(.capture) }
@@ -216,6 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        AppModel.shared.openTown = { [weak self] in self?.showTown() }
         AppModel.shared.start()
         started = true
         showTown()
@@ -301,6 +337,8 @@ struct MenuContent: View {
 
     var body: some View {
         Button("마을 창 열기", action: openTown)
+        Button("게임 창 열기") { model.play(model.wallpaperTown) }
+        HelpMenu(town: model.town(model.wallpaperTown), write: { model.play(model.wallpaperTown) })
         Text(model.wallpaperStatus)
         Divider()
         CaptureMenu(capture: model.capture)
@@ -311,6 +349,30 @@ struct MenuContent: View {
         }
         Divider()
         AppOptions()
+    }
+}
+
+/// The residents' board as menu items, so the town can be helped without opening a window.
+struct HelpMenu: View {
+    @ObservedObject var town: TownModel
+    let write: () -> Void
+
+    var body: some View {
+        let board = town.state.board
+        Menu("마을 돕기 · 자재 \(board.materials)개") {
+            Section("작은 손길") {
+                ForEach(board.favors) { favor in Button(favor.text) { town.help(.tend(favor.id)) } }
+            }
+            Section("이웃의 부탁") {
+                ForEach(board.wishes) { wish in
+                    Button("\(wish.who ?? ""): \(wish.text)  (\(wish.missing ?? "자재 \(wish.cost)개"))") { town.help(.grant(wish.id)) }.disabled(wish.missing != nil)
+                }
+            }
+            Section("내 할 일 끝내기") {
+                ForEach(board.chores.filter { $0.done == nil }) { chore in Button(chore.title) { town.help(.finish(chore.id)) } }
+                Button("할 일 적기…", action: write)
+            }
+        }
     }
 }
 
@@ -357,6 +419,7 @@ struct AppOptions: View {
             .disabled(model.scenery.season == .off)
         }
         Toggle("인구수만큼 주민 표시", isOn: $model.showEveryone)
+        Toggle("배경화면에 부탁과 부탁판 보이기", isOn: $model.askingOnDesktop)
         Button("지금 모습을 배경화면 이미지로 설정") { model.exportStill() }
         Toggle("로그인 시 시작", isOn: $model.launchAtLogin)
         Divider()

@@ -1,4 +1,6 @@
+import AppKit
 import XCTest
+@testable import SproutMac
 @testable import SproutTown
 
 private let epoch = Date(timeIntervalSince1970: 1_800_000_000)
@@ -125,5 +127,89 @@ final class HelperTests: XCTestCase {
         XCTAssertLessThan(built[13], 60)
         XCTAssertGreaterThanOrEqual(stages[2], 1)
         XCTAssertEqual(stages[13], 4)
+    }
+
+    /// Whatever the size of the town, the canvas and the art, every favor stands somewhere it can be clicked.
+    func testEveryFavorCanBeReachedInThePicture() {
+        let engine = PixelEngine()
+        for (count, width, height) in [(1, 500, 385), (14, 605, 393), (40, 756, 491), (90, 1100, 484)] {
+            var town = town()
+            for _ in 1..<count { town.order(.cottage, .s) }
+            town.advance(to: town.clock + 40 * 86400)
+            town.helper!.wishes = []
+            town.helper!.favors = Helper.Favor.Kind.allCases.enumerated().map { .init(id: 100 + $0, kind: $1) }
+            for art in [Scenery.Art.village, .classic] {
+                _ = engine.frame(town, at: town.clock, width: width, height: height, dusk: false, reduceMotion: true, art: art)
+                var found = Set<Int>()
+                for y in stride(from: 1, to: height, by: 11) {
+                    for x in stride(from: 1, to: width, by: 9) {
+                        if case .favor(let id)? = engine.call(x: x, y: y) { found.insert(id) }
+                    }
+                }
+                XCTAssertEqual(found, [100, 101, 102, 103], "\(count) \(art)")
+            }
+            _ = engine.frame(town, at: town.clock, width: width, height: height, dusk: false, reduceMotion: true, game: .hidden)
+            for y in stride(from: 1, to: height, by: 11) { XCTAssertNil(engine.call(x: width - 40, y: y)) }
+        }
+    }
+
+    /// Hiding the game gives back the exact picture of a town that never had one, whatever it has put up since.
+    func testHidingTheGameLeavesThePlainTown() {
+        var town = town()
+        for _ in 0..<7 { town.order(.cottage, .s) }
+        town.advance(to: town.clock + 86400)
+        town.helper!.thanks = 500
+        var plain = town
+        plain.helper = nil
+        for art in [Scenery.Art.village, .classic] {
+            func frame(_ town: TownState, _ game: PixelEngine.Game) -> [UInt32] {
+                PixelEngine().frame(town, at: town.clock, width: 500, height: 385, dusk: true, reduceMotion: true, art: art, game: game).pixels
+            }
+            let before = frame(plain, .full)
+            XCTAssertEqual(before, frame(town, .hidden))
+            XCTAssertNotEqual(before, frame(town, .thanks))
+        }
+    }
+
+    /// The same help from the picture, the board and the menu bar lands in the same saved town.
+    @MainActor
+    func testAClickInThePictureHelpsAndIsSaved() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("sprout-\(UUID())/town.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let now = Date()
+        var start = TownState(key: TownState.demoKey, now: now - 86400)
+        start.order(.cottage, .s, starter: true)
+        start.advance(to: now - 43200)
+        start.advance(to: now)
+        XCTAssertEqual(start.board.favors.count, 2)
+        let model = TownModel(url: url) { start }
+        let view = TownView(game: true, recordingClock: { now }, town: { model })
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1220, height: 800), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = view
+        window.layoutIfNeeded()
+        model.boardOpen = false
+        view.renderFrame()
+        var spots: [Int: CGPoint] = [:]
+        for y in stride(from: 100, to: 800, by: 16) {
+            for x in stride(from: 0, to: 1220, by: 12) {
+                if case .favor(let id)? = view.call(at: CGPoint(x: x, y: y)) { spots[id] = CGPoint(x: x, y: y) }
+            }
+        }
+        let favor = try XCTUnwrap(model.state.board.favors.first { spots[$0.id] != nil })
+        XCTAssertTrue(view.lend(at: spots[favor.id]!))
+        XCTAssertEqual(model.state.materials, Rules.favorReward)
+        XCTAssertEqual(model.latestReply?.materials, Rules.favorReward)
+        XCTAssertEqual(TownState.load(from: url)?.board, model.state.board)
+        XCTAssertFalse(view.lend(at: CGPoint(x: 610, y: 795)))
+
+        for chore in ["산책", "설거지", "독서"] {
+            model.help(.add(chore), at: now)
+            model.help(.finish(model.state.board.chores[0].id), at: now)
+        }
+        let wish = try XCTUnwrap(model.state.board.wishes.first { $0.missing == nil })
+        XCTAssertNotNil(model.help(.grant(wish.id), at: now)?.building)
+        XCTAssertEqual(model.deliveries.count, 1, "the materials fly to the lot")
+        view.renderFrame()
+        XCTAssertNil(model.help(.grant(wish.id), at: now))
     }
 }

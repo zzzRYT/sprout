@@ -200,7 +200,7 @@ enum Screenshots {
 
         func shoot(_ name: String, _ state: TownState, open: Bool = false, dusk: Bool = false, editing: Bool = false,
                    everyone: Bool = false, resting: Bool = false, scenery: Scenery = Scenery(season: .off),
-                   size: CGSize = CGSize(width: 1512, height: 982)) throws {
+                   game: Bool = false, size: CGSize = CGSize(width: 1512, height: 982)) throws {
             let model = TownModel(url: store.appendingPathComponent(name + ".json")) { state }
             model.journalOpen = open
             model.showEveryone = everyone
@@ -208,7 +208,7 @@ enum Screenshots {
             model.scenery = scenery
             model.tracked = true
             let now = dusk ? noon + 8 * 3600 : noon
-            let view = TownView(desktop: true, recordingClock: { now }, town: { model })
+            let view = TownView(desktop: !game, game: true, recordingClock: { now }, town: { model })
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
             window.contentView = view
             if editing { view.setEditing(true) {} }
@@ -240,6 +240,25 @@ enum Screenshots {
         try shoot("season-building", building, scenery: Scenery(season: .winter, weather: .snow))
         try shoot("classic", grown, scenery: Scenery(art: .classic, season: .off))
         try shoot("editing", grown, open: true, editing: true, size: CGSize(width: 1280, height: 800))
+        // The game: a few days of help, then the same town mid-feast, by day and by night.
+        var helped = town(9, newcomers: 5, hours: 3)
+        for (n, chore) in ["보고서 초안 쓰기", "장보기", "책 20쪽 읽기", "운동 30분", "메일 답장", "방 정리"].enumerated() {
+            helped.help(.add(chore), at: noon)
+            if n < 4, let id = helped.board.chores.first(where: { $0.title == chore })?.id { helped.help(.finish(id), at: noon) }
+        }
+        while let wish = helped.board.wishes.first(where: { $0.missing == nil }), helped.materials > 40 { helped.help(.grant(wish.id), at: noon) }
+        try shoot("game", helped, scenery: Scenery(season: .spring, weather: .clear), game: true, size: CGSize(width: 1220, height: 800))
+        var fair = grown
+        for n in 0..<110 { fair.help(.add("\(n)"), at: noon); fair.help(.finish(fair.board.chores[0].id), at: noon) }
+        for _ in 0..<400 where !fair.feasting { // turn wishes down until someone asks for a feast
+            for wish in fair.board.wishes { fair.help(wish.text.contains("잔치") ? .grant(wish.id) : .pass(wish.id), at: noon) }
+        }
+        try shoot("feast", fair, scenery: Scenery(season: .summer, weather: .clear))
+        fair.tick(at: noon + 8 * 3600 - 60)
+        for _ in 0..<400 where !fair.feasting {
+            for wish in fair.board.wishes { fair.help(wish.text.contains("잔치") ? .grant(wish.id) : .pass(wish.id), at: noon) }
+        }
+        try shoot("feast-dusk", fair, dusk: true, scenery: Scenery(season: .autumn, weather: .clear))
         try shoot("window", grown, size: CGSize(width: 940, height: 595))
         try shoot("wide", grown, size: CGSize(width: 1920, height: 720))
     }

@@ -36,11 +36,13 @@ final class TownModel: ObservableObject {
     private(set) var latestNews: String?
     private struct Milestones: Equatable {
         let built, scheduled, mergers, completed: Int
+        let asked: [Int], feasting: Bool
     }
 
     private var milestones: Milestones {
         Milestones(built: state.built, scheduled: state.scheduled.count, mergers: state.monuments.count,
-                   completed: state.monuments.filter { $0.end <= state.clock }.count)
+                   completed: state.monuments.filter { $0.end <= state.clock }.count,
+                   asked: state.helper.map { $0.wishes.map(\.id) + $0.favors.map(\.id) } ?? [], feasting: state.feasting)
     }
 
     func visit(_ land: Land) {
@@ -61,6 +63,8 @@ final class TownModel: ObservableObject {
     @Published var resting = false
     @Published var showEveryone = false
     @Published var scenery = Scenery(season: .off)
+    /// Whether the wallpaper shows the residents' requests and their board. The game window always does.
+    @Published var askingOnDesktop = true
     @Published var journalOpen = false { didSet { journalToggled?(journalOpen) } }
     var journalToggled: ((Bool) -> Void)?
     /// Whether today's activity reaches this town, and whether the Trash can be counted.
@@ -134,6 +138,25 @@ final class TownModel: ObservableObject {
         save()
     }
 
+    /// The user's help, from whatever screen it came. The town's rules decide what comes of it.
+    @discardableResult
+    func help(_ help: Help, at wall: Date = Date()) -> Reply? {
+        tick(wall)
+        guard let reply = state.help(help, at: wall, delivery: { Self.timing.handoff($0, count: 3) }) else { return nil }
+        if let building = reply.building { deliveries.append(Delivery(start: state.clock, count: 3, target: building)) }
+        save()
+        objectWillChange.send()
+        latestReply = reply
+        notify?(reply.text + (reply.materials == 0 ? "" : "  자재 \(reply.materials > 0 ? "+" : "–")\(abs(reply.materials))"))
+        return reply
+    }
+    /// What the last help came to, for the board.
+    private(set) var latestReply: Reply?
+    @Published var boardOpen = true
+    /// The wallpaper's own board starts folded: chores are words other people may see on a shared screen.
+    @Published var deskBoardOpen = false { didSet { boardToggled?(deskBoardOpen) } }
+    var boardToggled: ((Bool) -> Void)?
+
     func startFirstCottage() throws {
         var next = state
         next.tick(at: Date(), holding: holding)
@@ -167,6 +190,7 @@ final class TownModel: ObservableObject {
         objectWillChange.send()
         deliveries = []
         latestNews = nil
+        latestReply = nil
         let rate = state.speed
         state = make()
         state.setSpeed(rate, at: state.clock)
@@ -204,6 +228,10 @@ final class TownView: NSView {
     private var tracking: NSTrackingArea?
     private(set) var editor: WallpaperEditor?
     private(set) var journal: FirstClickHost<WorkJournal>?
+    private(set) var board: FirstClickHost<HelperBoard>?
+    private var boardFloor: NSLayoutConstraint?
+    /// Opens the game window; the wallpaper and the small preview have no place to answer a wish or write.
+    private let openGame: (() -> Void)?
     private var canvasSize = CGSize.zero
     private let tutorial: Bool
     private let recordingClock: (() -> Date)?
@@ -241,14 +269,44 @@ final class TownView: NSView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { editor != nil }
     override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
-    override func mouseExited(with event: NSEvent) { editor?.hover(nil) }
-    override func mouseMoved(with event: NSEvent) { point(at: convert(event.locationInWindow, from: nil)) }
-    override func mouseDown(with event: NSEvent) { point(at: convert(event.locationInWindow, from: nil), click: true) }
+    override func mouseExited(with event: NSEvent) { editor?.hover(nil); NSCursor.arrow.set() }
+    override func mouseMoved(with event: NSEvent) {
+        let location = convert(event.locationInWindow, from: nil)
+        let open = !tutorial && !covered(location)
+        (open && call(at: location) != nil ? NSCursor.pointingHand : .arrow).set()
+        // In a window the town tells whose wish a building was.
+        if editor == nil { toolTip = open ? building(at: location)?.name : nil }
+        point(at: location)
+    }
+    override func mouseDown(with event: NSEvent) {
+        let location = convert(event.locationInWindow, from: nil)
+        if !lend(at: location) { point(at: location, click: true) }
+    }
+
+    private func covered(_ location: CGPoint) -> Bool {
+        [journal, board, editor].contains { $0?.frame.contains(location) == true }
+    }
+
+    /// Lends a hand to whoever calls at this point of the picture. Returns whether anyone did.
+    func lend(at location: CGPoint) -> Bool {
+        guard !tutorial, !covered(location), let call = call(at: location) else { return false }
+        switch call {
+        case .favor(let id): town().help(.tend(id), at: clock())
+        case .wish:
+            if board == nil { openGame?() } else if desktop { town().deskBoardOpen = true } else { town().boardOpen = true }
+        }
+        renderFrame()
+        return true
+    }
+
+    func call(at location: CGPoint) -> PixelEngine.Call? {
+        pixel(at: location).flatMap { engine.call(x: $0.x, y: $0.y) }
+    }
 
     // Invert the exact displayed layer rectangle, including integer fit,
     // backing scale, cropped edge pixels and AppKit's bottom-left origin.
     func point(at location: CGPoint, click: Bool = false) {
-        guard let editor, journal?.frame.contains(location) != true, !editor.frame.contains(location), content.frame.contains(location) else { return }
+        guard let editor, !covered(location), content.frame.contains(location) else { return }
         let hit = building(at: location)
         let before = editor.highlight
         editor.hover(hit)
@@ -257,12 +315,13 @@ final class TownView: NSView {
     }
 
     func building(at location: CGPoint) -> EditSelection? {
+        pixel(at: location).flatMap { engine.buildingSerial(x: $0.x, y: $0.y) }.flatMap { EditSelection($0, in: town().state) }
+    }
+
+    private func pixel(at location: CGPoint) -> (x: Int, y: Int)? {
         guard content.frame.contains(location) else { return nil }
-        let x = Int((location.x - content.frame.minX) * canvasSize.width / content.frame.width)
-        let y = Int(canvasSize.height) - 1 - Int((location.y - content.frame.minY) * canvasSize.height / content.frame.height)
-        return engine.buildingSerial(x: x, y: y).flatMap { serial in
-            EditSelection(serial, in: town().state)
-        }
+        return (Int((location.x - content.frame.minX) * canvasSize.width / content.frame.width),
+                Int(canvasSize.height) - 1 - Int((location.y - content.frame.minY) * canvasSize.height / content.frame.height))
     }
 
     /// Screen point where the materials for the building on `lot` land; nil when that lot is not in the picture.
@@ -274,7 +333,10 @@ final class TownView: NSView {
         return window.convertPoint(toScreen: convert(CGPoint(x: x, y: y), to: nil))
     }
 
-    init(desktop: Bool = false, tutorial: Bool = false, recordingClock: (() -> Date)? = nil, town: @escaping @MainActor () -> TownModel) {
+    /// `game` puts the residents' board over the town too.
+    init(desktop: Bool = false, tutorial: Bool = false, game: Bool = false, openGame: (() -> Void)? = nil,
+         recordingClock: (() -> Date)? = nil, town: @escaping @MainActor () -> TownModel) {
+        self.openGame = openGame
         self.desktop = desktop
         self.tutorial = tutorial
         self.recordingClock = recordingClock
@@ -294,6 +356,19 @@ final class TownView: NSView {
                 panel.topAnchor.constraint(equalTo: topAnchor, constant: desktop ? 42 : 8),
                 panel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8)
             ])
+        }
+        if game {
+            let panel = FirstClickHost(rootView: HelperBoard(town: town(), write: desktop ? openGame ?? {} : nil))
+            board = panel
+            panel.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(panel)
+            let floor = panel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8)
+            boardFloor = floor
+            NSLayoutConstraint.activate([floor, panel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8)])
+        }
+        if !desktop && !tutorial {
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow],
+                                           owner: self, userInfo: nil))
         }
         setAccessibilityElement(tutorial)
         setAccessibilityRole(.image)
@@ -318,6 +393,8 @@ final class TownView: NSView {
     }
 
     override func layout() {
+        // On the desktop the board stands above the Dock.
+        if desktop, let boardFloor, let screen = window?.screen { boardFloor.constant = -8 - max(0, screen.visibleFrame.minY - screen.frame.minY) }
         super.layout()
         renderFrame()
     }
@@ -383,7 +460,8 @@ final class TownView: NSView {
         let frame = engine.frame(model.state, deliveries: model.deliveries, at: now, width: fit.width, height: fit.height,
                                  dusk: PixelEngine.isDusk(wall), reduceMotion: reduceMotion, highlight: editor?.highlight,
                                  speed: model.effectiveSpeed, everyone: model.showEveryone, resting: model.resting,
-                                 art: model.scenery.art, climate: model.scenery.climate(at: wall, over: model.state))
+                                 art: model.scenery.art, climate: model.scenery.climate(at: wall, over: model.state),
+                                 game: tutorial || desktop && !model.askingOnDesktop ? .hidden : .full)
         canvasSize = CGSize(width: fit.width, height: fit.height)
         let w = fit.width * fit.scale, h = fit.height * fit.scale
         CATransaction.begin()
@@ -392,6 +470,7 @@ final class TownView: NSView {
         content.frame = CGRect(x: CGFloat((pw - w) / 2) / backing, y: CGFloat((ph - h) / 2) / backing,
                                width: CGFloat(w) / backing, height: CGFloat(h) / backing)
         CATransaction.commit()
+        board?.isHidden = desktop && !model.askingOnDesktop
         setAccessibilityLabel(model.state.land.title + " · " + model.summary)
         if frames.rate != 0 && frames.rate != frameRate { reschedule() }
     }
