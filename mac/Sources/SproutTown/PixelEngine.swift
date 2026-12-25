@@ -64,7 +64,8 @@ public final class PixelEngine {
     private var lastHeight: Int?
     /// Where each lot of the land on show sits in the last frame's list.
     private var addresses = [Int: Int]()
-    private static let planner = PixelEngine()
+    /// For questions about the layout and timing. It never draws a town, so everyone shares it.
+    public static let planner = PixelEngine()
 
     static func mergeSite(in town: TownState, region: Land, kinds: [LandmarkKind]) -> MergeSite? {
         let plan = town.lanePlan(region), legacy = plan == nil
@@ -85,7 +86,7 @@ public final class PixelEngine {
         guard !result.isNull, let json = result.toString() else { return nil }
         return try? JSONDecoder().decode(LanePlan.self, from: Data(json.utf8))
     }
-    private let palette: [UInt32]
+    private var palette: [UInt32]
 
     public init() {
         let context = JSContext()!
@@ -98,6 +99,7 @@ public final class PixelEngine {
         palette = (engine.invokeMethod("palette", withArguments: []).toArray() as! [[Int]]).map {
             0xFF00_0000 | UInt32($0[0]) << 16 | UInt32($0[1]) << 8 | UInt32($0[2])
         }
+        palette += Array(repeating: 0xFF00_0000, count: max(0, 256 - palette.count))
     }
 
     /// Largest integer scale that fits the town, and the logical canvas that covers the whole display.
@@ -286,6 +288,11 @@ public final class PixelEngine {
         let count = width * height
         precondition(JSObjectGetTypedArrayLength(ctx, buffer.jsValueRef, nil) == count)
         let bytes = JSObjectGetTypedArrayBytesPtr(ctx, buffer.jsValueRef, nil)!.assumingMemoryBound(to: UInt8.self)
-        return PixelImage(width: width, height: height, pixels: (0..<count).map { palette[Int(bytes[$0])] })
+        // Every pixel of every frame passes here, so without a bounds check each. The palette covers all 256 values.
+        let colors = [UInt32](unsafeUninitializedCapacity: count) { out, filled in
+            palette.withUnsafeBufferPointer { for i in 0..<count { out[i] = $0.baseAddress![Int(bytes[i])] } }
+            filled = count
+        }
+        return PixelImage(width: width, height: height, pixels: colors)
     }
 }

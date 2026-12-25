@@ -31,6 +31,16 @@
 
   // pose 0…3 walks, 'up' and 'down' hammer, 'rest' sits. They look right unless `left`, and away from us when `back`.
   function person(id,x,y,{pose=0,left=false,back=false,weather={}}={}) {
+    const key=[id,pose,left,back,!!weather.scarf,!!weather.umbrella].join();
+    let look=looks.get(key);
+    if(!look) {
+      if(looks.size>4000) looks.clear();
+      looks.set(key,look=dress(id,pose,left,back,weather));
+    }
+    return {type:'grid',x,y,z:pose===2?-1:0,ax:look.ax,rows:look.rows,map:look.map,bias:1,lit:1,upright:true};
+  }
+  const looks=new Map();
+  function dress(id,pose,left,back,weather) {
     const map={k:['ink',0],w:['cream',4],r:['wood',id%3+1],s:[id%3?'cream':'ochre',3],m:['slate',3],o:['wood',3],
       h:[coats[(id+3)%8],3],b:[coats[(id+3)%8],1],c:[coats[id%8],3],d:[coats[id%8],1],
       a:[coats[(id+5)%8],3],e:[coats[(id+5)%8],2]};
@@ -43,7 +53,7 @@
     if(stroke) rows=rows.map((row,i)=>row+stroke.tool[i]);
     if(left) { rows=mirror(rows); ax=rows[0].length-1-ax; }
     if(pose==='rest') rows=rows.slice(0,-3).concat(covered?['.wwdddddddww.','..kk.kk.kk...']:['wwdddddddww','.kk.kk.kk..']);
-    return {type:'grid',x,y,z:pose===2?-1:0,ax,rows,map,bias:1,lit:1,upright:true};
+    return {ax,rows,map};
   }
   root.Folk={person};
 })(this);
