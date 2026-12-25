@@ -146,10 +146,14 @@
     }
     // Nothing grows where it would hide the bridge, the sheep or the hay.
     const span = [near + far - 2 * mid, (near + far) / 2 + mid];
-    const hay = [[-296, 88], [-283, 92], [-308, 93]].map(([X, s]) => [X + inset, s]);
+    const hay = [[-296, 88], [-283, 92], [-308, 93]].map(([X, s]) => [X + inset, s]), ground = (X, s) => [(s + X / 2) / 2, (s - X / 2) / 2];
+    // Where things happen (JS/helper.js), and where a pedlar may camp.
+    const bend = 2 * (gate - mid) * -1 + 34, stray = [[2 * (far - mid) - 14, far + mid - 14], [bend, track(bend)], [pen.X - 26, pen.s + 25], [283 - inset, 96]];
+    sc.spots = { log: ground(...stray[0]), cart: ground(...stray[1]), sheep: ground(...stray[2]), kitten: [(near + far) / 2, mid + 2.4, 5.6] };
+    sc.camp = ground(...stray[3]);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const X = x - ox, s = y - oy, i = y * W + x; if (mask[i]) continue;
-      if (Math.hypot((X - hay[0][0]) / 26, (s - 97) / 13) < 1 || Math.hypot((X - span[0]) / 30, (s - span[1] - 8) / 18) < 1 || Math.abs(X - pen.X) < 44 && s > pen.s && s < pen.s + 32 - Math.abs(X - pen.X) * .5) mask[i] = CLEAR;
+      if (Math.hypot((X - hay[0][0]) / 26, (s - 97) / 13) < 1 || Math.hypot((X - span[0]) / 30, (s - span[1] - 8) / 18) < 1 || stray.some(([a, b], k) => Math.hypot((X - a) / (k > 2 ? 27 : 17), (s - b - (k > 2 ? 4 : 7)) / (k > 2 ? 16 : 13)) < 1) || Math.abs(X - pen.X) < 44 && s > pen.s && s < pen.s + 32 - Math.abs(X - pen.X) * .5) mask[i] = CLEAR;
     }
     const inPen = (x, y, m = 0) => Math.abs(x - px0) < pen.a + m && Math.abs(y - py0) < pen.b + m;
 
@@ -170,7 +174,6 @@
       for (let j = -Math.ceil(h); j <= h; j++) for (let i = -Math.ceil(w); i <= w; i++) if ((i / w) ** 2 + (j / h) ** 2 <= 1) { const a = sx + i + Math.round(w * .75), b = sy + j; if (a >= 0 && b >= 0 && a < W && b < H) shade[b * W + a] = 1; }
     };
     const thing = (name, x, y) => plant(name, x, y, 2, { ...THINGS[name], ax: THINGS[name].rows[0].length >> 1 });
-    const ground = (X, s) => [(s + X / 2) / 2, (s - X / 2) / 2];
     for (const [X, s] of hay) thing('hay', ...ground(X, s));
     for (let X = -W / 2; X < -60; X += r.int(5, 19)) { const c = brook(X), [x, y] = ground(X, c + half(c) + 1.5); if (c > 60 && Math.abs(x + y - mid - near) > 9 && !road(x, y, 2)) thing('reeds', x, y); }
     const anywhere = () => ground(r.int(-W / 2 - 12, W / 2 + 12), r.int(26, H - oy + 14));
@@ -248,5 +251,5 @@
     }
   }
 
-  root.Country = { lay, live, flow, GROW };
+  root.Country = { lay, live, flow, GROW, SHEEP, wool };
 })(this);

@@ -90,7 +90,7 @@ public final class PixelEngine {
     public init() {
         let context = JSContext()!
         context.exceptionHandler = { _, error in NSLog("Sprout engine: \(error?.toString() ?? "unknown error")") }
-        for name in ["pixelgen", "house", "folk", "scenes", "life", "flight", "collapse", "monuments", "landmark", "territory", "weather", "country", "lanes", "engine"] {
+        for name in ["pixelgen", "house", "folk", "scenes", "life", "flight", "collapse", "monuments", "landmark", "territory", "weather", "country", "helper", "lanes", "engine"] {
             let url = Bundle.module.url(forResource: name, withExtension: "js", subdirectory: "JS")!
             context.evaluateScript(try! String(contentsOf: url), withSourceURL: url)
         }
@@ -141,9 +141,33 @@ public final class PixelEngine {
         return serial != 0 ? serial : nil
     }
 
+    /// What was under this pixel of the last frame that wants the user's help.
+    public enum Call: Equatable {
+        case favor(Int)
+        /// A resident with a wish; the wishes are answered on the board.
+        case wish
+    }
+
+    public func call(x: Int, y: Int) -> Call? {
+        let id = Int(engine.invokeMethod("asks", withArguments: [x, y]).toInt32())
+        return id == 0 ? nil : id < 0 ? .wish : .favor(id)
+    }
+
+    /// How much of the game the picture shows: everything, only what the thanks put up (for a still nobody can click),
+    /// or the town as it was before the game.
+    public enum Game { case full, thanks, hidden }
+
+    private func picture(_ helper: Helper, feasting: Bool, calls: Bool) -> [String: Any] {
+        ["stage": helper.stage, "feast": feasting, "wishes": calls ? helper.wishes.map(\.resident) : [],
+         "cheer": helper.lastThanks.map { $0.timeIntervalSince1970 as Any } ?? NSNull(),
+         "favors": (calls ? helper.favors : []).map { favor -> [String: Any] in
+             ["id": favor.id, "kind": favor.kind.rawValue, "helped": favor.helped.map { $0.timeIntervalSince1970 as Any } ?? NSNull()]
+         }]
+    }
+
     public func frame(_ town: TownState, deliveries: [Delivery] = [], at now: Date, width: Int, height: Int,
                       dusk: Bool, reduceMotion: Bool, highlight: Int? = nil,
-                      speed: TownSpeed? = nil, everyone: Bool = false, resting: Bool = false, art: Scenery.Art = .village, climate: Climate? = nil,
+                      speed: TownSpeed? = nil, everyone: Bool = false, resting: Bool = false, art: Scenery.Art = .village, climate: Climate? = nil, game: Game = .full,
                       replay: (start: Date, speed: Double)? = nil) -> PixelImage {
         let t = replay == nil ? max(now, town.clock) : now
         var input: [String: Any] = [
@@ -152,17 +176,17 @@ public final class PixelEngine {
             "townSeed": town.key.prefix(4).reduce(0) { $0 << 8 | Int($1) } % 100_000,
             "speed": speed?.rawValue ?? 0, "population": town.population, "highlight": highlight ?? 0,
             "everyone": everyone, "resting": resting, "ripeness": town.journal?.ripeness ?? 0,
-            "materials": town.journal?.materials ?? 0, "switches": town.journal?.switches ?? 0,
+            "materials": town.materials, "switches": town.journal?.switches ?? 0,
             "collapseDuration": Rules.collapseDuration,
             "land": town.land.rawValue,
-            "classic": art == .classic, "climate": climate?.input ?? NSNull(),
+            "classic": art == .classic, "climate": climate?.input ?? NSNull(), "helper": town.helper.flatMap { game == .hidden ? nil : picture($0, feasting: town.feasting, calls: game == .full) } ?? NSNull(),
             "clearing": town.projects.map { project in
                 min(1, max(0, t.timeIntervalSince(project.start) / project.end.timeIntervalSince(project.start)))
             },
             "flights": deliveries.filter { run in
                 run.target.map {
                     let b = town.buildings[$0]
-                    return (b.isStarter == true || b.design.look != nil) && b.land == town.land
+                    return (b.isStarter == true || b.patron != nil || b.design.look != nil) && b.land == town.land
                 } ?? false
             }.map { run -> [String: Any] in
                 ["start": run.start.timeIntervalSince1970, "count": run.count, "quiet": run.quiet,

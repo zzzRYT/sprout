@@ -8,7 +8,7 @@ final class TerritoryTests: XCTestCase {
     /// `houses` cottages, then one building from a capture of `identity`: the only content the town is known for.
     private func town(_ houses: Int, identity: ContentCategory = .document) -> TownState {
         var town = TownState(key: TownState.demoKey, now: epoch)
-        town.capture(shots(houses) + shots(1, identity), at: epoch)
+        town.simulateCaptures(shots(houses) + shots(1, identity), at: epoch)
         return town
     }
 
@@ -71,7 +71,7 @@ final class TerritoryTests: XCTestCase {
         XCTAssertTrue(t.demolish(serial: great.serial, at: t.clock))
         t.advance(to: t.clock + 2)
         let reused = t.lots.count
-        t.capture(shots(great.consumed.count), at: t.clock)
+        t.simulateCaptures(shots(great.consumed.count), at: t.clock)
         XCTAssertEqual(t.lots.count, reused)
         t.advance(to: t.clock + 400)
         XCTAssertEqual(t.monuments.last?.generation, 1)

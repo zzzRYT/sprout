@@ -38,8 +38,23 @@ struct ContentView: View {
 struct TownCanvas: NSViewRepresentable {
     @ObservedObject var town: TownModel
     var tutorial = false
-    func makeNSView(context: Context) -> TownView { TownView(tutorial: tutorial) { [town] in town } }
+    var game = false
+    var openGame: (() -> Void)?
+    func makeNSView(context: Context) -> TownView { TownView(tutorial: tutorial, game: game, openGame: openGame) { [town] in town } }
     func updateNSView(_ view: TownView, context: Context) { view.reschedule() }
+}
+
+/// The town as a game of its own: the same picture, papers and rules as the wallpaper, filling a window or the screen.
+struct GameView: View {
+    @ObservedObject var town: TownModel
+
+    var body: some View {
+        TownCanvas(town: town, game: true)
+            .overlay(alignment: .bottomTrailing) {
+                SpeedControls(town: town).padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8)).padding(10)
+            }
+            .frame(minWidth: 760, minHeight: 540)
+    }
 }
 
 struct TownTab: View {
@@ -66,16 +81,17 @@ struct TownTab: View {
                     }.fixedSize()
                 }
             }
-            TownCanvas(town: town)
+            TownCanvas(town: town, openGame: { model.play(isDemo ? .demo : .mine) })
                 .aspectRatio(CGFloat(PixelEngine.width) / CGFloat(PixelEngine.height), contentMode: .fit)
                 .frame(maxWidth: .infinity)
             HStack {
                 Text(town.summary).font(.headline)
                 Spacer()
+                Button("게임 창으로 열기") { model.play(isDemo ? .demo : .mine) }
                 SpeedControls(town: town)
             }
             Text(isDemo ? "예시 마을은 내 화면과 연결되지 않아요. 지어낸 캡처로만 자라요."
-                        : "빈자리가 있으면 캡처 한 번에 건물 한 채를 지어요. 캡처에 담긴 내용과 색·크기·위치로 건물이 정해져요. 마을에는 이 값만 남고 사진은 저장하지 않아요.")
+                        : "주민을 돕거나 할 일을 마치고, 활동 감지를 켠 채 복사·붙여넣기를 하면 자재가 모여요. 자재로 주민의 부탁을 들어주면 그 주민이 집을 지어요. 빈자리가 있으면 캡처할 때 자재 1개로 한 채를 지어요. 캡처에 담긴 내용과 색·크기·위치로 건물이 정해져요. 마을에는 이 값만 남고 사진은 저장하지 않아요.")
                 .foregroundStyle(.secondary)
             if !isDemo {
                 HStack {
