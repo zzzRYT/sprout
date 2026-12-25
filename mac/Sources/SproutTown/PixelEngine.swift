@@ -90,7 +90,7 @@ public final class PixelEngine {
     public init() {
         let context = JSContext()!
         context.exceptionHandler = { _, error in NSLog("Sprout engine: \(error?.toString() ?? "unknown error")") }
-        for name in ["pixelgen", "folk", "scenes", "life", "flight", "collapse", "landmark", "territory", "lanes", "engine"] {
+        for name in ["pixelgen", "house", "folk", "scenes", "life", "flight", "collapse", "landmark", "territory", "lanes", "engine"] {
             let url = Bundle.module.url(forResource: name, withExtension: "js", subdirectory: "JS")!
             context.evaluateScript(try! String(contentsOf: url), withSourceURL: url)
         }
@@ -143,14 +143,15 @@ public final class PixelEngine {
 
     public func frame(_ town: TownState, deliveries: [Delivery] = [], at now: Date, width: Int, height: Int,
                       dusk: Bool, reduceMotion: Bool, highlight: Int? = nil,
-                      speed: TownSpeed? = nil, everyone: Bool = false, resting: Bool = false, replay: (start: Date, speed: Double)? = nil) -> PixelImage {
+                      speed: TownSpeed? = nil, everyone: Bool = false, resting: Bool = false, scenery: Scenery = Scenery(),
+                      replay: (start: Date, speed: Double)? = nil) -> PixelImage {
         let t = replay == nil ? max(now, town.clock) : now
         var input: [String: Any] = [
             "W": width, "H": height, "time": dusk ? "dusk" : "day", "now": t.timeIntervalSince1970, "reduce": reduceMotion,
             "replay": replay.map { ["start": $0.start.timeIntervalSince1970, "speed": $0.speed] } ?? NSNull(),
             "townSeed": town.key.prefix(4).reduce(0) { $0 << 8 | Int($1) } % 100_000,
             "speed": speed?.rawValue ?? 0, "population": town.population, "highlight": highlight ?? 0,
-            "everyone": everyone, "resting": resting, "ripeness": town.journal?.ripeness ?? 0,
+            "everyone": everyone, "resting": resting, "classic": scenery.art == .classic, "ripeness": town.journal?.ripeness ?? 0,
             "materials": town.journal?.materials ?? 0, "switches": town.journal?.switches ?? 0,
             "collapseDuration": Rules.collapseDuration,
             "land": town.land.rawValue,

@@ -7,7 +7,8 @@
   const P = root.PixelGen, S = root.Scenes, F = root.Flight, Life = root.TownLife;
   const LINE = 44, PASSAGES = [3, 9, 11, 15], PLAZA = [120, 120, 0];
   const lanes = root.Lanes;
-  let legacy = false, slots = [], far = new Set();
+  // `classic` keeps the houses as they were drawn before house.js.
+  let legacy = false, classic = false, slots = [], far = new Set();
   const addresses = n => slots.slice(0,n).map(s => lanes.lots[s]);
   const streetAt = n => legacy ? line(n) : lanes.lines[n];
   const FLIGHT = 'comet';
@@ -139,10 +140,26 @@
     return b;
   }
 
+  // A house knows its lot and what stood there before, and nothing of its neighbours.
+  function houseAt(n, d, L) {
+    const lot = lanes.lots[slots[n]];
+    let b, before;
+    for (const h of d.history) {
+      if (d.through && !(h.serial <= d.through && (h === d.history[0] || (h.start != null && h.start <= d.frozen)))) continue;
+      b = P.genBuilding(h.kind, h.size, h.seed, h.look);
+      b.w = lot.width;
+      root.House.plan(b, { before, low: lanes.low(lot), corner: lanes.last(lot) });
+      before = b.house.form;
+    }
+    b.uid = n + 1;
+    return { n, b, x: lot.x, front: L.front };
+  }
+
   // Adapt a private copy of the row for each address. The generator can
   // change both sides of a shared roof, so keep only the requested house.
   // The saved ledger cut reconstructs the row even after demolition/reuse.
   function designAt(n, members, list, L) {
+    if (!classic && !legacy) return houseAt(n, list[n], L);
     const d = list[n], row = [];
     for (const m of members) {
       let history = list[m].history;
@@ -180,10 +197,12 @@
       it.Y = L.front === 'px' ? it.x : L.S - it.b.d;
       if (!legacy) {
         it.b.lod = it.lod = 0;
-        it.pieces = P.buildPieces(it.b,it.X,it.Y,{front:it.front,lod:0});
-        // A dedicated building settles its storeys only now.
-        if (it.b.tag) it.b.scale = lanes.scale(it.b);
-        for (const p of it.pieces) p.scale = it.b.scale;
+        it.pieces = it.b.house ? root.House.build(it.b,it.X,it.Y,it.front) : P.buildPieces(it.b,it.X,it.Y,{front:it.front,lod:0});
+        // The old art squeezes tall houses, and a dedicated building settles its storeys only now.
+        if (!it.b.house) {
+          if (it.b.tag) it.b.scale = lanes.scale(it.b);
+          for (const p of it.pieces) p.scale = it.b.scale;
+        }
         E.sc.add(it.pieces);
       } else if (li >= 14) S.hillside(E.sc, it, li, L);
       else S.addItem(E.sc, it, E.T);
@@ -212,7 +231,7 @@
 
   function sceneKey(o) {
     const blocks = legacy ? '' : [...openBlocks(o)].join();
-    return [legacy,blocks,o.W,o.H,o.time,o.townSeed,o.land,o.clearing.filter(v=>v===1).length,JSON.stringify(landmarks)].join('|');
+    return [legacy,classic,blocks,o.W,o.H,o.time,o.townSeed,o.land,o.clearing.filter(v=>v===1).length,JSON.stringify(landmarks)].join('|');
   }
 
   function originalScene(o) {
@@ -361,12 +380,13 @@
     return point;
   }
 
+  const door = n => { const { b } = E.items[n]; return b.toWorld(b.w / 2, b.d + (b.jetty ? 2.5 : 2), 0); };
   // Where the materials for lot `n` land on the canvas as of the last frame; the plaza when the lot is not in it.
   function landingAt(n) {
     if (!E) return null;
     const it = n >= 0 ? E.items[n] : null, s = it && E.sites[n];
     // a queued lot keeps its pile until its turn comes
-    const to = s ? s.to : it ? it.b.toWorld(it.b.w / 2, it.b.d + (it.b.jetty ? 2.5 : 2), 0) : PLAZA;
+    const to = s ? s.to : it ? door(n) : PLAZA;
     return landing(E.sc.ox + 2 * (to[0] - to[1]), E.sc.oy + to[0] + to[1]);
   }
 
@@ -449,6 +469,7 @@
     o.W=Math.ceil(o.W*scale); o.H=Math.ceil(o.H*scale);
     if (o.buildings) { legacy = o.legacy; slots = o.slots; far = new Set(o.far); ledger = o.buildings; landmarks = o.landmarks; neighbours = o.neighbours; }
     const list = o.buildings = occupants(ledger, now, o.reduce);
+    classic = !!o.classic;
     o.townSeed += {valley:0,river:5923,hill:10331}[o.land];
     if (o.replay) o.replay.free = [];
     sync(o);
@@ -522,7 +543,7 @@
   function palette() { return P.RGB; }
   function handoff(kind, count) { return F.plan(FLIGHT, kind, count, [0, 0], [0, 0]).handoff; }
 
-  root.SproutEngine = { mergeSite, frame, sprite, pick, site: n => landingAt(n).map(v=>Math.floor(v/E.scale)), squareFrame, palette, handoff,
+  root.SproutEngine = { mergeSite, frame, sprite, pick, door, scales: () => E.items.map(it => it.b.scale), site: n => landingAt(n).map(v=>Math.floor(v/E.scale)), squareFrame, palette, handoff,
     place: (list,at) => at ? at.map(s => lanes.lots[s]) : place(list), plan: lanes.plan,
     line: (n,old) => old ? line(n) : lanes.lines[n] };
 })(this);
