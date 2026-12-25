@@ -43,6 +43,8 @@ public struct Helper: Codable, Equatable {
     public internal(set) var thanks = 0
     public internal(set) var lastThanks: Date?
     public internal(set) var feast: Date?
+    /// How many moved here for what they heard about it. nil in saves from before anyone did.
+    var newcomers: Int?
     var nextFavor: Date
     var issued = 0
 
@@ -61,6 +63,8 @@ public extension Rules {
     /// A chore is worth a cottage. Shops by size.
     static let cottageCost = 5, shopCost = [8, 12, 16], feastCost = 30
     static let choreThanks = 1, favorThanks = 1, wishThanks = 2, feastThanks = 5
+    /// Word gets around: every so many thanks someone new moves in.
+    static let newcomerThanks = 15
     static let wishes = 3, favors = 2
     static let feastDuration: TimeInterval = 1800
     /// How long a favor stays in the picture after it was done, to see it through.
@@ -106,8 +110,8 @@ public extension TownState {
             guard let i = open(id) else { return nil }
             h.chores[i].done = clock
             helper = h
-            earn(Rules.choreReward, thanks: Rules.choreThanks, at: date, calendar: calendar)
-            return Reply(text: "할 일을 마쳤어요. 자재가 들어왔어요.", materials: Rules.choreReward)
+            let news = earn(Rules.choreReward, thanks: Rules.choreThanks, at: date, calendar: calendar)
+            return Reply(text: "할 일을 마쳤어요. 자재가 들어왔어요." + news, materials: Rules.choreReward)
 
         case .reopen(let id):
             // A slip of the mouse can be taken back while its materials are still there.
@@ -141,9 +145,9 @@ public extension TownState {
                 h.feast = clock
             }
             helper = h
-            earn(0, thanks: wish.kind == nil ? Rules.feastThanks : Rules.wishThanks, at: date, calendar: calendar)
+            let news = earn(0, thanks: wish.kind == nil ? Rules.feastThanks : Rules.wishThanks, at: date, calendar: calendar)
             startQueued(at: clock)
-            return reply
+            return Reply(text: reply.text + news, materials: reply.materials, building: reply.building)
 
         case .pass(let id):
             guard h.wishes.contains(where: { $0.id == id }) else { return nil }
@@ -156,16 +160,25 @@ public extension TownState {
             h.favors[i].helped = clock
             h.nextFavor = max(h.nextFavor, clock.addingTimeInterval(600))
             helper = h
-            earn(Rules.favorReward, thanks: Rules.favorThanks, at: date, calendar: calendar)
-            return Reply(text: h.favors[i].kind.done, materials: Rules.favorReward)
+            let news = earn(Rules.favorReward, thanks: Rules.favorThanks, at: date, calendar: calendar)
+            return Reply(text: h.favors[i].kind.done + news, materials: Rules.favorReward)
         }
     }
 
-    private mutating func earn(_ count: Int, thanks: Int, at date: Date, calendar: Calendar) {
+    /// Returns what else to tell about it.
+    private mutating func earn(_ count: Int, thanks: Int, at date: Date, calendar: Calendar) -> String {
         record(.helped(count), at: date, calendar: calendar)
         let now = clock
-        helper?.thanks += thanks
-        helper?.lastThanks = now
+        helper!.thanks += thanks
+        helper!.lastThanks = now
+        // Counted apart, so taking a chore back and finishing it again brings no one twice.
+        let due = helper!.thanks / Rules.newcomerThanks, came = helper!.newcomers ?? 0
+        guard due > came else { return "" }
+        helper!.newcomers = due
+        population += due - came
+        develop(at: clock)
+        startQueued(at: clock)
+        return " 소문을 듣고 새 이웃이 이사 왔어요."
     }
 
     /// Residents keep three wishes up, and now and then something goes wrong outside the town. Called as the clock moves.
@@ -220,7 +233,7 @@ public extension TownState {
         for building in buildings where building.demolition == nil && building.mergedInto == nil {
             if let score = rank[building.design.kind] { rank[building.design.kind] = score + 1000 }
         }
-        let kind = rank.min { $0.value < $1.value }!.key
+        let kind = rank.min { ($0.value, $0.key.rawValue) < ($1.value, $1.key.rawValue) }!.key
         return .init(id: id, resident: resident, kind: kind, tier: Tier(rawValue: pick(id, 7) % 3)!)
     }
 

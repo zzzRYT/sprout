@@ -23,3 +23,5 @@ PR의 시뮬레이터 As-is / To-be: [docs/pr-evidence.md](docs/pr-evidence.md) 
 빌드·서명 검증 기록: [docs/m0e-build-verification.md](docs/m0e-build-verification.md)
 
 macOS 배경화면 마을의 설치·업데이트와 첫 집 만들기: [mac/README.md](mac/README.md)
+
+Windows와 Linux에서 여는 한 파일짜리 마을: [web/README.md](web/README.md)

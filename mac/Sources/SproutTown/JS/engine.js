@@ -111,8 +111,26 @@
   }
   function redraw(reg) {
     P.render(E.sc, { rr: E.rr, region: reg });
-    P.post(E.sc, E.rr, { region: reg, sprites: false });
+    // A puddle shows what stands up to 25 pixels above it.
+    P.post(E.sc, E.rr, { region: E.sc.climate && E.sc.climate.wet ? [reg[0], reg[1], reg[2], reg[3] + 26] : reg, sprites: false });
     E.rr.eaves = null;
+  }
+  // How a piece was last drawn; a moving one never counts as drawn.
+  function settle(p) {
+    p.shown = p.hidden ? 0 : p.ghost ? 1 : p.anim ? NaN : 2;
+    if (p.shown === 0) p.drawn = null; else { P.place(p, E.sc); p.drawn = p.reach; }
+  }
+  // Redraws only the pieces of a building that changed, where they were and where they are.
+  function update(it) {
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    const add = r => { x0 = Math.min(x0, r[0]); y0 = Math.min(y0, r[1]); x1 = Math.max(x1, r[2]); y1 = Math.max(y1, r[3]); };
+    for (const pcs of [it.pieces, it.rubble || []]) for (const p of pcs) {
+      if (p.shown === (p.hidden ? 0 : p.ghost ? 1 : p.anim ? NaN : 2)) continue;
+      if (p.drawn) add(p.drawn);
+      settle(p);
+      if (p.drawn) add(p.drawn);
+    }
+    if (x0 < x1) redraw([Math.floor(x0 - 4), Math.floor(y0 - 4), Math.ceil(x1 + 4), Math.ceil(y1 + 4)]);
   }
 
   // Dresses the scene for the season. A change of weather repaints the picture in sixteen bands, one a frame, so the
@@ -214,6 +232,7 @@
     const L = streetAt(li), old = E.lines[li], items = members.map(n => designAt(n, members, list, L));
     const gone = new Set(old ? old.items.flatMap(it => it.pieces.concat(it.rubble)) : []);
     E.sc.pieces = E.sc.pieces.filter(p => !gone.has(p));
+    if (E.rr) for (const p of gone) E.rr.pcs[p._i] = null;
     for (const it of items) {
       it.X = L.front === 'px' ? L.S - it.b.d : it.x;
       it.Y = L.front === 'px' ? it.x : L.S - it.b.d;
@@ -314,9 +333,11 @@
     if (fresh) {
       // Landmarks take their state first, or each one is baked again right after the whole canvas.
       for (const it of E.landmarks) landmarkState(it, list, o);
-      E.rr = P.render(E.sc); P.post(E.sc, E.rr, { sprites: false }); E.band = null; return;
+      E.rr = P.render(E.sc); P.post(E.sc, E.rr, { sprites: false }); E.band = null;
+      E.sc.pieces.forEach(settle);
+      return;
     }
-    for (const pcs of touched) redraw(region(pcs, 60));
+    for (const pcs of touched) { redraw(region(pcs, 60)); pcs.forEach(settle); }
   }
 
   // Sets this building's pieces for time `now` and returns whether its picture changed since the last bake.
@@ -497,6 +518,10 @@
     return rr.final;
   }
 
+  // One buffer for every frame of a size: the host copies the picture out before it asks for the next one.
+  const buffers = {};
+  const buffer = (name, length) => buffers[name] && buffers[name].length === length ? buffers[name] : buffers[name] = new Uint8Array(length);
+
   let ledger = [], landmarks = [], neighbours = [];
   function frame(json) {
     const o = JSON.parse(json), now = o.now;
@@ -523,7 +548,7 @@
     sc.frame = Math.floor(t * 8);
     const busy = new Set();
     for (let n = 0; n < list.length; n++) {
-      if (state(n, list[n], o)) redraw(region(E.items[n].pieces, E.sites[n] ? E.sites[n].top : 60));
+      if (state(n, list[n], o)) update(E.items[n]);
       const site = E.sites[n];
       if (!site || now < site.t0) continue;
       if (now < site.end) busy.add(list[n].worker);
@@ -535,7 +560,7 @@
     for (const it of E.landmarks) {
       const d = it.d;
       it.selectable = d.demolition == null && now >= d.end;
-      if (landmarkState(it,list,o)) redraw(region(it.pieces,it.top));
+      if (landmarkState(it,list,o)) update(it);
       if (now >= d.start && now < d.end) busy.add(o.population-1);
     }
     if (legacy) {
@@ -548,7 +573,8 @@
       root.Helper.live(sc,o,t);
     }
     Life.gauges(sc);
-    const buf = E.rr.final.slice();
+    const buf = buffer('full', E.rr.final.length);
+    buf.set(E.rr.final);
     Life.ambience(sc, E.rr, buf, t);
     if (sc.brook) root.Country.flow(sc, E.rr, buf, t);
     sc.fields(E.rr,buf,o.ripeness);
@@ -574,7 +600,7 @@
     }
     for (const k of E.flights.keys()) if (!o.flights.some(f => f.start === k)) E.flights.delete(k);
     if (scale===1) return buf;
-    const small=new Uint8Array(width*height);
+    const small=buffer('small',width*height);
     for(let y=0;y<height;y++) for(let x=0;x<width;x++)
       small[y*width+x]=buf[Math.floor((y+.5)*scale)*o.W+Math.floor((x+.5)*scale)];
     return small;

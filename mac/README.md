@@ -138,6 +138,8 @@ open mac/.build/Sprout.app      # 마을 창과 메뉴 막대의 집 아이콘
 | `point/05-landmarks` | 큰 건물 스물여섯 가지 모습까지 |
 | `point/06-country` | 마을 바깥의 숲과 개울까지 |
 | `point/07-helper` | 마을 돕기(게임)까지 |
+| `point/08-light` | 저사양 최적화까지(그림은 `07`과 같음) |
+| `point/09-portable` | Windows · Linux용 브라우저판까지 |
 
 ```sh
 # 그 지점의 앱을 옆 폴더에 빌드해서 비교한다(지금 작업은 그대로)
@@ -148,7 +150,7 @@ git worktree add ../sprout-point point/02-houses
 git restore --source point/02-houses --staged --worktree mac && git commit -m "마을 그림을 point/02-houses로 되돌리기"
 ```
 
-두 번째 명령은 `mac/` 전체를 그 지점으로 되돌린다. 그 뒤에 들어온 다른 Mac 변경이 있으면 함께 사라지므로 `git diff point/07-helper -- mac`으로 먼저 확인한다.
+두 번째 명령은 `mac/` 전체를 그 지점으로 되돌린다. 그 뒤에 들어온 다른 Mac 변경이 있으면 함께 사라지므로 `git diff point/09-portable -- mac`으로 먼저 확인한다.
 
 ## 마을 돕기 (게임)
 

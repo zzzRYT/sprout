@@ -1370,6 +1370,21 @@
 
   const LIGHT = [-1, 1, 3.2]; // toward the light: screen-left, from above
 
+  // Where a piece stands this frame, its box on the canvas, and how far its picture and its shadow reach together:
+  // a point z above the ground shades the points down to 1.25z right of it. Only a moving piece is worked out again.
+  function place(pc, scene) {
+    if (pc.at === scene && !pc.anim) return;
+    const a = pc.anim;
+    pc.at = a ? null : scene;
+    let bb = pc.bb || (pc.bb = pieceBBox(pc)), t = a;
+    if (pc.scale) t = a ? { ...a, sz: a.sz * pc.scale, az: 0, dz: a.az * (1 - a.sz) * pc.scale } : { ax: 0, ay: 0, az: 0, sx: 1, sy: 1, sz: pc.scale };
+    if (t) bb = [t.ax + (bb[0] - t.ax) * t.sx + (t.dx || 0), t.ay + (bb[1] - t.ay) * t.sy + (t.dy || 0), t.az + (t.dz || 0) + (bb[2] - t.az) * t.sz, t.ax + (bb[3] - t.ax) * t.sx + (t.dx || 0), t.ay + (bb[4] - t.ay) * t.sy + (t.dy || 0), t.az + (t.dz || 0) + (bb[5] - t.az) * t.sz];
+    pc.transform = t;
+    pc.wbb = bb;
+    const s = pc.sb = projectBox(bb, scene.ox, scene.oy);
+    pc.reach = [s[0], s[1], s[2] + 1.25 * Math.max(0, bb[5]), s[3] + Math.max(0, bb[2])];
+  }
+
   // render(scene, {rr, region:[x0,y0,x1,y1]}) re-renders only a screen rectangle into existing buffers,
   // so a construction site can animate at full frame rate over a cached town.
   function render(scene, opt = {}) {
@@ -1378,25 +1393,25 @@
     if (!rr) rr = { out: new Uint8Array(W * H), depth: new Float32Array(W * H), pid: new Int32Array(W * H), bid: new Int32Array(W * H), cls: new Uint8Array(W * H), emit: new Uint8Array(W * H), ghost: new Uint8Array(W * H), up: new Uint8Array(W * H), dim: new Uint8Array(W * H), W, H };
     const [rx0, ry0, rx1, ry1] = opt.region || [0, 0, W, H];
     const { out, depth, pid, bid, cls, emit, ghost, up, dim } = rr;
-    const pcs = scene.pieces.filter(p => !p.hidden);
-    rr.pcs = pcs;
-    const TS = 16, TW = Math.ceil(W / TS), TH = Math.ceil(H / TS), bins = new Map();
-    pcs.forEach((pc, i) => {
-      pc._i = i; if (!pc.bb) pc.bb = pieceBBox(pc);
-      let bb = pc.bb;
-      pc.transform = pc.anim;
-      if (pc.scale) {
-        const a = pc.anim;
-        pc.transform = a ? { ...a, sz:a.sz*pc.scale, az:0, dz:a.az*(1-a.sz)*pc.scale }
-          : { ax:0,ay:0,az:0,sx:1,sy:1,sz:pc.scale };
-      }
-      if (pc.transform) { const a = pc.transform; bb = [a.ax + (bb[0] - a.ax) * a.sx + (a.dx || 0), a.ay + (bb[1] - a.ay) * a.sy + (a.dy || 0), a.az + (a.dz || 0) + (bb[2] - a.az) * a.sz, a.ax + (bb[3] - a.ax) * a.sx + (a.dx || 0), a.ay + (bb[4] - a.ay) * a.sy + (a.dy || 0), a.az + (a.dz || 0) + (bb[5] - a.az) * a.sz]; }
-      pc.wbb = bb;
-      const s = pc.sb = projectBox(bb, ox, oy);
-      if (s[2] < rx0 || s[0] > rx1 || s[3] < ry0 || s[1] > ry1) return;
-      for (let ty = Math.max(0, s[1] / TS | 0); ty <= Math.min(TH - 1, s[3] / TS | 0); ty++)
-        for (let tx = Math.max(0, s[0] / TS | 0); tx <= Math.min(TW - 1, s[2] / TS | 0); tx++) { const k = ty * TW + tx; let a = bins.get(k); if (!a) bins.set(k, a = []); a.push(pc); }
-    });
+    // Pieces keep their number for good, so a pixel drawn long ago still knows its own.
+    const all = rr.pcs || (rr.pcs = []), pcs = [];
+    const TS = 16, TW = Math.ceil(W / TS), TH = Math.ceil(H / TS), bins = new Map(), shady = new Uint8Array(TW * TH);
+    const tiles = (x0, y0, x1, y1, visit) => {
+      for (let ty = Math.max(0, y0 / TS | 0); ty <= Math.min(TH - 1, y1 / TS | 0); ty++)
+        for (let tx = Math.max(0, x0 / TS | 0); tx <= Math.min(TW - 1, x1 / TS | 0); tx++) visit(ty * TW + tx);
+    };
+    for (const pc of scene.pieces) {
+      if (pc.hidden) continue;
+      place(pc, scene);
+      const far = pc.reach, s = pc.sb, bb = pc.wbb;
+      if (far[2] < rx0 || far[0] > rx1 || far[3] < ry0 || far[1] > ry1) continue;
+      if (all[pc._i] !== pc) { pc._i = all.length; all.push(pc); }
+      pcs.push(pc);
+      // The tiles of ground its shadow can fall on. All others are in the sun without asking.
+      if (!pc.ghost && !pc.noShadow) tiles(2 * (bb[0] - bb[4]) + ox - 2, bb[0] + bb[1] + oy - 2, 2 * (bb[3] - bb[1]) + 1.25 * bb[5] + ox + 2, bb[3] + bb[4] + oy + 2, k => { shady[k] = 1; });
+      if (s[2] < rx0 || s[0] > rx1 || s[3] < ry0 || s[1] > ry1) continue;
+      tiles(s[0], s[1], s[2], s[3], k => { const a = bins.get(k); if (a) a.push(pc); else bins.set(k, [pc]); });
+    }
     // world xy grid for shadow rays (solid pieces only)
     const G = 4, gx0 = -300, gy0 = -300, grid = new Map();
     // The tallest thing in each cell: most of a ray passes above the roofs, where no piece needs a look.
@@ -1411,7 +1426,7 @@
           const c = (gx & N - 1) * N + (gy & N - 1); if (bb[5] + 2 > tops[c]) tops[c] = bb[5] + 2;
         }
     });
-    let stamp = 1; const seen = new Int32Array(pcs.length);
+    let stamp = 1; const seen = new Int32Array(all.length);
     const L = LIGHT;
     // Whether the shadow ray meets a box at all, asked before the planes of the solid in it.
     function hits(bb, x, y, z) {
@@ -1490,7 +1505,7 @@
           pid[i] = -1; bid[i] = -1;
           up[i] = 0; dim[i] = 0;
           if (gcol < 0) { cls[i] = 0; out[i] = 0; depth[i] = -1e9; continue; }
-          const sh = scene.shade && scene.shade[i] || !opt.noShadow && shadowed(gxw, gyw, 0.0);
+          const sh = scene.shade && scene.shade[i] || !opt.noShadow && shady[(py / TS | 0) * TW + (px / TS | 0)] && shadowed(gxw, gyw, 0.0);
           out[i] = sh ? groundShadow(gcol) : gcol; dim[i] = sh ? 1 : 0;
           depth[i] = gxw + gyw; cls[i] = 1;
         }
@@ -1630,13 +1645,13 @@
   // Sprites that never move, as a flat list of pixels to paint under the moving ones. Each pixel keeps the depth that
   // hides it, so the list stays right while the buildings around it change.
   function fixedPixels(scene, rr, sprites) {
-    const list = [], reach = new Float64Array(rr.W * rr.H).fill(-Infinity);
-    for (const s of sprites) drawSprite(scene, { ...rr, record: (i, limit, col) => list.push([i, limit, col]) }, s);
+    const at = [], limit = [], col = [], reach = new Float64Array(rr.W * rr.H).fill(-Infinity);
+    for (const s of sprites) drawSprite(scene, { ...rr, record: (i, top, c) => { at.push(i); limit.push(top); col.push(c); } }, s);
     // A later pixel that shows wherever an earlier one does always covers it.
     const kept = [];
-    for (const p of list.reverse()) if (p[1] > reach[p[0]]) { reach[p[0]] = p[1]; kept.push(p); }
+    for (let k = at.length - 1; k >= 0; k--) if (limit[k] > reach[at[k]]) { reach[at[k]] = limit[k]; kept.push(k); }
     kept.reverse();
-    return { at: Int32Array.from(kept, p => p[0]), limit: Float64Array.from(kept, p => p[1]), col: Uint8Array.from(kept, p => p[2]) };
+    return { at: Int32Array.from(kept, k => at[k]), limit: Float64Array.from(kept, k => limit[k]), col: Uint8Array.from(kept, k => col[k]) };
   }
   function paintFixed({ at, limit, col }, { cls, depth }, target) {
     for (let k = 0; k < at.length; k++) {
@@ -1739,7 +1754,9 @@
     tree: null,
   };
   const SPRC = { h: ['red', 2], s: ['rose', 3], b: ['blue', 2], p: ['wood', 1], f: ['ink', 0], m: ['slate', 3], g: ['gold', 2], k: ['ink', 1], w: ['cream', 4], r: ['red', 2], o: ['wood', 2], i: ['ink', 2], c: ['cream', 3] };
-  function signRows(icon) {
+  const SIGNS = {};
+  const signRows = icon => SIGNS[icon] || (SIGNS[icon] = drawSign(icon));
+  function drawSign(icon) {
     const crests = {
       lens:['..ggg..','.gkkkg.','gkwibkg','gkibbkg','gkbbikg','.gkkkg.','..ggg..'],
       book:['...g...','wwwkwww','wcwkwcw','wwwkwww','wcwkwcw','wwwkwww','rrrgrrr'],
@@ -1755,6 +1772,16 @@
     return rows;
   }
 
+  // The painted cells of a grid sprite: column, row, colour. The same rows come back frame after frame.
+  const GRIDS = new WeakMap();
+  function cells(rows, map) {
+    let g = GRIDS.get(rows);
+    if (g && g.map === map) return g;
+    const x = [], y = [], col = [];
+    rows.forEach((row, j) => { for (let k = 0; k < row.length; k++) { const m = row[k] !== '.' && map[row[k]]; if (m) { x.push(k); y.push(j - rows.length + 1); col.push(C(m[0], m[1])); } } });
+    GRIDS.set(rows, g = { map, x: Int16Array.from(x), y: Int16Array.from(y), col: Uint8Array.from(col) });
+    return g;
+  }
   function drawSprite(scene, rr, s) {
     const { depth, cls, W, H } = rr, out = rr.target || rr.final;
     const night = scene.time === 'dusk';
@@ -1775,11 +1802,15 @@
       if (rr.record) rr.record(i, limit, col); else out[i] = col;
     };
     if (s.type === 'grid') {
-      const rows = s.rows, h = rows.length;
-      for (let y = 0; y < h; y++) for (let x = 0; x < rows[y].length; x++) {
-        const ch = rows[y][x]; if (ch === '.') continue;
-        const m = (s.map || SPRC)[ch]; if (!m) continue;
-        put(sx + x - (s.ax | 0), sy + y - h + 1 + (s.ay | 0), C(m[0], m[1]), s.ui);
+      const g = cells(s.rows, s.map || SPRC), n = g.col.length, x0 = sx - (s.ax | 0), y0 = sy + (s.ay | 0);
+      if (rr.record) { for (let k = 0; k < n; k++) put(x0 + g.x[k], y0 + g.y[k], g.col[k], s.ui); return; }
+      const dark = night && !(s.ui || s.lit), top = s.ui ? Infinity : dz + 0.5;
+      for (let k = 0; k < n; k++) {
+        const px = x0 + g.x[k], py = y0 + g.y[k];
+        if (px < 0 || py < 0 || px >= W || py >= H) continue;
+        const i = py * W + px;
+        if (cls[i] === 2 && depth[i] > top + (s.upright ? sy - py : 0)) continue;
+        out[i] = dark ? NIGHT[g.col[k]] : g.col[k];
       }
     } else if (s.type === 'puff') {
       // solid round puff, lit top-left, one darker step bottom-right; dither only while fading out
@@ -2232,6 +2263,6 @@
 
   return {
     LANDMARKS, genLandmark, RAMPS, RAMP, HEX, RGB, IDX, C, MAT, NIGHT, KINDS, SIZES, rng, hashStr, ihash, bayer,
-    genBuilding, adapt, buildPieces, heightOf, Tex, boxPlanes, Scene, render, post, overlay, fixedPixels, paintFixed, signRows, TAGART: { icons, gear, cloth, crate, pile, till }, makePiece: (pl, f, m) => new Piece(pl, f, m), projectBox, pieceBBox, text, SPR, SPRC, luma, LIGHT,
+    genBuilding, adapt, buildPieces, heightOf, Tex, boxPlanes, Scene, render, place, post, overlay, fixedPixels, paintFixed, signRows, TAGART: { icons, gear, cloth, crate, pile, till }, makePiece: (pl, f, m) => new Piece(pl, f, m), projectBox, pieceBBox, text, SPR, SPRC, luma, LIGHT,
   };
 });
