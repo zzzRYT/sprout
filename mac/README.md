@@ -91,7 +91,7 @@ open mac/.build/Sprout.app      # 마을 창과 메뉴 막대의 집 아이콘
 마을 그림은 JavaScriptCore에서 돌아가는 생성기가 그린다. JavaScriptCore는 `com.apple.security.cs.allow-jit` 엔타이틀먼트로 서명된 바이너리에서만 JIT을 쓰므로, `bundle.sh`로 만든 앱에서는 프레임이 수 ms지만 서명 없는 `swift run`·`swift test`에서는 전체 그림 한 장에 수 초가 걸린다.
 
 - `Sources/SproutTown/` 플랫폼 공통 규칙: 건물 종류와 크기(`Kind.swift`), 시드·자재 집계·발주·공사 시계·이주(`Town.swift`), 이미지 분류(`CaptureClassifier.swift`), 세부 태그(`CaptureTag.swift`), 캡처 → 건물 매핑(`Capture.swift`), 창 겹침 비율과 글자 형태 판정(`TextShape.swift`), 하루 활동 집계와 주택 수(`Journal.swift`), 그림 엔진(`PixelEngine.swift`)
-- `Sources/SproutTown/JS/`: 픽셀 생성기 2차 시안을 바탕으로 `pixelgen.js`가 건물·지형·조명을, `scenes.js`가 거리와 공사 단계를, `flight.js`가 재료 운반을 그린다. `lanes.js`가 골목 마을의 블록과 필지, 길, 논밭, 주민을 맡고, `life.js`는 하늘·새·깃발·불빛과 예전 거리의 주민을 맡는다. `house.js`가 골목 마을의 집 29가지 형태를, `folk.js`가 모든 주민을, `weather.js`가 계절과 날씨를 그린다. `engine.js`가 저장된 건물을 필지에 놓고 이 그림들을 합친다. 건물은 완공 상태로 한 번 구워 두고, 공사 중인 현장만 다시 굽는다. 계절이나 쌓인 눈이 바뀌면 모양은 두고 색만 16프레임에 나눠 다시 칠한다. 계절과 날씨는 `Scenery.swift`가 정한다.
+- `Sources/SproutTown/JS/`: 픽셀 생성기 2차 시안을 바탕으로 `pixelgen.js`가 건물·지형·조명을, `scenes.js`가 거리와 공사 단계를, `flight.js`가 재료 운반을 그린다. `lanes.js`가 골목 마을의 블록과 필지, 길, 논밭, 주민을 맡고, `life.js`는 하늘·새·깃발·불빛과 예전 거리의 주민을 맡는다. `house.js`가 골목 마을의 집 29가지 형태를, `monuments.js`가 랜드마크의 새 모습을, `folk.js`가 모든 주민을, `weather.js`가 계절과 날씨를 그린다. `engine.js`가 저장된 건물을 필지에 놓고 이 그림들을 합친다. 건물은 완공 상태로 한 번 구워 두고, 공사 중인 현장만 다시 굽는다. 계절이나 쌓인 눈이 바뀌면 모양은 두고 색만 16프레임에 나눠 다시 칠한다. 계절과 날씨는 `Scenery.swift`가 정한다.
 - 캡처가 고르는 기본 종류는 6종이라 건물 종류 중 일부는 가까운 그림을 빌려 쓴다(영화관→사진관, 우체국→서점, 설계 사무소→시계탑; `BuildingKind.art`). 잡화점·음반점·사진관은 0.3까지의 마을에만 남아 있고 캡처로는 새로 짓지 않는다.
 - `Sources/SproutMac/` SwiftUI 창(내 마을·예시 마을·캡처), 메뉴 막대, 배경화면 창(`Wallpaper.swift`), 활동 감지(`ActivityMonitor.swift`), 작업 일지(`WorkJournal.swift`)
 - `Sources/SproutMac/Capture/` 캡처 도구: 단축키 저장·등록·기록 칸(`Hotkeys.swift`), 화면 찍기·글자 읽기·기록·고정 창(`ScreenGrab.swift`), 얼린 화면 위 선택(`CaptureOverlay.swift`), 주석과 내보내기(`Sketch.swift`), 편집기(`CaptureEditor.swift`), 빨려 들어가는 연출(`Suck.swift`), 흐름과 캡처 탭(`CaptureController.swift`)
@@ -179,7 +179,9 @@ git restore --source point/02-houses --staged --worktree mac && git commit -m "�
 | M | 안뜰 저택 5명, 시청 19명, 영주 성채 25명 | 위와 같다 |
 | L | 대성당 32명, 성 44명 | 대형 전용 블록 2곳 중 한 곳의 완공 건물 4채 전체 |
 
-0.4에서 지은 랜드마크는 종류와 모습 그대로 새 골목의 넓은 블록으로 옮겨 그린다. 자리가 맞지 않으면 이후 준공 때 다시 찾는다. 합병에서는 건물이 0.3초 간격으로 무너지고 청사진 위로 층이 올라간다. 이 공사는 여유 주민이 맡아 일반 발주와 함께 진행하며, 기존 준공 수·주민 수·캡처 수는 그대로다. 철거한 랜드마크의 원래 집은 돌아오지 않는다. 새 발주로 필지를 채우면 다른 시드로 합칠 수 있다.
+같은 종류도 모습이 두세 가지다(아홉 종류에 스물여섯 가지). 모습과 지붕은 시드가 정하고, 돌은 회색 돌 · 사암 · 석회암 · 붉은 벽돌이 지은 순서대로 돌아가 이웃한 랜드마크끼리 달라 보인다. 「이전 그림」에서는 종류마다 한 가지 모습과 회색 돌만 쓴다.
+
+0.4에서 지은 랜드마크는 종류 그대로 새 골목의 넓은 블록으로 옮겨 그린다. 자리가 맞지 않으면 이후 준공 때 다시 찾는다. 합병에서는 건물이 0.3초 간격으로 무너지고 청사진 위로 층이 올라간다. 이 공사는 여유 주민이 맡아 일반 발주와 함께 진행하며, 기존 준공 수·주민 수·캡처 수는 그대로다. 철거한 랜드마크의 원래 집은 돌아오지 않는다. 새 발주로 필지를 채우면 다른 시드로 합칠 수 있다.
 
 성장 속도의 기준(공사 시간, 이주, 랜드마크 조건)은 시뮬레이션으로 정한다. `SPROUT_GROWTH_REPORT=<파일> swift test --package-path mac --filter GrowthTests`가 하루 캡처 10 · 30 · 60 · 100장에서 90일 동안 건물 수, 마을이 처음 가득 차는 날, 랜드마크가 생기는 날을 표로 쓴다(3분쯤 걸린다).
 

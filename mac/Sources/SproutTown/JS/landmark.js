@@ -3,16 +3,17 @@
 (function (root) {
   'use strict';
   const P = root.PixelGen, S = root.Scenes;
-  function build(sc, d, line) {
+  function build(sc, d, line, classic) {
     const street = line(d.lines[0]), swap = street.front === 'px';
     const spec = P.LANDMARKS[d.type];
     const front = Math.max(...d.lines.map(i => line(i).S));
     if (d.version !== 'landmarks-1' && d.version !== 'lanes-1') throw new Error('Unknown landmark art version');
-    const art = P.genLandmark(d.type, d.seed, d.x, front - spec.d);
+    const look = classic ? null : { type: d.type, ...root.Monuments.plan(d.type, d.seed, -d.serial) };
+    const art = P.genLandmark(d.type, d.seed, d.x, front - spec.d, look, root.Monuments);
     const world = (x, y, z) => swap ? [y,x,z] : [x,y,z];
     const [X,Y] = world(art.X,art.Y,0);
     const b = {
-      uid: d.serial - 1, seed: d.seed, lod: 0, ...spec, size: d.size, wall: 'stone', roofMat: 'tile',
+      uid: d.serial - 1, seed: d.seed, lod: 0, ...spec, size: d.size, wall: look ? look.stone : 'stone', roofMat: look ? look.roof : 'tile',
       smoke: art.smoke.map(s => world(...s)),
       toWorld: (x,y,z) => world(art.X+x,art.Y+y,z)
     };

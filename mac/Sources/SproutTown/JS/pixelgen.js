@@ -62,6 +62,8 @@
     frost: ['4f6a5e', '6d8672', '8ba088', 'abb99f', 'd2dac6'],
     storm: ['3f4d68', '596a88', '7686a1', '96a4b6', 'b9c4cd'],
     puddle: ['3a5678', '557ba1', '83abca', 'c2deec'],
+    sandstone: ['4a3338', '80604f', 'ab8a65', 'd3b581', 'f0dfae'],
+    limestone: ['4c4a63', '7f7f9c', 'a9adc2', 'd5dadf', 'f7f6ee'],
   };
   const HEX = [], IDX = {};
   function addHex(h) { if (!(h in IDX)) { IDX[h] = HEX.length; HEX.push(h); } return IDX[h]; }
@@ -83,7 +85,7 @@
     door: { r: 'wood', l: 3, d: 2 }, brick: { r: 'rose', l: 2, d: 1 },
     glassRoof: { r: 'slate', l: 4, d: 3 }, gold: { r: 'gold', l: 2, d: 1 }, ink: { r: 'ink', l: 1, d: 0 },
   };
-  for (const r of ['thatch', 'copper', 'plum', 'shingle', 'azure', 'mint', 'lilac', 'redbrick']) MAT[r] = { r, l: 3, d: 2 };
+  for (const r of ['thatch', 'copper', 'plum', 'shingle', 'azure', 'mint', 'lilac', 'redbrick', 'sandstone', 'limestone']) MAT[r] = { r, l: 3, d: 2 };
 
   // nearest palette colour helpers (for night / haze remaps)
   function nearest(rgb, exclude, count = RGB.length) {
@@ -109,6 +111,7 @@
     const within = new Map();
     for (const k of ['snow', 'puddle', 'storm']) for (const c of RAMP[k]) if (c >= BASE) within.set(c, only('snow', 'storm', 'slate', 'ink', 'puddle'));
     for (const k of ['thatch', 'straw', 'maple']) for (const c of RAMP[k]) if (c >= BASE) within.set(c, only(...(k === 'thatch' ? [] : ['straw']), 'thatch', 'maple', 'ochre', 'wood', 'cream', 'tile2'));
+    for (const c of RAMP.sandstone) within.set(c, only('sandstone', 'thatch', 'shingle', 'ochre', 'cream', 'rose', 'wood', 'stone'));
     const near = (i, rgb, not) => nearest(rgb, within.has(i) ? new Set(within.get(i)) : not, count(i));
     // Night is applied after the haze, so far snow has to stay one of the season's own blues.
     const far = (i, rgb, not) => within.has(i) && within.get(i).includes(C('thatch', 1)) ? nearest(rgb, new Set(HEX.map((_, j) => j).filter(j => j < BASE || !['snow', 'storm', 'puddle'].some(k => RAMP[k].includes(j))))) : near(i, rgb, not);
@@ -1854,14 +1857,15 @@
     castle:    { w: 44, d: 40 },
   };
 
-  function genLandmark(type, seed, X = 0, Y = 0) {
+  // `look` (monuments.js) sets another stone, other roofs and perhaps another form for the same type.
+  function genLandmark(type, seed, X = 0, Y = 0, look = null, more = null) {
     const r = rng((seed * 2654435761) ^ hashStr('landmark/' + type));
     const out = [], sprites = [], smoke = [];
     const uid = 5000 + (hashStr(type + seed) % 4000);
     const owner = { uid, lod: 0, seed, smoke };
     const wall = r.wpick(WALLS);
-    const roof = r.wpick([['tile', 5], ['tile2', 3], ['slate', 1.5]]);
-    const spireMat = roof === 'slate' ? 'tile' : 'slate';
+    const drawn = r.wpick([['tile', 5], ['tile2', 3], ['slate', 1.5]]), roof = look ? look.roof : drawn;
+    const spireMat = look ? look.spire : drawn === 'slate' ? 'tile' : 'slate';
     const tm = r.wpick([['wood', 6], ['oxblood', 3]]);
     const style = r.pick(['k', 'x', 'slash', 'mixed']);
 
@@ -2213,7 +2217,9 @@
       }
     }
 
-    make[type]();
+    if (look && look.form) more.build({ X, Y, r, side, roof, wall, spire: spireMat, flagCol, r2wall: () => r.wpick(WALLS), vol, piece, solid, panel, arch, row, rose, clock, merlons, rampart, pyramid, flag, banner, stepped }, look);
+    else make[type]();
+    if (look) more.restone(out, look.stone);
     // construction stage = storey band of the part, so every landmark rises bottom-up in at most 6 pops
     for (const pc of out) {
       const z0 = pieceBBox(pc)[2];
