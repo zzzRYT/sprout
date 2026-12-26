@@ -42,6 +42,9 @@ final class AppModel: ObservableObject {
     /// Typing, clicks and scrolling came later: whoever agreed to the first counts is asked again before these begin.
     @Published private(set) var trackingHands = UserDefaults.standard.bool(forKey: "trackTownHands")
 
+    /// Whether the settings window is asking to count them.
+    @Published var askingConsent = false
+
     /// Only `ActivityConsent` and the first lesson turn it on, right below the words that say what is counted.
     func track(_ on: Bool) {
         tracking = on
@@ -105,7 +108,11 @@ final class AppModel: ObservableObject {
     }
     /// Brings up the window with the settings and the first lesson.
     var openTown: () -> Void = {}
-
+    func askToCount() {
+        openTown()
+        // A window opened just now cannot show a dialog until it is up.
+        DispatchQueue.main.async { self.askingConsent = true }
+    }
 
     private func captured(_ shot: CaptureFeatures, arrivingAfter seconds: TimeInterval) -> Int {
         guard let building = mine.capture(shot, arrivingAfter: seconds) else {
@@ -345,7 +352,9 @@ struct MenuContent: View {
         Button("마을 창 열기", action: openTown)
         Button("게임 창 열기") { model.play(model.wallpaperTown) }
         HelpMenu(town: model.town(model.wallpaperTown))
-        if !model.needsTutorial && !model.trackingHands { Button("활동 감지 켜기…", action: openTown) }
+        if !model.needsTutorial && !model.trackingHands {
+            Button(model.tracking ? ActivityConsent.more : "활동 감지 켜기…") { model.askToCount() }
+        }
         Text(model.wallpaperStatus)
         Divider()
         CaptureMenu(capture: model.capture)

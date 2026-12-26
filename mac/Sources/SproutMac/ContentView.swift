@@ -32,6 +32,13 @@ struct ContentView: View {
         }
         .padding()
         .frame(minWidth: 700, minHeight: 520)
+        // On the whole window, so the menu bar can ask whichever tab is open.
+        .confirmationDialog("컴퓨터를 쓰는 만큼 마을이 자라게 할까요?", isPresented: $model.askingConsent) {
+            Button("활동 감지 켜기") { model.track(true) }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text(ActivityConsent.text + " 휴지통은 전체 디스크 접근을 허용했을 때만 세고, 항목 하나마다 주민이 한 명 이사 와요. 다른 앱에서 붙여넣은 횟수는 알 수 없어요.")
+        }
     }
 }
 
@@ -62,7 +69,6 @@ struct TownTab: View {
     @ObservedObject var town: TownModel
     let isDemo: Bool
     @State private var result: String?
-    @State private var consent = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -96,16 +102,10 @@ struct TownTab: View {
             if !isDemo {
                 HStack {
                     Toggle("활동 감지", isOn: Binding(get: { model.tracking }, set: {
-                        if $0 { consent = true } else { model.track(false) }
+                        if $0 { model.askingConsent = true } else { model.track(false) }
                     }))
-                    .confirmationDialog("컴퓨터를 쓰는 만큼 마을이 자라게 할까요?", isPresented: $consent) {
-                        Button("활동 감지 켜기") { model.track(true) }
-                        Button("취소", role: .cancel) {}
-                    } message: {
-                        Text(ActivityConsent.text + " 휴지통은 전체 디스크 접근을 허용했을 때만 세고, 항목 하나마다 주민이 한 명 이사 와요. 다른 앱에서 붙여넣은 횟수는 알 수 없어요.")
-                    }
                     if model.tracking && !model.trackingHands {
-                        Button("쓰기 · 누르기 · 읽기도 세기…") { consent = true }
+                        Button(ActivityConsent.more) { model.askingConsent = true }
                     }
                     if model.tracking && town.trashUnavailable {
                         Button("휴지통 집계 꺼짐 · 전체 디스크 접근 열기") {
@@ -137,6 +137,8 @@ struct TownTab: View {
 
 /// What is counted and what never is, before anything is.
 enum ActivityConsent {
+    /// For whoever agreed before typing, clicks and scrolling were counted.
+    static let more = "쓰기 · 누르기 · 읽기도 세기…"
     static let text = "컴퓨터 앞에 있던 시간과 쉰 시간, 키보드 · 클릭 · 스크롤을 쓴 시간, 캡처 · 복사 · 앱 전환 횟수, 휴지통에 늘어난 항목 수만 세어 이 Mac에 저장해요. 어떤 키를 눌렀는지, 무엇을 쓰고 복사했는지, 파일과 앱의 이름은 읽지 않아요. 언제든 끌 수 있어요."
 }
 

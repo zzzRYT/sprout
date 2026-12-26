@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import SproutMac
 @testable import SproutTown
@@ -393,6 +394,39 @@ final class JournalTests: XCTestCase {
         XCTAssertEqual(spend(1), 1)
         XCTAssertEqual(spend(6, away: true), 1)
         XCTAssertEqual(spend(1), 1, "hardly at work since")
+    }
+
+    /// Someone who agreed before typing was counted sees the switch already on: the menu bar must bring the question itself,
+    /// even in a window opened that moment, and only the answer turns it on.
+    @MainActor
+    func testTheMenuAsksBeforeCountingTheHands() throws {
+        let support = FileManager.default.temporaryDirectory.appendingPathComponent("sprout-\(UUID())")
+        let keys = ["trackTownActivity", "trackTownHands", "tutorialCompleted"], defaults = UserDefaults.standard
+        defer { keys.forEach(defaults.removeObject); try? FileManager.default.removeItem(at: support) }
+        defaults.set(true, forKey: "trackTownActivity")
+        defaults.set(true, forKey: "tutorialCompleted")
+        var town = TownState(key: TownState.demoKey, now: Date())
+        town.order(.cottage, .s, starter: true)
+        try town.save(to: support.appendingPathComponent("town.json"))
+        let model = AppModel(support: support)
+        XCTAssertFalse(model.needsTutorial)
+
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 980, height: 740), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        model.openTown = {
+            window.contentView = NSHostingView(rootView: ContentView().environmentObject(model))
+            window.orderBack(nil)
+        }
+        model.askToCount()
+        let deadline = Date() + 5
+        while window.attachedSheet == nil, Date() < deadline { RunLoop.main.run(until: Date() + 0.05) }
+        let sheet = try XCTUnwrap(window.attachedSheet, "the question never came")
+        XCTAssertTrue(model.tracking)
+        XCTAssertFalse(model.trackingHands, "not before the answer")
+        window.endSheet(sheet)
+        window.close()
     }
 
     func testCountsAFolderWithoutListingIt() throws {
