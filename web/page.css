@@ -26,7 +26,7 @@ button:disabled { cursor: default; }
 .brief { margin-left: 8px; font-weight: 700; color: var(--rust); }
 .paper:not(.open) .sheet { display: none; }
 .sheet { min-height: 0; overflow-y: auto; }
-.sheet, #chores { scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
+.sheet { scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
 .sheet > :first-child { border-top: 2px solid var(--rule); }
 .tally { margin: 0; padding: 4px 0; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .tally b { color: var(--rust); }
@@ -41,19 +41,14 @@ li { display: flex; align-items: center; gap: 6px; min-height: 27px; }
 li > span { flex: 1; min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
 #wishes li { min-height: 39px; border-bottom: 1px dashed rgb(188 128 61 / .5); }
 #wishes b { display: block; color: var(--rust); }
-#chores { max-height: 125px; overflow-y: auto; }
-#chores label { flex: 1; min-width: 0; display: flex; gap: 6px; align-items: center; overflow-wrap: anywhere; }
-#chores input { accent-color: var(--leaf); flex: none; margin: 0; width: 15px; height: 15px; }
-#chores .done label { text-decoration: line-through; opacity: .65; }
+li > .gauge { flex: none; width: 78px; height: 23px; line-height: 23px; border-radius: 3px; text-align: center; font-size: 12px; font-weight: 700;
+  background: linear-gradient(90deg, rgb(72 96 31 / .45) var(--full), rgb(188 128 61 / .28) 0); }
 .none { color: var(--rust); }
 .stamp { flex: none; background: var(--rust); color: #fff2cc; font-weight: 700; font-size: 12px; padding: 0 9px; height: 23px; border-radius: 3px; white-space: nowrap; }
 .stamp:active { opacity: .7; } .stamp:disabled { background: rgb(188 128 61 / .28); color: var(--rust); }
 .small { flex: none; width: 24px; height: 24px; color: var(--rust); }
-#write { display: flex; gap: 6px; padding: 5px 0; margin: 0; }
-#words { flex: 1; min-width: 0; height: 24px; border: 0; border-radius: 3px; padding: 0 7px; background: rgb(255 255 255 / .5); }
-#words::placeholder { color: rgb(70 43 32 / .75); }
 #reply, #news { margin: 0; padding: 4px 0; min-height: 26px; border-top: 2px solid var(--rule); color: var(--leaf); font-weight: 600; }
-#summary, #landmarks { margin: 2px 0; } #landmarks:empty { display: none; }
+#today, #summary, #landmarks { margin: 2px 0; } #landmarks:empty { display: none; }
 #board { left: 8px; bottom: 8px; } #journal { right: 8px; top: 8px; }
 
 #tools, .card, #show, #notice { position: fixed; background: rgb(26 33 59 / .94); color: #fff; border-radius: 8px; }

@@ -2,15 +2,14 @@ import AppKit
 import SproutTown
 import SwiftUI
 
-/// What the residents ask and what the user means to do, on a parchment over the town. Every button here sends the
-/// same `Help` as a click in the picture or an item in the menu bar.
+/// What the residents are saving up for and what they ask, on a parchment over the town. The town grows without it: every
+/// button here only sends the same `Help` as a click in the picture or an item in the menu bar.
 struct HelperBoard: View {
     @ObservedObject var town: TownModel
-    /// The wallpaper never takes the keyboard, so writing there leads to the game window.
-    var write: (() -> Void)?
-    @State private var words = ""
+    /// The wallpaper keeps its own fold.
+    let desktop: Bool
 
-    private var opened: Binding<Bool> { write == nil ? $town.boardOpen : $town.deskBoardOpen }
+    private var opened: Binding<Bool> { desktop ? $town.deskBoardOpen : $town.boardOpen }
 
     var body: some View {
         let open = opened.wrappedValue, board = town.state.board
@@ -20,7 +19,7 @@ struct HelperBoard: View {
                     Text("마을 부탁판").font(.custom("AppleMyungjo", size: 14)).bold()
                     if !open {
                         Paper.icon("cargo")
-                        Text("\(board.materials)").bold().foregroundColor(Paper.rust)
+                        Text(progress(board)).bold().foregroundColor(Paper.rust)
                         if !board.favors.isEmpty { Text("손길 \(board.favors.count)").bold().foregroundColor(Paper.alarm) }
                     }
                     Image(systemName: open ? "chevron.down" : "chevron.up").font(.caption.bold()).foregroundColor(Paper.rust)
@@ -39,7 +38,7 @@ struct HelperBoard: View {
                         + Text(board.next.map { "  \($0.name)까지 \($0.thanks)" } ?? "")
                 }
                 .frame(height: 24)
-                title("이웃의 부탁", board.feasting ? "잔치 중!" : "들어주면 바로 지어요")
+                title("이웃의 부탁", board.feasting ? "잔치 중!" : board.habit.map { "\($0.name)가 많은 마을" } ?? "자재가 차면 알아서 지어요")
                 ForEach(board.wishes) { wish in
                     HStack(spacing: 6) {
                         VStack(alignment: .leading, spacing: 1) {
@@ -47,9 +46,13 @@ struct HelperBoard: View {
                             Text(wish.text)
                         }
                         Spacer(minLength: 2)
-                        Button(wish.missing ?? "자재 \(wish.cost)개") { town.help(.grant(wish.id)) }
-                            .buttonStyle(Stamp()).disabled(wish.missing != nil)
-                            .accessibilityLabel("\(wish.who ?? "")의 부탁 들어주기, 자재 \(wish.cost)개")
+                        if wish.id == board.current {
+                            Gauge(have: board.materials, cost: wish.cost)
+                        } else {
+                            Button(wish.crowded ? "빈자리 없음" : "먼저 · \(wish.cost)") { town.help(.prefer(wish.id)) }
+                                .buttonStyle(Stamp()).disabled(wish.crowded)
+                                .accessibilityLabel(wish.crowded ? "빈자리가 없어요" : "\(wish.who ?? "")의 부탁 먼저 들어주기, 자재 \(wish.cost)개")
+                        }
                         Button { town.help(.pass(wish.id)) } label: { Image(systemName: "arrow.triangle.2.circlepath").contentShape(Rectangle()) }
                             .buttonStyle(.plain).foregroundColor(Paper.rule).help("다른 부탁 듣기").accessibilityLabel("다른 부탁 듣기")
                     }
@@ -65,33 +68,16 @@ struct HelperBoard: View {
                         Button("돕기  +\(Rules.favorReward)") { town.help(.tend(favor.id)) }.buttonStyle(Stamp())
                     }
                 }
-                title("내 할 일", "끝낼 때마다 자재 +\(Rules.choreReward)")
-                if !board.chores.isEmpty {
-                    ScrollView {
-                        VStack(spacing: 0) { ForEach(board.chores) { chore($0) } }
-                    }
-                    .frame(height: CGFloat(min(board.chores.count, 5)) * 22)
-                }
-                if let write {
-                    Button("할 일 적기", action: write).buttonStyle(Stamp()).frame(height: 28)
-                } else {
-                    HStack(spacing: 6) {
-                        TextField("할 일을 적고 Return", text: $words).textFieldStyle(.plain).onSubmit(add)
-                            .padding(.horizontal, 6).frame(height: 21).background(Color.white.opacity(0.45)).cornerRadius(3)
-                        Button("적기", action: add).buttonStyle(Stamp()).disabled(words.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
-                    .frame(height: 29)
-                }
                 Paper.rule.frame(height: 2)
-                Text(town.latestReply?.text ?? "마을은 기다려 줘요. 할 수 있을 때 도와주세요.")
+                Text(town.latestReply?.text ?? "하던 일을 하세요. 마을은 그 옆에서 자라요.")
                     .foregroundColor(Paper.leaf).frame(height: 24)
             }
         }
         .environment(\.colorScheme, .light)
     }
 
-    private func add() {
-        if town.help(.add(words)) != nil { words = "" }
+    private func progress(_ board: Board) -> String {
+        board.wishes.first { $0.id == board.current }.map { "\(board.materials)/\($0.cost)" } ?? "\(board.materials)"
     }
 
     private func title(_ name: String, _ hint: String) -> some View {
@@ -108,22 +94,18 @@ struct HelperBoard: View {
         HStack(spacing: 6, content: content).frame(height: 25)
     }
 
-    private func chore(_ chore: Helper.Chore) -> some View {
-        let done = chore.done != nil
-        return HStack(spacing: 6) {
-            Button { town.help(done ? .reopen(chore.id) : .finish(chore.id)) } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: done ? "checkmark.square.fill" : "square").foregroundColor(done ? Paper.leaf : Paper.rust)
-                    Text(chore.title).strikethrough(done).opacity(done ? 0.6 : 1).truncationMode(.tail)
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
+    /// The materials saved so far for the wish in turn.
+    private struct Gauge: View {
+        let have: Int, cost: Int
+        var body: some View {
+            ZStack(alignment: .leading) {
+                Paper.rule.opacity(0.28)
+                Paper.leaf.opacity(0.45).frame(width: 72 * min(1, CGFloat(have) / CGFloat(cost)))
+                Text("자재 \(have)/\(cost)").font(.system(size: 11, weight: .bold)).foregroundColor(Paper.ink).frame(width: 72)
             }
-            .buttonStyle(.plain).accessibilityLabel(chore.title).accessibilityValue(done ? "끝냄" : "할 일")
-            Button { town.help(.remove(chore.id)) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).contentShape(Rectangle()) }
-                .buttonStyle(.plain).foregroundColor(Paper.rule).accessibilityLabel("\(chore.title) 지우기")
+            .frame(width: 72, height: 20).cornerRadius(3)
+            .accessibilityElement().accessibilityLabel("다음 차례, 자재 \(cost)개 중 \(have)개")
         }
-        .frame(height: 22)
     }
 
     /// A little wooden stamp of a button.

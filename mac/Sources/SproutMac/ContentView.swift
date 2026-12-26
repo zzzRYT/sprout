@@ -91,18 +91,21 @@ struct TownTab: View {
                 SpeedControls(town: town)
             }
             Text(isDemo ? "예시 마을은 내 화면과 연결되지 않아요. 지어낸 캡처로만 자라요."
-                        : "주민을 돕거나 할 일을 마치고, 활동 감지를 켠 채 복사·붙여넣기를 하면 자재가 모여요. 자재로 주민의 부탁을 들어주면 그 주민이 집을 지어요. 빈자리가 있으면 캡처할 때 자재 1개로 한 채를 지어요. 캡처에 담긴 내용과 색·크기·위치로 건물이 정해져요. 마을에는 이 값만 남고 사진은 저장하지 않아요.")
+                        : "컴퓨터를 쓰는 만큼 자재가 모이고, 자재가 차면 주민이 알아서 지어요. 많이 하는 일에 따라 마을의 모습이 달라져요. 글을 많이 쓰면 공방이, 많이 읽으면 서점이 늘어요. 빈자리가 있으면 캡처할 때도 자재 1개로 한 채를 지어요. 캡처에 담긴 내용과 색·크기·위치로 건물이 정해지고, 사진은 저장하지 않아요.")
                 .foregroundStyle(.secondary)
             if !isDemo {
                 HStack {
                     Toggle("활동 감지", isOn: Binding(get: { model.tracking }, set: {
-                        if $0 { consent = true } else { model.tracking = false }
+                        if $0 { consent = true } else { model.track(false) }
                     }))
-                    .confirmationDialog("오늘의 작업 일지에 활동을 반영할까요?", isPresented: $consent) {
-                        Button("활동 감지 켜기") { model.tracking = true }
+                    .confirmationDialog("컴퓨터를 쓰는 만큼 마을이 자라게 할까요?", isPresented: $consent) {
+                        Button("활동 감지 켜기") { model.track(true) }
                         Button("취소", role: .cancel) {}
                     } message: {
-                        Text("업무 시간과 자리 비움, 캡처·복사·앱 전환 횟수, 휴지통에 늘어난 항목 수만 세어 이 Mac에 저장해요. 내용, 키 입력, 파일 이름, 앱 이름은 읽지 않아요. 휴지통은 전체 디스크 접근을 허용했을 때만 세고, 항목 하나마다 주민이 한 명 이사 와요. 다른 앱에서 붙여넣은 횟수는 알 수 없어요. 언제든 끌 수 있어요.")
+                        Text(ActivityConsent.text + " 휴지통은 전체 디스크 접근을 허용했을 때만 세고, 항목 하나마다 주민이 한 명 이사 와요. 다른 앱에서 붙여넣은 횟수는 알 수 없어요.")
+                    }
+                    if model.tracking && !model.trackingHands {
+                        Button("쓰기 · 누르기 · 읽기도 세기…") { consent = true }
                     }
                     if model.tracking && town.trashUnavailable {
                         Button("휴지통 집계 꺼짐 · 전체 디스크 접근 열기") {
@@ -130,6 +133,11 @@ struct TownTab: View {
             }
         }
     }
+}
+
+/// What is counted and what never is, before anything is.
+enum ActivityConsent {
+    static let text = "컴퓨터 앞에 있던 시간과 쉰 시간, 키보드 · 클릭 · 스크롤을 쓴 시간, 캡처 · 복사 · 앱 전환 횟수, 휴지통에 늘어난 항목 수만 세어 이 Mac에 저장해요. 어떤 키를 눌렀는지, 무엇을 쓰고 복사했는지, 파일과 앱의 이름은 읽지 않아요. 언제든 끌 수 있어요."
 }
 
 struct RegionPicker: View {

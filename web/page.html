@@ -17,13 +17,10 @@
   <button class="fold" id="board-fold" aria-expanded="true"><b class="title">마을 부탁판</b><span class="brief" id="board-brief"></span></button>
   <div class="sheet">
     <p class="tally"><i class="cargo"></i>자재 <b id="materials">0개</b><i class="bar"></i><i class="heart">♥</i>고마움 <b id="thanks">0</b><span id="next"></span></p>
-    <h2>이웃의 부탁<small id="feasting">들어주면 바로 지어요</small></h2>
+    <h2>이웃의 부탁<small id="feasting"></small></h2>
     <ul id="wishes"></ul>
     <h2>작은 손길<small>마을에서 말풍선을 눌러도 돼요</small></h2>
     <ul id="favors"></ul>
-    <h2>내 할 일<small>끝낼 때마다 자재 +5</small></h2>
-    <ul id="chores"></ul>
-    <form id="write"><input id="words" maxlength="80" placeholder="할 일을 적고 Enter" aria-label="할 일" autocomplete="off"><button class="stamp">적기</button></form>
     <p id="reply" role="status"></p>
   </div>
 </section>
@@ -32,6 +29,7 @@
   <button class="fold" id="journal-fold" aria-expanded="false"><b class="title">마을 소식</b><span class="brief" id="journal-brief"></span></button>
   <div class="sheet">
     <p class="tally"><i class="resident"></i>주민 <b id="population"></b><i class="bar"></i><i class="house"></i>주택 <b id="homes"></b><b id="shortage" class="alarm"></b></p>
+    <p id="today"></p>
     <p id="summary"></p>
     <p id="landmarks"></p>
     <p id="news"></p>
@@ -51,6 +49,7 @@
   <label>계절 <select id="season"><option value="calendar">날짜 따라<option value="spring">봄<option value="summer">여름<option value="autumn">가을<option value="winter">겨울<option value="off">계절 없음</select></label>
   <label>날씨 <select id="weather"><option value="auto">자동<option value="clear">맑음<option value="rain">비<option value="snow">눈</select></label>
   <label>움직임 <input type="checkbox" id="motion"></label>
+  <label id="detect-row" hidden>활동 감지 <input type="checkbox" id="detect"></label>
   <label id="land-row" hidden>지역 <select id="land"></select></label>
   <button id="export">마을을 파일로 저장</button>
   <button id="import">저장한 마을 열기</button>

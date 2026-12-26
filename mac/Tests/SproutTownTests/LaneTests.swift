@@ -167,9 +167,11 @@ final class LaneTests: XCTestCase {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
         let model = TownModel(url: url) { town(TownState.limit) }
-        var left = model.state.vacancies
-        for _ in 0...left { model.record(.material, at: Date()) }
-        while left > 0 { XCTAssertNotNil(model.capture(shots(1)[0], arrivingAfter: 0)); left -= 1 }
+        while model.state.vacancies > 0 {
+            model.record([.material], at: Date())
+            XCTAssertNotNil(model.capture(shots(1)[0], arrivingAfter: 0))
+        }
+        model.record([.material], at: Date())
         let accepted = model.state.accepted
         XCTAssertNil(model.capture(shots(1)[0], arrivingAfter: 0))
         XCTAssertEqual(model.state.accepted, accepted + 1)
@@ -323,8 +325,8 @@ final class JournalTests: XCTestCase {
     }
 
     func testSamplesCountOnlyDifferencesAndSkipSleep() {
-        func sample(_ at: TimeInterval, idle: TimeInterval = 0, trash: Int? = 5, board: Int = 1) -> ActivitySample {
-            ActivitySample(time: epoch + at, idle: idle, trash: trash, board: board)
+        func sample(_ at: TimeInterval, idle: TimeInterval = 0, trash: Int? = 5, board: Int = 1, hands: Hands? = nil) -> ActivitySample {
+            ActivitySample(time: epoch + at, idle: idle, trash: trash, board: board, hands: hands)
         }
         func text(_ next: ActivitySample, _ previous: ActivitySample) -> String { "\(next.changes(since: previous))" }
         let start = sample(0)
@@ -336,6 +338,14 @@ final class JournalTests: XCTestCase {
         for (old, new) in [(5, 0), (nil, 9), (5, nil)] as [(Int?, Int?)] {
             XCTAssertEqual(text(sample(2, trash: new), sample(0, trash: old)), "\([TownState.Activity.work(2)])")
         }
+        // How often a key went down between two looks makes no difference, and nothing is told of it.
+        let still = sample(0, hands: Hands())
+        for (hands, habits) in [(Hands(), [.watching]), (Hands(keys: 1), [.typing]), (Hands(keys: 60), [.typing]),
+                                (Hands(keys: 1, buttons: 2, wheel: 3), [.typing, .pressing, .reading])] as [(Hands, [Habit])] {
+            XCTAssertEqual(text(sample(2, hands: hands), still), "\([TownState.Activity.work(2)] + habits.map { .hands($0, 2) })")
+        }
+        XCTAssertEqual(text(sample(2, idle: ActivitySample.pause, hands: Hands(keys: 1)), still), "\([TownState.Activity.rest(2)])")
+        XCTAssertEqual(text(sample(2, hands: Hands(keys: 9)), start), "\([TownState.Activity.work(2)])", "just agreed to")
         XCTAssertTrue(sample(3600, trash: 50, board: 9).changes(since: start).isEmpty, "slept in between")
         XCTAssertTrue(sample(-5).changes(since: start).isEmpty, "the clock was set back")
     }
@@ -358,6 +368,31 @@ final class JournalTests: XCTestCase {
         XCTAssertFalse(model.trashUnavailable)
         XCTAssertTrue(model.resting)
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(TownState.load(from: url)?.journal?.rest), 28)
+    }
+
+    /// The first five minutes away count as work, but five minutes away are a break all the same, welcomed on the return.
+    @MainActor
+    func testAFiveMinuteBreakIsNoticed() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let model = TownModel(url: url) { town(1) }, monitor = ActivityMonitor(town: model)
+        var at = Calendar.current.startOfDay(for: Date())
+        func spend(_ minutes: Double, away: Bool = false, asleep: Bool = false) -> Int {
+            for second in stride(from: 2.0, through: minutes * 60, by: 2) {
+                at += 2
+                monitor.take(ActivitySample(time: at, idle: asleep ? .infinity : away ? second : 0, trash: nil, board: 0))
+            }
+            return model.state.journal?.breaks ?? 0
+        }
+        XCTAssertEqual(spend(26), 0)
+        XCTAssertEqual(spend(4.8, away: true), 0)
+        XCTAssertEqual(spend(1), 0, "hardly away")
+        XCTAssertEqual(spend(0.2, asleep: true), 0)
+        XCTAssertEqual(spend(1), 0, "the display was off for a moment")
+        XCTAssertEqual(spend(5.8, away: true), 0, "not back yet")
+        XCTAssertEqual(spend(1), 1)
+        XCTAssertEqual(spend(6, away: true), 1)
+        XCTAssertEqual(spend(1), 1, "hardly at work since")
     }
 
     func testCountsAFolderWithoutListingIt() throws {
