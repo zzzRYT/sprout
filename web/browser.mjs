@@ -14,6 +14,7 @@ const [folder, driver, capabilities] = {
   edge: ['EDGEWEBDRIVER', 'msedgedriver', { browserName: 'MicrosoftEdge', 'ms:edgeOptions': chromium }],
   firefox: ['GECKOWEBDRIVER', 'geckodriver', { browserName: 'firefox', 'moz:firefoxOptions': { args: ['-headless', '--width=' + size[0], '--height=' + size[1]], ...binary && { binary } } }],
 }[name];
+const cdp = { chrome: '/goog/cdp/execute', edge: '/ms/cdp/execute' }[name];
 const port = 9500 + process.pid % 400, dist = new URL('dist/', import.meta.url), page = new URL('sprout.html', dist).href;
 const child = spawn(join(process.env[folder] || '', driver), ['--port=' + port], { stdio: 'ignore' });
 let session = '';
@@ -52,29 +53,41 @@ try {
   await picture('start');
   await click('#card-buttons .main');
   await until(`${text('card-title')}.includes('자라요')`);
-  await click('#card-buttons .main');
-
-  // Chores pay for what a resident wishes. Shops cost up to 16, a chore brings 5.
-  for (let i = 1; i <= 4; i++) {
-    await type('#words', `빨래 ${i}\uE007`);
-    await until(`document.querySelector('#chores label')?.textContent === '빨래 ${i}'`);
-    await click('#chores input');
-    await until(`${text('materials')} === '${i * 5}개'`);
+  // Edge and Chrome can tell whether someone is at the computer, if they may.
+  if (cdp) {
+    await call('POST', '/permissions', { descriptor: { name: 'idle-detection' }, state: 'granted' });
+    await call('POST', cdp, { cmd: 'Emulation.setIdleOverride', params: { isUserActive: true, isScreenUnlocked: true } });
   }
-  await click('#wishes .stamp:enabled');
-  await until(`${text('reply')}.includes('고마워요') && ${text('thanks')} === '6'`);
-  await until(`${text('summary')}.includes('공사 중 1곳')`);
+  await click('#card-buttons .main');
+  if (cdp) await until(`document.getElementById('detect').checked`);
+
+  // The time beside the town pays for what a resident wishes, and nobody has to press anything for it. Half a minute really
+  // passes; the rest of a morning's work is written into the saved town.
+  await until(`JSON.parse(localStorage.getItem('sprout.town')).journal?.seconds >= 25`, 60);
+  await click('#wishes li:last-child .stamp');
+  await until(`${text('reply')}.includes('부탁부터')`);
+  await run(`(() => { const t = JSON.parse(localStorage.getItem('sprout.town')); const w = t.helper.wishes[0]; t.stock = w.kind === 'cottage' ? 5 : [8, 12, 16][w.tier]; t.helper.streak = 1500; localStorage.setItem('sprout.town', JSON.stringify(t)); })()`);
+  await call('POST', '/refresh', {});
+  await until(`${text('reply')}.includes('고마워요') && ${text('thanks')} === '2'`);
+  await until(`${text('summary')}.includes('공사 중 1곳') && /^오늘 함께한 시간/.test(${text('today')})`);
+
+  // Whoever touched nothing for five minutes was on a break, and is welcomed back.
+  if (cdp) {
+    await until(`document.getElementById('detect').checked`);
+    for (const isUserActive of [false, true]) { await call('POST', cdp, { cmd: 'Emulation.setIdleOverride', params: { isUserActive, isScreenUnlocked: true } }); await sleep(1500); }
+    await until(`${text('today')}.includes('쉬고 돌아오기 1번')`, 60);
+  }
 
   // It is all there after closing the page.
   await call('POST', '/refresh', {});
-  await until(`${text('thanks')} === '6' && ${text('summary')}.includes('공사 중 1곳') && ${colours} > 20`);
+  await until(`${text('thanks')} === '2' && ${text('summary')}.includes('공사 중 1곳') && ${colours} > 20`);
   await picture('town');
 
   // A second window takes over; the first one stops writing.
   const [first] = await call('GET', '/window/handles'), second = (await call('POST', '/window/new', { type: 'tab' })).handle;
   await call('POST', '/window', { handle: second });
   await call('POST', '/url', { url: page });
-  await until(`${text('thanks')} === '6'`);
+  await until(`${text('thanks')} === '2'`);
   await call('POST', '/window', { handle: first });
   await until(`${text('card-title')}.includes('다른 창')`);
   await call('POST', '/window', { handle: second });
@@ -86,7 +99,7 @@ try {
   writeFileSync(file, '{"key":"oops"}');
   await type('#file', file);
   await until(`${text('notice')}.includes('아니에요')`);
-  assert.equal(await run(text('thanks')), '6');
+  assert.equal(await run(text('thanks')), '2');
   writeFileSync(file, JSON.stringify(full));
   await type('#file', file);
   await until(`${text('thanks')} === '${full.helper.thanks}'`);
@@ -107,7 +120,7 @@ try {
   await click('#settings-open');
   const [rate, cost] = (await run('document.documentElement.dataset.pace')).split(' ').map(Number);
   await click('#undo-import');
-  await until(`${text('thanks')} === '6'`);
+  await until(`${text('thanks')} === '2'`);
   await click('#settings-open');
 
   // Everything over the town can go away and come back.

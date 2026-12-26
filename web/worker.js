@@ -30,6 +30,7 @@
     const before = milestones(), works = T.monuments(town).length, done = T.monuments(town).filter(m => m.end <= town.clock).length, now = wall();
     const newDay = town.journal ? T.record(town, now) : false;
     T.tick(town, now);
+    for (let answer; (answer = T.grow(town, T.handoff));) say(answer);
     deliveries = deliveries.filter(d => town.clock - d.start <= 10 || !town.buildings[d.target].done);
     if (!newDay && milestones() === before) return;
     const all = T.monuments(town), last = all.at(-1);
@@ -38,6 +39,26 @@
     }
     save();
   }
+
+  function say(answer) {
+    if (answer.building != null) deliveries.push({ start: town.clock, count: 3, target: answer.building });
+    reply = answer.text + (answer.materials ? `  자재 ${answer.materials > 0 ? '+' : '–'}${Math.abs(answer.materials)}` : '');
+  }
+
+  // The time the user spends beside the town is all that makes it grow here. With the browser's leave (IdleDetector: Edge and
+  // Chrome) that is the time at the computer, whatever window is in front; without it, the time the town is in sight.
+  let seen = true, detector = null, stopper = null, since = wall();
+  const present = () => detector ? detector.userState === 'active' && detector.screenState === 'unlocked' : seen;
+  function live(idle = 0) {
+    const now = wall(), elapsed = now - since;
+    since = now;
+    // A computer that slept in between was not worked at.
+    if (!town || !town.built || !(present() || idle) || !(elapsed > 0 && elapsed < 90)) return;
+    T.work(town, elapsed, now, idle);
+    tick();
+    save();
+  }
+  self.setInterval(() => live(), 30000);
 
   function save() {
     self.postMessage({ type: 'save', text: T.save(town) });
@@ -53,7 +74,8 @@
     const cottages = standing.filter(b => b.done && b.design.kind === 'cottage').length, done = standing.filter(b => b.done).length;
     const notes = {
       board: T.board(town), first: !first ? 'none' : first.done || town.built ? 'done' : 'building', reply, news, speed: T.speed(town),
-      population: town.population, homes: T.homes(town), shortage: T.shortage(town), helped: town.journal?.helped ?? 0,
+      population: town.population, homes: T.homes(town), shortage: T.shortage(town), seconds: town.journal?.seconds ?? 0, breaks: town.journal?.breaks ?? 0,
+      gathered: town.journal?.gathered ?? 0, detecting: !!detector,
       occupied: T.occupied(town), limit: T.LIMIT, cottages, shops: done - cottages, works: standing.length - done, queued: town.buildings.length - planned,
       landmarks: T.monuments(town).filter(m => m.land === here && m.demolition == null).map(m => T.landmarkName(m) + (m.end > town.clock ? ' (공사 중)' : '')),
       land: here, lands: T.openLands(town),
@@ -88,11 +110,24 @@
     land({ land }) { tick(); if (T.select(town, land)) save(); },
     help({ help }) {
       tick();
-      const answer = T.help(town, help, wall(), T.handoff);
+      const answer = T.help(town, help, wall());
       if (!answer) return tell(true);
-      if (answer.building != null) deliveries.push({ start: town.clock, count: 3, target: answer.building });
-      reply = answer.text + (answer.materials ? `  자재 ${answer.materials > 0 ? '+' : '–'}${Math.abs(answer.materials)}` : '');
+      say(answer);
       save();
+    },
+    seen({ on }) { live(); seen = on; },
+    /// Told only whether someone is at the computer and whether it is locked, five minutes after the last touch.
+    async detect({ on }) {
+      live();
+      stopper?.abort();
+      stopper = detector = null;
+      if (on) {
+        const next = new self.IdleDetector(), stop = new AbortController();
+        stopper = stop;
+        next.onchange = () => { if (next.userState === 'idle' && next.screenState === 'unlocked') live(300); else since = wall(); };
+        try { await next.start({ threshold: 300000, signal: stop.signal }); if (stopper === stop) detector = next; } catch { self.postMessage({ type: 'undetected' }); }
+      }
+      tell(true);
     },
     edit(message) { editing = message.on; highlight = 0; },
     demolish({ serial, ordered }) {

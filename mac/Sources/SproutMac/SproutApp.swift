@@ -38,11 +38,17 @@ final class AppModel: ObservableObject {
     }
 
     private lazy var activities = ActivityMonitor(town: mine)
-    @Published var tracking = UserDefaults.standard.bool(forKey: "trackTownActivity") {
-        didSet {
-            UserDefaults.standard.set(tracking, forKey: "trackTownActivity")
-            activities.enable(tracking)
-        }
+    @Published private(set) var tracking = UserDefaults.standard.bool(forKey: "trackTownActivity")
+    /// Typing, clicks and scrolling came later: whoever agreed to the first counts is asked again before these begin.
+    @Published private(set) var trackingHands = UserDefaults.standard.bool(forKey: "trackTownHands")
+
+    /// Only `ActivityConsent` and the first lesson turn it on, right below the words that say what is counted.
+    func track(_ on: Bool) {
+        tracking = on
+        trackingHands = on
+        UserDefaults.standard.set(on, forKey: "trackTownActivity")
+        UserDefaults.standard.set(on, forKey: "trackTownHands")
+        activities.enable(on, hands: on)
     }
     /// Every resident on the streets, or a crowd of at most 48.
     @Published var showEveryone = UserDefaults.standard.bool(forKey: "showAllResidents") {
@@ -214,7 +220,7 @@ final class AppModel: ObservableObject {
             town.deskBoardOpen = UserDefaults.standard.bool(forKey: "boardOpen")
             town.boardToggled = { UserDefaults.standard.set($0, forKey: "boardOpen") }
         }
-        activities.enable(tracking)
+        activities.enable(tracking, hands: trackingHands)
         capture.didCapture = { [weak self] in self?.activities.event(.capture) }
         capture.onCapture = { [weak self] in self?.captured($0, arrivingAfter: $1) ?? 0 }
         capture.landing = { [weak self] serial, screen in
@@ -338,7 +344,8 @@ struct MenuContent: View {
     var body: some View {
         Button("마을 창 열기", action: openTown)
         Button("게임 창 열기") { model.play(model.wallpaperTown) }
-        HelpMenu(town: model.town(model.wallpaperTown), write: { model.play(model.wallpaperTown) })
+        HelpMenu(town: model.town(model.wallpaperTown))
+        if !model.needsTutorial && !model.trackingHands { Button("활동 감지 켜기…", action: openTown) }
         Text(model.wallpaperStatus)
         Divider()
         CaptureMenu(capture: model.capture)
@@ -355,7 +362,6 @@ struct MenuContent: View {
 /// The residents' board as menu items, so the town can be helped without opening a window.
 struct HelpMenu: View {
     @ObservedObject var town: TownModel
-    let write: () -> Void
 
     var body: some View {
         let board = town.state.board
@@ -365,12 +371,9 @@ struct HelpMenu: View {
             }
             Section("이웃의 부탁") {
                 ForEach(board.wishes) { wish in
-                    Button("\(wish.who ?? ""): \(wish.text)  (\(wish.missing ?? "자재 \(wish.cost)개"))") { town.help(.grant(wish.id)) }.disabled(wish.missing != nil)
+                    let state = wish.id == board.current ? "모으는 중 \(board.materials)/\(wish.cost)" : wish.crowded ? "빈자리가 없어요" : "먼저 들어주기, 자재 \(wish.cost)개"
+                    Button("\(wish.who ?? ""): \(wish.text)  (\(state))") { town.help(.prefer(wish.id)) }.disabled(wish.crowded || wish.id == board.current)
                 }
-            }
-            Section("내 할 일 끝내기") {
-                ForEach(board.chores.filter { $0.done == nil }) { chore in Button(chore.title) { town.help(.finish(chore.id)) } }
-                Button("할 일 적기…", action: write)
             }
         }
     }

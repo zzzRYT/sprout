@@ -10,14 +10,24 @@ public struct Journal: Codable, Equatable {
     /// Time away from the keyboard and mouse.
     public fileprivate(set) var rest: TimeInterval = 0
     public fileprivate(set) var captures = 0
-    /// Times the user helped the town. Absent in older saves.
-    public internal(set) var helped: Int?
+    /// Small favors done by hand. Like the rest below, absent in older saves.
+    public fileprivate(set) var helped: Int?
+    /// Seconds and times by `Habit`, breaks the user came back from, and materials all of it brought.
+    fileprivate var habits: [Double]?
+    public fileprivate(set) var breaks: Int?
+    public fileprivate(set) var gathered: Int?
+    public func amount(of habit: Habit) -> Double { habits?[habit.rawValue] ?? 0 }
     public var ripeness: Double { min(seconds / 28800, 1) }
 }
 
 extension TownState {
     public enum Activity {
-        case work(TimeInterval), rest(TimeInterval), arrivals(Int), material, switched, capture
+        /// `alone` where only the time is known and nothing the hands did in it. `idle` since the last touch: the first
+        /// minutes away still count as work, but the break began with them.
+        case work(TimeInterval, alone: Bool = false, idle: TimeInterval = 0)
+        case rest(TimeInterval), arrivals(Int), material, switched, capture
+        /// Seconds of the work spent this way.
+        case hands(Habit, TimeInterval)
         /// The user helped, and won this many materials by it.
         case helped(Int)
     }
@@ -29,14 +39,26 @@ extension TownState {
         if reset {
             stock = materials
             journal = Journal(day: day)
-            helper?.chores.removeAll { $0.done != nil }
         }
         // Only the part of an interval that lies within today.
         func today(_ elapsed: TimeInterval) -> TimeInterval {
             elapsed.isFinite ? min(max(0, elapsed), date.timeIntervalSince(calendar.startOfDay(for: date))) : 0
         }
         switch event {
-        case .work(let elapsed): journal?.seconds += today(elapsed)
+        case .work(let elapsed, let alone, let idle):
+            let worked = today(elapsed), began = date.addingTimeInterval(-max(worked, idle))
+            journal?.seconds += worked
+            meetHelper()
+            if let seen = helper!.seen, began.timeIntervalSince(seen) >= Rules.pause, helper!.streak ?? 0 >= Rules.streak {
+                helper!.streak = 0
+                let before = journal?.breaks ?? 0
+                journal?.breaks = before + 1
+                gather(Double(Rules.breakReward))
+            }
+            helper!.seen = date.addingTimeInterval(-idle)
+            helper!.streak = (helper!.streak ?? 0) + worked
+            gather(worked / (alone ? Rules.workAlone : Rules.work))
+        case .hands(let habit, let elapsed): spend(today(elapsed), on: habit)
         case .rest(let elapsed): journal?.rest += today(elapsed)
         case .arrivals(let count):
             guard count > 0 else { return reset }
@@ -46,16 +68,39 @@ extension TownState {
             startQueued(at: clock)
         case .capture: journal?.captures += 1
         case .material:
-            stock = materials + 1
             journal?.materials += 1
-        case .switched: journal?.switches += 1
+            spend(1, on: .carrying)
+        case .switched:
+            journal?.switches += 1
+            spend(1, on: .visiting)
         case .helped(let count):
-            stock = materials + count
             let before = journal?.helped ?? 0
             journal?.helped = before + 1
+            gather(Double(count))
         case nil: return reset
         }
         return true
+    }
+
+    private mutating func spend(_ amount: Double, on habit: Habit) {
+        let none = [Double](repeating: 0, count: Habit.allCases.count)
+        var today = journal?.habits ?? none, ever = helper?.habits ?? none
+        today[habit.rawValue] += amount
+        ever[habit.rawValue] += amount
+        journal?.habits = today
+        meetHelper()
+        helper!.habits = ever
+        gather(amount / habit.perMaterial)
+    }
+
+    /// Materials come whole; the part of the next one is kept.
+    private mutating func gather(_ share: Double) {
+        meetHelper()
+        let all = (helper!.spare ?? 0) + share, whole = all.rounded(.down)
+        helper!.spare = all - whole
+        stock = materials + Int(whole)
+        let before = journal?.gathered ?? 0
+        journal?.gathered = before + Int(whole)
     }
 
     /// Finished cottages, one resident each, in every land: residents belong to the whole town. Shops and landmarks house no one.
