@@ -22,7 +22,7 @@ jobs:
       - run: npm run test:scripts
 
   mac:
-    runs-on: macos-15
+    runs-on: macos-15-intel # the Apple silicon queue is often full, and a job not picked up in 15 minutes is cancelled
     steps:
       - uses: actions/checkout@v4
       - run: swift test --package-path mac
