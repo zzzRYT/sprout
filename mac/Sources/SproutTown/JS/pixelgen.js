@@ -744,19 +744,20 @@
     if (opt.sprites !== false) for (const s of scene.sprites) drawSprite(scene, rr, s);
     return F;
   }
-  function overlay(scene, rr, target) {
-    rr.target = target; for (const s of scene.sprites) drawSprite(scene, rr, s); rr.target = null;
+  // `foot` says for every pixel how far in front the sprites stand that are painted there already.
+  function overlay(scene, rr, target, foot = null) {
+    rr.target = target; rr.foot = foot; for (const s of scene.sprites) drawSprite(scene, rr, s); rr.target = rr.foot = null;
   }
   // Sprites that never move, as a flat list of pixels to paint under the moving ones. Each pixel keeps the depth that
   // hides it, so the list stays right while the buildings around it change.
   function fixedPixels(scene, rr, sprites) {
-    const at = [], limit = [], col = [], reach = new Float64Array(rr.W * rr.H).fill(-Infinity);
-    for (const s of sprites) drawSprite(scene, { ...rr, record: (i, top, c) => { at.push(i); limit.push(top); col.push(c); } }, s);
+    const at = [], limit = [], col = [], reach = new Float64Array(rr.W * rr.H).fill(-Infinity), foot = new Float32Array(rr.W * rr.H).fill(-Infinity);
+    for (const s of sprites) drawSprite(scene, { ...rr, record: (i, top, c) => { at.push(i); limit.push(top); col.push(c); foot[i] = s.x + s.y; } }, s);
     // A later pixel that shows wherever an earlier one does always covers it.
     const kept = [];
     for (let k = at.length - 1; k >= 0; k--) if (limit[k] > reach[at[k]]) { reach[at[k]] = limit[k]; kept.push(k); }
     kept.reverse();
-    return { at: Int32Array.from(kept, k => at[k]), limit: Float64Array.from(kept, k => limit[k]), col: Uint8Array.from(kept, k => col[k]) };
+    return { at: Int32Array.from(kept, k => at[k]), limit: Float64Array.from(kept, k => limit[k]), col: Uint8Array.from(kept, k => col[k]), foot };
   }
   function paintFixed({ at, limit, col }, { cls, depth }, target) {
     for (let k = 0; k < at.length; k++) {
@@ -835,12 +836,13 @@
     if (s.type === 'grid') {
       const g = cells(s.rows, s.map || SPRC), n = g.col.length, x0 = sx - (s.ax | 0), y0 = sy + (s.ay | 0);
       if (rr.record) { for (let k = 0; k < n; k++) put(x0 + g.x[k], y0 + g.y[k], g.col[k], s.ui); return; }
-      const dark = night && !(s.ui || s.lit), top = s.ui ? Infinity : dz + 0.5;
+      const dark = night && !(s.ui || s.lit), top = s.ui ? Infinity : dz + 0.5, foot = s.ui ? null : rr.foot, near = s.x + s.y;
       for (let k = 0; k < n; k++) {
         const px = x0 + g.x[k], py = y0 + g.y[k];
         if (px < 0 || py < 0 || px >= W || py >= H) continue;
         const i = py * W + px;
-        if (cls[i] === 2 && depth[i] > top + (s.upright ? sy - py : 0)) continue;
+        // Whatever is upright comes nearer with its height, and along a wall it hangs on (`slant`).
+        if (cls[i] === 2 && depth[i] > top + (s.upright ? sy - py : 0) + (s.slant ? s.slant * (px - sx) : 0) || foot && foot[i] > near) continue;
         out[i] = dark ? NIGHT[g.col[k]] : g.col[k];
       }
     } else if (s.type === 'puff') {

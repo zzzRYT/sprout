@@ -158,7 +158,9 @@
       P.backs(b.pieces); for (const p of b.pieces) { P.settle(p, k, tx, ty); p.home = it.id; }
       const put = s => { const [x, y] = go(s.x, s.y); return { ...s, x, y, spin: k }; }, spot = ([x, y, ...o]) => [...go(x, y), ...o];
       it.local = (x, y) => quarter(x - tx, y - ty, 4 - k & 3);
-      return it.body = { pieces: b.pieces, sprites: b.sprites.map(put), smoke: b.smoke.map(put), lights: b.lights.map(spot), shades: b.shades.map(spot), ground: b.ground };
+      it.body = { pieces: b.pieces, sprites: b.sprites.map(put), smoke: b.smoke.map(put), lights: b.lights.map(spot), shades: b.shades.map(spot), ground: b.ground };
+      for (const s of it.body.sprites) if (s.type === 'person') { s.stirs = ihash(s.who, it.id, 5) < .75; if (s.pose !== 'rest' && ihash(s.who, it.id, 6) < .55) s.path = path(it, s); }
+      return it.body;
     };
     /// Where the front of a building meets the street.
     T.front = it => { const [x, y] = [[it.W / 2, it.D + 1.6], [-1.6, it.D / 2], [it.W / 2, -1.6], [it.W + 1.6, it.D / 2]][it.k]; return [it.X + x, it.Y + y]; };
@@ -263,13 +265,55 @@
     };
 
     // ================================================================ who is out
-    /* The way somebody takes from their own door towards the square and home again, as steps of the streets. They keep to
-     * it for good, so where they are is a matter of the time alone. */
+    const AROUND = [[0, 1], [1, 0], [0, -1], [-1, 0]], WET = new Set([...P.RAMP.lake, ...P.RAMP.sky]);
+    // Dry ground of a place with nothing standing on it at the height of a knee.
+    function free(it, x, y) {
+      if (!(x > it.X + .5 && y > it.Y + .5 && x < it.X + it.W - .5 && y < it.Y + it.D - .5)) return false;
+      const { ground, pieces } = it.body; if (ground && WET.has(ground(...it.local(x, y), 0, 0))) return false;
+      return !pieces.some(({ P: p }) => { for (let i = 0; i < p.length; i += 4) if (p[i] * x + p[i + 1] * y + p[i + 2] * 2.5 > p[i + 3] + .5) return false; return true; });
+    }
+    // A few steps somebody in a place can take from where they stand, or nothing when it is too crowded.
+    function path(it, { who, x, y }) {
+      for (const long of [4, 2.5]) for (let i = 0; i < 6; i++) {
+        const a = (ihash(who, it.id, 7) + i / 6) * Math.PI * 2, dx = Math.cos(a), dy = Math.sin(a); let far = .5; while (far <= long && free(it, x + dx * far, y + dy * far)) far += .5;
+        if (far > long) return [dx * long, dy * long];
+      }
+      return null;
+    }
+    /// The way out of a place for somebody in it, round whatever stands there, a step at a time.
+    T.out = (it, x, y) => {
+      const { X, Y, W, D } = it, [nx, ny] = quarter(0, 1, it.k), way = [[x, y]], inside = (a, b) => a >= 0 && b >= 0 && a < W && b < D; let { far } = T.body(it);
+      if (!far) { // how many steps it is to the front from everywhere, worked out when the first one leaves
+        far = it.body.far = new Int16Array(W * D).fill(-1); let edge = [];
+        const reach = (list, a, b, n) => { const c = b * W + a; if (inside(a, b) && far[c] === -1) { far[c] = free(it, X + a + .5, Y + b + .5) ? n : -2; if (far[c] === n) list.push([a, b]); } };
+        for (let b = 0; b < D; b++) for (let a = 0; a < W; a++) if (!inside(a + nx, b + ny)) reach(edge, a, b, 0);
+        for (let n = 1; edge.length; n++) { const more = []; for (const [a, b] of edge) for (const [u, v] of AROUND) reach(more, a + u, b + v, n); edge = more; }
+      }
+      // From behind a counter to the nearest free ground first.
+      let at = null, gap = 1e9; for (let b = 0; b < D; b++) for (let a = 0; a < W; a++) { const g = Math.hypot(X + a + .5 - x, Y + b + .5 - y); if (far[b * W + a] >= 0 && g < gap) { gap = g; at = [a, b]; } }
+      if (!at) return way;
+      let [a, b] = at, on = [nx, ny]; way.push([X + a + .5, Y + b + .5]);
+      for (let n = far[b * W + a] - 1; n >= 0; n--) { const leads = ([u, v]) => inside(a + u, b + v) && far[(b + v) * W + a + u] === n; if (!leads(on)) on = AROUND.find(leads); a += on[0]; b += on[1]; way.push([X + a + .5, Y + b + .5]); }
+      return way;
+    };
+    /// The ways along the streets from a building to the doors nearest to it.
+    T.doors = it => {
+      if (it.doors && it.doors.log === log.length) return it.doors.ways;
+      const from = T.walk(it), step = new Map(from.map((n, i) => [n, i])), [x, y] = T.front(it), found = [];
+      for (const h of items.values()) {
+        if (h === it || h.design.sort !== 'house' || h.part < 1) continue; const [a, b] = T.front(h); if (Math.hypot(a - x, b - y) > 70) continue;
+        const way = T.walk(h), i = way.findIndex(n => step.has(n)); if (i >= 0) found.push({ way, i, j: step.get(way[i]) });
+      }
+      const ways = found.sort((a, b) => a.i + a.j - b.i - b.j).slice(0, 6).map(({ way, i, j }) => from.slice(0, j + 1).concat(way.slice(0, i).reverse()));
+      it.doors = { log: log.length, ways: ways.length ? ways : [from] }; return it.doors.ways;
+    };
+    /* The way somebody takes from their own door towards the square, as steps of the streets. They keep to it for good. */
     T.walk = it => {
       if (it.way) return it.way;
-      const [x, y] = T.front(it); let n = null, gap = 14;
+      const [x, y] = T.front(it), [nx, ny] = quarter(0, 1.6, it.k); let n = null, gap = 14;
       for (let j = -12; j <= 12; j++) for (let i = -12; i <= 12; i++) { const m = L.byPlace.get(Math.round(x + i) + ',' + Math.round(y + j)), g = Math.hypot(i, j); if (m && m.open && g < gap) { gap = g; n = m; } }
-      const way = [], long = 24 + ihash(it.id, 5, seed & 255) * 90; for (; n && way.length < long; n = n.back) way.push(n);
+      const way = [], long = 24 + ihash(it.id, 5, seed & 255) * 90, steps = n ? Math.ceil(Math.hypot(n.x - x + nx, n.y - y + ny)) : 0; for (let i = 0; i < steps; i++) way.push({ x: x - nx + (n.x - x + nx) * i / steps, y: y - ny + (n.y - y + ny) * i / steps, h: 0 });
+      for (; n && way.length < long; n = n.back) way.push(n);
       return it.way = way;
     };
     return T;

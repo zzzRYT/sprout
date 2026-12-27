@@ -110,6 +110,35 @@ test('every place stays inside the part of the picture that is redrawn with it',
   assert.equal(forms, 46);
 });
 
+test('people go home little by little when nobody is there, then the lights go out, and all of it comes back', () => {
+  const v = Village.open(null, { key: key(3) }), real = world.Folk.person, lamps = [P.C('glow', 2), P.C('glow', 3)]; for (let i = 0; i < 4; i++) v.example();
+  let about, now = 1e6; world.Folk.person = (id, x, y, o) => { (about[id] ||= []).push([x, y]); return real(id, x, y, o); };
+  try {
+    const view = Sprout.View(v), look = (resting, reduce = false) => { about = {}; const b = view.frame({ w: 700, h: 460, cam: { q: 0, x: 0, y: 0 }, now, dusk: true, reduce, resting, busy: !resting, climate: null, ripe: 0, select: 0, plan: null, budget: 0 }); return { people: Object.values(about).flat().length, lit: b.reduce((n, c) => n + lamps.includes(c), 0) }; };
+    const pass = (seconds, resting) => {
+      let seen, was = {}; for (const end = now + seconds; now < end;) { now += .1; seen = look(resting); for (const id in about) if (about[id].length === 1 && was[id]?.length === 1) assert.ok(Math.hypot(about[id][0][0] - was[id][0][0], about[id][0][1] - was[id][0][1]) < 1.5, 'nobody jumps'); was = about; }
+      return seen;
+    };
+    const busy = pass(5, false), soon = pass(40, true), gone = pass(80, true), early = pass(12, false), back = pass(80, false);
+    assert.ok(busy.people > 25 && soon.people < busy.people && soon.people > 0, 'one after the other'); assert.equal(gone.people, 0);
+    assert.ok(soon.lit > busy.lit * .7 && gone.lit < busy.lit / 3, 'the lights go out last'); assert.ok(early.lit > gone.lit && early.people === 0, 'and come on first'); assert.ok(back.people > busy.people * .7 && back.lit > busy.lit * .9);
+    // The display slept meanwhile, and nothing was drawn.
+    view.rest(true, now); now += 3600; view.rest(false, now); assert.equal(look(false).people, 0); assert.ok(pass(90, false).people > busy.people * .7);
+    // Without motion they are simply here or there.
+    assert.equal(look(true, true).people, 0); assert.ok(look(false, true).people > 0);
+  } finally { world.Folk.person = real; }
+});
+
+test('the sails of a mill lie along its wall from every corner', () => {
+  const { turned } = world.House.sails(8);
+  for (let q = 0; q < 4; q++) {
+    // One step along the wall, on the screen.
+    const [a, b] = P.quarter(1, 0, q), slope = (a + b) / (2 * (a - b)), { frames, ax, ay, slant } = turned(q);
+    for (const px of [-12, 12]) assert.equal(frames[0][ay + Math.round(px * slope)][ax + px], 'k', `corner ${q}`);
+    assert.equal(Math.sign(slant), Math.sign(slope));
+  }
+});
+
 test('a picture that was moved, zoomed and built on is the picture drawn anew', () => {
   const v = Village.open(null, { key: key(3) });
   for (let i = 0; i < 2; i++) v.example();

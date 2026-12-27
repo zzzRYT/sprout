@@ -142,7 +142,7 @@
       if (on) {
         const next = new self.IdleDetector(), stop = new AbortController();
         stopper = stop;
-        next.onchange = () => { if (next.userState === 'idle' && next.screenState === 'unlocked') live(300); else since = wall(); };
+        next.onchange = () => { if (next.userState === 'idle' && next.screenState === 'unlocked') live(300); else since = wall(); if (view) view.rest(!present(), wall()); };
         try { await next.start({ threshold: 300000, signal: stop.signal }); if (stopper === stop) detector = next; } catch { self.postMessage({ type: 'undetected' }); }
       }
       tell(true);
@@ -207,8 +207,8 @@
       tell();
       if (now - touched > 0.5) { const text = JSON.stringify(cam); if (text !== kept) { kept = text; self.postMessage({ type: 'save', name: 'camera', text }); } }
       if (!baking) pace(performance.now() - began + spent);
-      // A picture that is being moved or drawn, or a building going up, runs smoothly; the town at rest at half that.
-      const rate = view.baking || now - touched < 0.5 ? 60 : reduce ? 1 : Math.min(view.rising ? 60 : 30, limit);
+      // A picture that is being moved or drawn, or a building going up, runs smoothly. Nobody in the town at rest is faster than about fifteen of its pixels a second.
+      const rate = view.baking || now - touched < 0.5 ? 60 : reduce ? 1 : Math.min(view.rising ? 60 : 20, limit);
       self.postMessage({ type: 'frame', w, h, scale, rate, cost: cost * 1000, pixels: pixels.buffer }, [pixels.buffer]);
     },
   };

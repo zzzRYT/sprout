@@ -174,8 +174,8 @@
 
     // ---------------------------------------------------------------- small things
     let someone = seed % 97;
-    // Whoever draws the town dresses them for the weather, and moves the water and the smoke.
-    const person = (x, y, pose) => put({ type: 'person', who: someone += 7, x, y, z: 0, pose: pose ?? r.int(0, 3), left: r.chance(.5), back: r.chance(.25) });
+    // Whoever draws the town dresses them for the weather and moves them, the water and the smoke.
+    const person = (x, y, pose) => put({ type: 'person', who: someone += 7, x, y, z: 0, pose: pose ?? (r.int(0, 3) & 2), left: r.chance(.5), back: r.chance(.25) });
     const crowd = (n, spots) => range(n > 4 ? Math.round(n * .7) : n).forEach(() => { const [x, y] = typeof spots === 'function' ? spots() : r.pick(spots); person(x + r.f() * 1.6 - .8, y + r.f() * 1.6 - .8); });
     function lamp(x, y) {
       put({ type: 'grid', x, y, z: 0, ax: 2, lamp: 1, rows: ['..k..', '.kkk.', 'kgygk', 'kgygk', '.kkk.', '..i..', '..i..', '..i..', '..i..', '..i..', '.iki.'], map: { k: ['ink', 1], i: ['ink', 2], g: ['ochre', 3], y: ['cream', 4] }, dusk: { g: ['glow', 2], y: ['glow', 3] } }); lights.push([x + X, y + Y, 0, 9]);

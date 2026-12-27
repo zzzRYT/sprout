@@ -38,9 +38,15 @@
   }
   const byDepth = (a, b) => a.x + a.y - b.x - b.y;
 
+  // Steps of the streets as somebody walks them: on the right-hand side, cutting the corners a little.
+  const lane = way => way.map((m, k) => { const n = way[Math.min(way.length - 1, k + 1)], o = way[Math.max(0, k - 1)]; return [m.x - Math.sign(n.y - o.y) * m.h * .45, m.y + Math.sign(n.x - o.x) * m.h * .45]; });
+  // Where somebody is `at` steps along a way, and where they look.
+  function along(way, at) { const a = Math.max(0, Math.min(way.length - 2, Math.floor(at))), [x, y] = way[a], [u, v] = way[a + 1] || way[a]; return [x + (u - x) * (at - a), y + (v - y) * (at - a), u - x, v - y]; }
+  const even = way => way.flatMap(([x, y], i) => { const [u, v] = way[i + 1] || [x, y], n = Math.max(1, Math.ceil(Math.hypot(u - x, v - y) - .01)); return Array.from({ length: n }, (_, k) => [x + (u - x) * k / n, y + (v - y) * k / n]); });
+
   /* What moves in a building: sails, water, smoke. `t` is seconds. */
   function live(out, s, t, dark) {
-    if (s.frames) return out.push({ ...s, rows: s.frames[Math.floor(t * 8 / s.rate) % s.frames.length] });
+    if (s.frames) return out.push({ ...s, rows: s.frames[Math.floor((t + (s.phase || 0)) * 8 / s.rate) % s.frames.length] });
     if (s.type === 'jet') for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, u = (t * 1.05 + i * .39) % 1; out.push({ type: 'px', x: s.x + Math.cos(a) * 2.6 * u, y: s.y + Math.sin(a) * 2.6 * u, z: s.z + u * (8 - 17 * u), col: C('sky', i % 2 + 2), bias: 4 }); }
     else if (s.type === 'steam') for (let i = 0; i < 6; i++) { const p = (t * .16 + i / 6) % 1, g = s.big; out.push({ type: 'puff', x: s.x + p * p * 4 * g, y: s.y - p * p * 4 * g, z: s.z + 2 + p * 20 * g, r: (1.4 + p * 3.2) * g, a: p > .7 ? 1 - (p - .7) * 2.6 : 1, c: s.dark ? C('shingle', 2) : C('cream', 4), c2: s.dark ? C('shingle', 1) : C('pale', 3), bias: 6 }); }
     else for (let k = 0; k < 3; k++) { // the smoke of a hearth
@@ -68,14 +74,15 @@
   // ================================================================== one view
   const LAYERS = ['out', 'depth', 'pid', 'bid', 'cls', 'emit', 'ghost', 'up', 'dim', 'final'];
   function View(village) {
-    let pic = null, next = null, seen = null, strolled = null, out = null, top = null; // `top`: the newest building this view knows
+    let pic = null, next = null, seen = null, out = null, top = null; // `top`: the newest building this view knows
+    let wake = 1, mood = null, first = 0, lapse = false; const walks = new Map(), trips = new WeakMap(); // who is out: see below
     const V = {};
 
     // A picture is the town from one corner, by day or by night: only a change of those needs a whole new one.
     const newest = T => { let id = 0; for (const k of T.items.keys()) if (k > id) id = k; return id; };
     function begin(o, key) {
       if (top === null) top = newest(village.town);
-      const sc = new P.Scene(o.w, o.h, 0, 0), T = village.town, p = { key, T, sc, q: o.cam.q, bodies: new Map(), boxes: new Map(), log: T.log.length, todo: [], movers: [], loose: null, list: null, worn: new Map(), still: null, water: null, eaves: null, dress: '', band: null, moved: -1 };
+      const sc = new P.Scene(o.w, o.h, 0, 0), T = village.town, p = { key, T, sc, q: o.cam.q, bodies: new Map(), boxes: new Map(), log: T.log.length, todo: [], movers: [], folk: [], loose: null, list: null, worn: new Map(), still: null, water: null, eaves: null, dress: '', band: null, moved: -1 };
       sc.turn = o.cam.q; sc.time = o.dusk ? 'dusk' : 'day'; sc.ground = (x, y, px, py) => T.ground(x, y, px - sc.ox, py - sc.oy);
       sc.within = (x0, y0, x1, y1) => { const some = []; for (const b of p.bodies.values()) { const r = b.box; if (r[2] >= x0 && r[0] <= x1 && r[3] >= y0 && r[1] <= y1) for (const x of b.pieces) some.push(x); } return some; };
       [sc.ox, sc.oy] = middle(p, o); p.rr = P.render(sc, { region: [0, 0, 0, 0] }); P.post(sc, p.rr, { region: [0, 0, 0, 0], sprites: false });
@@ -114,10 +121,10 @@
         const body = T.body(it), b = { it, body, box, pieces: copy(body.pieces, p.q), shown: it.id > top ? 0 : it.part, site: null }; bodies.set(it.id, b); changed = true; if (b.shown < 1) fence(p, b); // one that began and ended since the last look still goes up before the eye
       }
       if (!changed) return;
-      p.loose ||= p.T.loose(); p.list = null; p.movers = []; const shades = p.loose.shades.slice(), lights = p.loose.lights.slice();
+      p.loose ||= p.T.loose(); p.list = null; p.movers = []; p.folk = []; const shades = p.loose.shades.slice(), lights = p.loose.lights.slice();
       for (const b of bodies.values()) if (!b.site) {
         shades.push(...b.body.shades); lights.push(...b.body.lights);
-        for (const s of b.body.sprites) if (moves(s)) p.movers.push(stand(s, p.q));
+        for (const s of b.body.sprites) if (s.type === 'person') p.folk.push([b.it, s]); else if (moves(s)) p.movers.push(stand(s, p.q));
         b.body.smoke.forEach((s, k) => { if (s.dark || ihash(b.it.id, 17, k) < (s.home ? .4 : .2)) p.movers.push(Object.assign(stand(s, p.q), { phase: ihash(b.it.id, k, 2) })); });
       }
       sc.lights = lights.map(([x, y, z, r]) => [...quarter(x, y, p.q), z, r]); p.shades = shades.map(s => cast(s, p.q));
@@ -125,7 +132,7 @@
     // Everything that never moves, as it looks from here in this season.
     function standing(p, o) {
       if (p.list) return p.list;
-      const { sc } = p, all = p.loose.sprites.slice(); for (const b of p.bodies.values()) if (!b.site) for (const s of b.body.sprites) if (!moves(s)) all.push(s);
+      const { sc } = p, all = p.loose.sprites.slice(); for (const b of p.bodies.values()) if (!b.site) for (const s of b.body.sprites) if (!moves(s) && s.type !== 'person') all.push(s);
       const list = all.map(s => { let as = p.worn.get(s); if (!as) p.worn.set(s, as = kept(dressed(stand(s, p.q, o.dusk), sc))); return as; }); if (sc.climate) list.push(...W.decor(sc, p.loose.sprites.filter(s => s.lamp).map(s => stand(s, p.q))));
       p.still = null; return p.list = list.sort(byDepth);
     }
@@ -200,11 +207,12 @@
       });
       const r = shown(p, [Math.floor(box[0] - 4), Math.floor(box[1] - 4), Math.ceil(box[2] + 4), Math.ceil(box[3] + 4)]); if (!empty(r)) draw(p, r);
       if (b.shown >= 1 && t - site.born[groups.length - 1] >= POP && !groups.some(g => g[0].anim)) { b.site = null; b.done = t; p.loose = null; return; }
-      // The builders work while the user does, and sit down when nobody is there.
+      // The builders work while the user does, sit down when nobody is there and go home after a while.
       const T = p.T, crew = it.design.sort === 'house' ? 1 : 3, [fx, fy] = T.front(it), [dx, dy] = [[0, 1], [-1, 0], [0, -1], [1, 0]][it.k], [vx, vy] = quarter(dx, dy, p.q);
       for (let k = 0; k < crew; k++) {
-        const off = (k - (crew - 1) / 2) * 7, [x, y] = quarter(fx + dy * off, fy + dx * off, p.q), hit = Math.floor(t / .22 + k * 1.4) % 2 === 1 && !o.reduce, left = vx - vy > 0, work = o.busy || b.shown < it.part;
-        sprites.push({ ...root.Folk.person(it.id * 3 + k, x, y, { pose: work ? hit ? 'down' : 'up' : 'rest', left, weather: p.sc.weather }), bias: 2 });
+        const off = (k - (crew - 1) / 2) * 7, s = (site.crew ||= [])[k] ||= { who: it.id * 3 + k, x: fx + dy * off, y: fy + dx * off }; if (absent(p, it, s, t, step, o, sprites)) continue;
+        const [x, y] = quarter(s.x, s.y, p.q), hit = Math.floor(t / .22 + k * 1.4) % 2 === 1 && !o.reduce, left = vx - vy > 0, work = o.busy || b.shown < it.part;
+        sprites.push({ ...root.Folk.person(s.who, x, y, { pose: work ? hit ? 'down' : 'up' : 'rest', left, weather: p.sc.weather }), bias: 2 });
         if (work && hit) sprites.push({ type: 'px', x: x + (left ? -1.8 : 1.8), y: y - (left ? -1.8 : 1.8), z: 6, col: C('glow', 3), lit: 1, bias: 3 });
       }
     }
@@ -214,22 +222,49 @@
       for (let k = 0; k < 6; k++) { const ang = k / 6 * Math.PI * 2 + age * 6, r = 3 + age * 8, big = Math.abs(age - .1 - k % 3 * .12) < .11; sprites.push({ type: 'grid', x: x + Math.cos(ang) * r, y: y + Math.sin(ang) * r, z: top + 2 + age * 6, rows: big ? ['.g.', 'gwg', '.g.'] : ['g'], ax: big ? 1 : 0, ui: 1 }); }
     }
 
-    // --- who walks about: somebody from every few houses, to the square and home again
-    const BENCH = { rows: ['wwwwwwwwwwwwwww', 'kkkkkkkkkkkkkkk', 'wwwwwwwwwwwwwww', 'kkkkkkkkkkkkkkk', '.k...........k.', '.k...........k.'], map: { k: ['wood', 0], w: ['wood', 4] } };
-    function stroll(p, t, resting, sprites) {
+    /* --- who is out. `wake` is 1 while the user works and falls to 0 when nobody is there. Everybody and every window goes
+     * by a mark of their own on the way down: people go home a few at a time, then the lights go out, and when the user is
+     * back the lights come on first. */
+    const called = n => wake <= .25 + .75 * ihash(n, 21), dark = home => wake <= .75 * ihash(home, 22);
+    const level = now => clamp(mood.wake + (now - mood.at) / (mood.resting ? -90 : 60));
+    /// The user left or came back. Whoever draws only now and then says so when it happens; every frame says it too.
+    V.rest = (resting, now) => { if (!mood || mood.resting !== resting) mood = { resting, wake: mood ? level(now) : resting ? 0 : 1, at: now }; };
+    // Somebody on their feet, `at` steps from where they set out. They never jump: from one side of the street to the other they walk.
+    function walker(p, sprites, who, trip, [x, y, hx, hy], at, step) {
+      const dx = x - trip.x, dy = y - trip.y, d = Math.hypot(dx, dy), most = 14 * step; if (d > most && d < 9) { x = trip.x + dx / d * most; y = trip.y + dy / d * most; } trip.x = x; trip.y = y;
+      const [u, v] = quarter(x, y, p.q), [a, b] = quarter(hx, hy, p.q); if (inSight(p.sc, { x: u, y: v }, 9, 0, 24)) sprites.push(root.Folk.person(who, u, v, { pose: Math.floor(at * 1.25) & 3, back: a + b < 0, left: a < b, weather: p.sc.weather }));
+    }
+    // Somebody from every few houses, to the square and home again.
+    function stroll(p, step, o, sprites) {
       const homes = []; for (const it of p.T.items.values()) if (it.part === 1 && !it.fixed) homes.push(it);
       const every = Math.max(1, Math.ceil(homes.length / 60));
       for (let i = 0; i < homes.length; i += every) {
         const it = homes[i], way = p.T.walk(it), last = way.length - 1; if (last < 8) continue;
-        const pace = 5 + ihash(it.id, 9) * 3, go = last / pace, inside = 3 + ihash(it.id, 10) * 9, there = 2 + ihash(it.id, 11) * 7, u = (t + ihash(it.id, 16) * 500) % (2 * go + inside + there);
-        const back = u > go + there; if (u > 2 * go + there) continue;
-        const at = Math.min(last, back ? (2 * go + there - u) * pace : u * pace), standing = !back && u >= go, a = Math.min(last - 1, Math.floor(at)), f = at - a;
-        // On the right-hand side of the street, cutting the corners a little.
-        const spot = k => { const m = way[k], n = way[Math.min(last, k + 1)], o = way[Math.max(0, k - 1)], s = back ? 1 : -1, hx = Math.sign(n.x - o.x) * s, hy = Math.sign(n.y - o.y) * s; return [m.x + hy * m.h * .45, m.y - hx * m.h * .45]; };
-        const [x0, y0] = spot(a), [x1, y1] = spot(a + 1), [x, y] = quarter(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, p.q), sx = 2 * (x - y) + p.sc.ox, sy = x + y + p.sc.oy; if (sx < -9 || sy < 0 || sx > p.sc.w + 9 || sy > p.sc.h + 24) continue;
-        const [hx, hy] = quarter((x1 - x0) * (back ? -1 : 1), (y1 - y0) * (back ? -1 : 1), p.q);
-        if (resting) sprites.push({ type: 'grid', x, y, z: 0, ax: 7, bias: 1, ...BENCH });
-        sprites.push(root.Folk.person(it.id, x, y, { pose: resting ? 'rest' : standing ? 0 : Math.floor(at * 1.25) % 4, back: !resting && hx + hy < 0, left: hx < hy, weather: p.sc.weather }));
+        const [there, back] = it.lanes ||= [lane(way), lane(way.slice().reverse())], pace = 5 + ihash(it.id, 9) * 3, go = last / pace, turn = go + 2 + ihash(it.id, 11) * 7, home = turn + go, round = home + 3 + ihash(it.id, 10) * 9;
+        let trip = walks.get(it.id); if (!trip || o.reduce || lapse && called(it.id)) walks.set(it.id, trip = { u: called(it.id) ? home : (first + ihash(it.id, 16) * 500) % round, x: 1e9, y: 0 });
+        else if (!called(it.id)) trip.u = (trip.u + step) % round; else trip.u = Math.min(home, trip.u < turn ? home - Math.min(trip.u, go) : trip.u + step);
+        const { u } = trip; if (u >= home) { trip.x = 1e9; continue; }
+        const at = Math.min(last, u < turn ? u * pace : (u - turn) * pace); walker(p, sprites, it.id, trip, along(u < turn ? there : back, at), u >= go && u < turn ? 0 : at, step);
+      }
+    }
+    // Whether somebody has left the spot where they trade or build: round what stands there and along the streets to a door nearby, and back the same way.
+    function absent(p, it, s, t, step, o, sprites) {
+      const gone = called(s.who * 31 + it.id); let trip = trips.get(s); if (!trip) trips.set(s, trip = { at: gone && wake === 0 ? Infinity : 0, since: -ihash(s.who, it.id, 8) * 60, x: s.x, y: s.y, way: null });
+      if (o.reduce || lapse && gone) trip.at = gone ? Infinity : 0; if (trip.at === (gone ? Infinity : 0)) { if (gone) trip.way = null; return gone; }
+      if (!trip.way) { const doors = p.T.doors(it), from = gone ? [trip.x, trip.y] : [s.x, s.y]; trip.way = even([...(it.part < 1 || it.design.sort === 'house' ? [from] : p.T.out(it, ...from)), ...lane(doors[Math.floor(ihash(s.who, it.id, 9) * doors.length)])]); }
+      const last = trip.way.length - 1, by = step * (5 + ihash(s.who, 9) * 3); trip.at = gone ? trip.at + by : Math.min(last, trip.at) - by;
+      if (trip.at >= last) { trip.at = Infinity; return true; } if (trip.at <= 0) { trip.at = 0; trip.way = null; trip.since = t; [trip.x, trip.y] = [s.x, s.y]; return false; }
+      const [x, y, hx, hy] = along(trip.way, trip.at); walker(p, sprites, s.who, trip, gone ? [x, y, hx, hy] : [x, y, -hx, -hy], trip.at, step); return true;
+    }
+    // The people of a place. Most look round now and then, and those with room take a few steps and come back.
+    function mingle(p, t, step, o, sprites) {
+      for (const [it, s] of p.folk) {
+        if (absent(p, it, s, t, step, o, sprites)) continue;
+        const trip = trips.get(s), round = 9 + ihash(s.who, 6) * 8, u = o.reduce ? 0 : (t - trip.since) % round, long = s.path ? Math.hypot(...s.path) : 0, go = long / 2.6, set = round * .25, turn = round * .6;
+        const f = !long ? 0 : clamp((u - set) / go) - clamp((u - turn) / go), way = !long ? 0 : u > set && u < set + go ? 1 : u > turn && u < turn + go ? -1 : 0; trip.x = s.x + (long && s.path[0] * f); trip.y = s.y + (long && s.path[1] * f);
+        const [x, y] = quarter(trip.x, trip.y, p.q); if (!inSight(p.sc, { x, y }, 12, 0, 30)) continue;
+        const [a, b] = way ? quarter(s.path[0] * way, s.path[1] * way, p.q) : [0, 0], look = s.stirs && u > round * .4 && u < round * .55;
+        sprites.push({ ...root.Folk.person(s.who, x, y, { pose: way ? Math.floor(f * long * 1.25) & 3 : s.pose, left: way ? a < b : s.left !== look, back: way ? a + b < 0 : s.back, weather: p.sc.weather }), upright: false });
       }
     }
 
@@ -259,7 +294,7 @@
      * picture that has to be finished at once. */
     V.frame = o => {
       const until = o.budget ? Date.now() + o.budget : Infinity, t = o.now, step = seen === null ? 0 : Math.max(0, Math.min(.25, t - seen)), key = o.cam.q + (o.dusk ? 'n' : 'd');
-      seen = t; if (strolled === null) strolled = t; if (!o.resting && !o.reduce) strolled += step;
+      if (seen === null) first = t; lapse = seen !== null && t - seen > 5; seen = t; V.rest(!!o.resting, t); wake = o.reduce ? +!o.resting : level(t);
       const climate = o.climate, weather = climate ? { umbrella: climate.rain > .15, scarf: climate.cover > .3 || (climate.mix > .5 ? climate.to : climate.from) === 'winter' } : {};
       const right = p => p && p.key === key && p.T === village.town;
       if (right(pic)) next = null;
@@ -275,10 +310,11 @@
       // While the picture moves its trees and lamps are drawn one by one; once it rests, as one list of pixels.
       const list = standing(p, o), near = s => inSight(sc, s, 60, 4, 130), gliding = t - p.moved < .3 && !o.reduce; if (!gliding) p.still ||= P.fixedPixels(sc, p.rr, list.filter(near)); else for (const s of list) if (near(s)) sc.sprites.push(s);
       for (const s of p.movers) if (inSight(sc, s, 30, 20, 60)) live(sc.sprites, s, o.reduce ? 3 : t, o.dusk);
-      stroll(p, strolled, !!o.resting, sc.sprites); sc.sprites.sort(byDepth);
+      mingle(p, t, step, o, sc.sprites); stroll(p, step, o, sc.sprites); sc.sprites.sort(byDepth);
       const buf = out && out.length === sc.w * sc.h ? out : out = new Uint8Array(sc.w * sc.h); buf.set(p.rr.final);
       if (!o.reduce && !gliding) glitter(p, buf, t);
-      if (!gliding) P.paintFixed(p.still, p.rr, buf); P.overlay(sc, p.rr, buf);
+      if (o.dusk && wake < .75) for (const i of p.rr.windows) { const pc = p.rr.pcs[p.rr.pid[i]]; if (pc && dark(pc.home)) buf[i] = C('ink', 1); }
+      if (!gliding) P.paintFixed(p.still, p.rr, buf); P.overlay(sc, p.rr, buf, gliding ? null : p.still.foot);
       if (climate) { if (gliding) p.rr.eaves = []; else if (climate.rain > .04) p.eaves ||= p.rr.eaves = W.eaves(p.rr); W.paint(sc, p.rr, buf, climate, t, o.reduce); }
       if (o.select) outline(p, buf, o.select);
       if (o.plan) ground(p, buf, o.plan, o.plan.free ? 'glow' : 'red', true);
@@ -335,6 +371,7 @@
     const it = root.Quarters.make(d), pieces = P.backs(it.pieces).map(p => P.turn(p, q)), b = [1e9, 1e9, -1e9, -1e9], stands = it.sprites.map(s => stand(s, q)), { lawn } = root.Places.ground;
     for (const p of pieces) { const [x0, y0, x1, y1] = P.projectBox(P.pieceBBox(p), 0, 0); b[0] = Math.min(b[0], x0); b[1] = Math.min(b[1], y0); b[2] = Math.max(b[2], x1); b[3] = Math.max(b[3], y1); }
     // A tree has hardly any solids: its crown is a picture.
+    for (const s of stands) if (s.frames) { const x = 2 * (s.x - s.y), y = s.x + s.y - s.z; b[0] = Math.min(b[0], x - s.ax); b[1] = Math.min(b[1], y - s.ay); b[2] = Math.max(b[2], x + s.ax); }
     for (const s of stands) if (s.type === 'tree') { const x = 2 * (s.x - s.y), y = s.x + s.y; b[0] = Math.min(b[0], x - 34); b[1] = Math.min(b[1], y - 76); b[2] = Math.max(b[2], x + 34); b[3] = Math.max(b[3], y + 6); }
     const sc = new P.Scene(Math.ceil(b[2] - b[0]) + 16, Math.ceil(b[3] - b[1]) + 14, 0, 0); sc.ox = Math.round(8 - b[0]); sc.oy = Math.round(8 - b[1]); sc.turn = q; sc.weather = {};
     sc.ground = (x, y, px, py) => { const c = it.ground ? it.ground(x, y, px - sc.ox, py - sc.oy) : -1; return c < 0 ? lawn(x, y) : c; };

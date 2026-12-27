@@ -273,8 +273,12 @@ public final class Village {
 public final class TownPicture {
     public let town: Village
     private let view: JSValue
+    private var ripe = (at: Date.distantPast, share: 0.0)
 
     fileprivate init(_ town: Village, _ view: JSValue) { (self.town, self.view) = (town, view) }
+
+    /// The user left or came back. People and lights follow little by little, also while nothing is drawn.
+    public func rest(_ resting: Bool, at now: Date) { view.invokeMethod("rest", withArguments: [resting, now.timeIntervalSince1970]) }
 
     /// Parts of the picture are still to be drawn, or a building goes up in it.
     public var baking: Bool { view.forProperty("baking").toBool() }
@@ -290,10 +294,12 @@ public final class TownPicture {
     /// frames, so that nothing waits for it; without one it is whole at once.
     public func frame(_ camera: Camera, width: Int, height: Int, at now: Date, dusk: Bool, reduceMotion: Bool = false, resting: Bool = false,
                       climate: Climate? = nil, selected: Int? = nil, plan: Village.Spot? = nil, budget: TimeInterval? = nil) -> PixelImage {
+        // Fields ripen over a day; every five seconds is plenty.
+        if abs(now.timeIntervalSince(ripe.at)) > 5 { ripe = (now, town.status(at: now).today.ripe) }
         let input: [String: Any] = [
             "w": width, "h": height, "cam": ["q": camera.turn & 3, "x": camera.x, "y": camera.y], "now": now.timeIntervalSince1970,
             "dusk": dusk, "reduce": reduceMotion, "resting": resting, "busy": !resting, "climate": climate?.input ?? NSNull(),
-            "ripe": town.status(at: now).today.ripe, "select": selected ?? 0, "budget": (budget ?? 0) * 1000,
+            "ripe": ripe.share, "select": selected ?? 0, "budget": (budget ?? 0) * 1000,
             "plan": plan.map { ["X": $0.X, "Y": $0.Y, "W": $0.W, "D": $0.D, "free": $0.free] as Any } ?? NSNull(),
         ]
         return town.pixels(view.invokeMethod("frame", withArguments: [input]), width, height)
