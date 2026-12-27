@@ -42,18 +42,25 @@ test('a town gets some of everything, no two alike, and most of it is houses', (
   assert.ok(all.house / Object.values(all).reduce((a, b) => a + b) > .6, JSON.stringify(all));
 });
 
-test('a town that is full gets more land, and nothing ever stands on anything else', () => {
+test('a town that is full gets more land, up to its end, and nothing ever stands on anything else', () => {
   const v = Village.open(null, { key: key(7) }), said = [];
-  let day = 0;
-  while (v.state().rings < 2) { said.push(...v.record({ habits: Village.usual(19800), now: day * 86400 + 40000, day: day++ })); assert.ok(day < 400); }
-  assert.equal(said.filter(n => n.grown).length, 2);
+  let days = 0;
+  const day = () => said.push(...v.record({ habits: Village.usual(39600), now: days * 86400 + 40000, day: days++ }));
+  for (let before = -1; v.done !== before; assert.ok(days < 400)) { before = v.done; day(); }
+  assert.equal(said.filter(n => n.grown).length, 4);
+  assert.ok(v.done > 5000, `${v.done} buildings`);
   const taken = new Set();
   for (const it of v.town.items.values()) for (let x = it.X; x < it.X + it.W; x++) for (let y = it.Y; y < it.Y + it.D; y++) {
     const at = x * 5000 + y;
     assert.ok(!taken.has(at), `building ${it.id}`);
     taken.add(at);
   }
+  // Even the largest town opens again, however long it waits for more land.
+  const { items } = JSON.parse(v.save());
+  day();
   const text = v.save();
+  assert.deepEqual(JSON.parse(text).items, items);
+  assert.equal(JSON.parse(text).ids, Math.max(...items.map(it => it.id)));
   assert.equal(Village.open(text).save(), text);
 });
 

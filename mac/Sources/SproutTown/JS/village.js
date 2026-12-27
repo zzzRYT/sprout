@@ -78,7 +78,7 @@
   function open(save, { key, was } = {}) {
     let s = save ? typeof save === 'string' ? JSON.parse(save) : save : null, T; const undone = [];
     if (s) {
-      check(s.v === 1 && /^[0-9a-f]{32}$/.test(s.key) && whole(s.rings, 0, 4) && whole(s.ids, 0, 1e6) && Array.isArray(s.items) && s.items.length < 5000 && Array.isArray(s.blocks), 'shape');
+      check(s.v === 1 && /^[0-9a-f]{32}$/.test(s.key) && whole(s.rings, 0, 4) && whole(s.ids, 0, 1e6) && Array.isArray(s.items) && s.items.length < 2e4 && Array.isArray(s.blocks), 'shape');
       check(number(s.done, 0, 1e9) && (!s.site || number(s.site.got, 0, 1e9) && number(s.site.need, 1, 1e9)) && Object.values(s.taste).every(v => number(v, 0, 1e12)), 'numbers');
       check(Array.isArray(s.orders) && s.orders.length < 4, 'orders'); for (const o of s.orders) { check(whole(o.seed, 0, 4294967295), 'order'); dress(o); }
     } else s = { v: 1, key, rings: 0, ids: 0, items: [], blocks: [], site: null, done: 0, shots: 0, orders: [], taste: {}, day: null, seen: null, stretch: 0, asked: 0 };
@@ -101,9 +101,10 @@
       const lean = leaning(), count = {}; for (const it of T.items.values()) if (!it.fixed) count[it.design.sort] = (count[it.design.sort] || 0) + 1;
       const wish = house ? null : sort => mean(NAMES.filter(h => HABITS[h].sort === sort), lean) / (1 + (count[sort] || 0) * 3);
       const style = q => house ? { kind: 'cottage' } : s.orders.length ? s.orders.shift() : { kind: q.wpick(kinds.map(kind => [kind, mean(NAMES.filter(h => HABITS[h].kind === kind), lean) * (kind === 'cottage' ? 3 : 1)])) };
-      let it = T.next(++s.ids, wish, style);
-      if (!it && s.rings < 4) { keep(); s.rings++; lay(); said.push({ text: '빈 땅이 없어서 마을이 더 넓어졌어요', grown: true }); it = T.next(s.ids, wish, style); }
-      if (!it) return null; // shortcut: the land stops at four rings, about 3,000 buildings; add rings when anybody gets there
+      const id = s.ids + 1; let it = T.next(id, wish, style);
+      if (!it && s.rings < 4) { keep(); s.rings++; lay(); said.push({ text: '빈 땅이 없어서 마을이 더 넓어졌어요', grown: true }); it = T.next(id, wish, style); }
+      if (!it) return null; // shortcut: the land stops at four rings, about 5,200 buildings; add rings when anybody gets there
+      s.ids = id;
       s.site = { id: it.id, got: 0, need: need(s.done, it.design.sort), mix: {} }; T.build(it, 0); return it;
     }
     let said = [];
