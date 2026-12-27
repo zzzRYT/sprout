@@ -34,7 +34,7 @@ test('정식 출시', async () => {
   })
 })
 
-const open = () => { const self = {}; new Function(engine()).call(self); return self.Show() }
+const open = (self = {}) => { new Function(engine()).call(self); return self.Show() }
 const same = (a, b) => assert.ok(Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0, '그림이 다르다')
 const calm = { w: 480, h: 300, reduce: true, dt: 0.1 }
 
@@ -56,6 +56,12 @@ test('움직이는 마을은 한 채씩, 많이 밀리면 한꺼번에 따라잡
   for (let i = 0; i < 60 && now.busy; i++) now = show.frame({ ...scene, dt: 0.1, n: 4 })
   for (let i = 0; i < 40; i++) now = show.frame({ ...scene, n: 150 })
   assert.equal(now.n, 150)
+})
+test('겨울밤에 눈은 빛나지 않는다', () => {
+  const self = {}, show = open(self), sky = { from: 'winter', to: 'winter', mix: 0, rain: 0, wet: 0, snow: 0, cover: 0.8 }
+  const picture = Buffer.from(show.frame({ w: 1200, h: 760, reduce: true, n: show.life.homes.length, sky, dusk: true }).picture)
+  // A cap on a lamp or a hat is a few pixels; the snow that once lay on the molten iron was twenty.
+  assert.ok(!picture.includes(Buffer.alloc(8, self.PixelGen.C('snow', 4))), '쇳물 위에 쌓인 눈이 하얗게 뜬다')
 })
 test('페이지가 부르는 파일이 모두 있고, 다른 곳에서 불러오는 것은 없다', () => {
   const dist = build()
