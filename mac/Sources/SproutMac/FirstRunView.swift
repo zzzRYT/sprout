@@ -4,31 +4,29 @@ import SwiftUI
 struct FirstRunView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var town: TownModel
+    /// The house is a present, so it is there at once; the picture takes this long to put it up.
+    @State private var building = false
     private let gold = Color(red: 1, green: 0.84, blue: 0.46)
     private let ink = Color(red: 0.10, green: 0.13, blue: 0.23)
 
     var body: some View {
         VStack(spacing: 0) {
-            TownCanvas(town: town, tutorial: true)
+            TownCanvas(town: town, place: .lesson)
                 .aspectRatio(1.6, contentMode: .fit)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             Rectangle().fill(gold).frame(height: 3)
             HStack(spacing: 20) {
                 cottage
                 VStack(alignment: .leading, spacing: 7) {
-                    if let first = town.state.buildings.first {
-                        if first.done {
-                            Text("캡처하면 마을이 자라요").font(.title2.bold())
-                            Text("화면을 캡처할 때마다 건물 한 채를 바로 짓기 시작해요.")
-                            Text("영역 캡처 \(model.capture.hotkeys.shortcut(for: .area)?.display ?? "단축키 없음")  ·  단축키는 캡처 탭에서 바꿔요.")
-                                .foregroundStyle(gold)
-                            HStack { CapturePermission(capture: model.capture) }
+                    if town.status.done > 0 {
+                        if !building {
+                            Text("컴퓨터를 쓰는 만큼 마을이 자라요").font(.title2.bold())
+                            Text("복사, 타자, 클릭, 스크롤처럼 늘 하던 일이 섞여 건물이 하나씩 올라가요. 많이 하는 일에 따라 마을의 모습이 달라져요.")
+                            Text("활동 감지: " + ActivityConsent.text).font(.callout).foregroundStyle(gold)
                         } else {
                             Text("첫 굴뚝집을 짓고 있어요").font(.title2.bold())
-                            Text("별빛을 따라 자재가 도착하면 주민이 집을 지어요.")
-                            if first.isStarter == true {
-                                Text("첫 집은 선물이에요. 캡처 수에는 들어가지 않아요.").foregroundStyle(gold)
-                            }
+                            Text("주민이 벽을 세우고 지붕을 올려요.")
+                            Text("첫 집은 선물이에요.").foregroundStyle(gold)
                         }
                     } else {
                         Text("내 마을에 첫 집을 지어 보세요").font(.title2.bold())
@@ -38,12 +36,16 @@ struct FirstRunView: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                if town.state.buildings.isEmpty {
-                    action("집 하나 만들기", perform: model.beginTutorial)
-                } else if town.state.buildings.first?.done == true {
+                if town.status.done == 0 {
+                    action("집 하나 만들기") {
+                        building = true
+                        model.beginTutorial()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { building = false }
+                    }
+                } else if !building {
                     VStack(spacing: 10) {
-                        Text("지금까지 캡처  \(town.state.accepted)번").bold().foregroundStyle(gold)
-                        action("마을 열기", perform: model.finishTutorial)
+                        action("활동 감지 켜기") { open(tracking: true) }
+                        Button("켜지 않고 시작") { open(tracking: false) }.buttonStyle(.plain).foregroundStyle(gold)
                     }
                 }
             }
@@ -53,6 +55,13 @@ struct FirstRunView: View {
             .environment(\.colorScheme, .dark)
         }
         .background(ink)
+    }
+
+    private func open(tracking: Bool) {
+        // Leaving it off here never switches off what was agreed to before.
+        if tracking { model.track(true) }
+        model.finishTutorial()
+        model.show(.mine)
     }
 
     private func action(_ title: String, perform: @escaping () -> Void) -> some View {

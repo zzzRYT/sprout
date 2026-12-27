@@ -4,7 +4,6 @@ import XCTest
 @testable import SproutTown
 
 final class ClassificationTests: XCTestCase {
-    private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private let shot = CaptureFeatures(colors: [], x: 0.5, y: 0.5, area: 0.2, shares: [.code: 1])
     private let pixels = TextShape.Pixels(flat: 1, bins90: 1)
 
@@ -36,13 +35,35 @@ final class ClassificationTests: XCTestCase {
         let read = undecided.reading(lines("빌드 실패"), pixels: pixels)
         XCTAssertEqual(undecided, read)
         XCTAssertNil(read.tag)
-        var town = TownState(key: TownState.demoKey, now: now)
-        town.capture([read], at: now)
-        town.settle(serial: 1, as: shot, at: now + 1)
-        XCTAssertEqual(town.buildings.map(\.design.kind), [.cottage])
-        XCTAssertNil(town.buildings.first?.design.look?.ornaments)
-        XCTAssertTrue(town.perKind.isEmpty)
-        XCTAssertNil(town.leadingKind)
+        let plan = CaptureFeatures.blend(read)
+        XCTAssertEqual(plan.kind, .cottage)
+        XCTAssertNil(plan.look.ornaments)
+    }
+
+    /// What the text says gives a house its own name and art, in the town and in its save.
+    func testEachTagHasItsOwnBuilding() throws {
+        let cases: [(ContentCategory, String, CaptureTag, String)] = [
+            (.code, "빌드 실패", .buildError, "수리 공방"),
+            (.table, "SKU Stock", .inventory, "하역장"),
+            (.table, "예산 지출", .expenses, "회계소"),
+            (.code, "code example", .tutorial, "기술 서고"),
+            (.chat, "캘린더 초대", .schedule, "약속 우체국"),
+            (.design, "#ac09FE", .palette, "색유리 공방")
+        ]
+        for (index, (category, text, tag, name)) in cases.enumerated() {
+            let image = shot.classified(as: category), read = image.reading(lines(text), pixels: pixels)
+            XCTAssertEqual(image.awaitsText, category == .code || category == .table)
+            XCTAssertEqual(CaptureTag.recognize(text, in: category), tag)
+            XCTAssertEqual(read.tag, image.awaitsText ? tag : nil)
+            XCTAssertFalse(read.awaitsText)
+            guard index < 3 else { continue }
+            let town = Village(key: Village.exampleKey), landing = try XCTUnwrap(town.capture(CaptureFeatures.blend(image)))
+            let plain = try XCTUnwrap(town.sample(landing.id)).pixels
+            XCTAssertTrue(town.settle(shot: landing.shot, as: CaptureFeatures.blend(read)))
+            XCTAssertNotEqual(try XCTUnwrap(town.sample(landing.id)).pixels, plain)
+            XCTAssertEqual(town.building(landing.id)?.name, name)
+            XCTAssertEqual(Village(save: town.save)?.building(landing.id)?.name, name)
+        }
     }
 
     func testWeakConflictingAndUnrelatedEvidence() {
@@ -59,132 +80,6 @@ final class ClassificationTests: XCTestCase {
         }
         XCTAssertNil(CaptureTag.recognize("Build failed", in: .document))
         XCTAssertEqual(CaptureTag.recognize("SKU Stock Tax", in: .table), .inventory)
-    }
-
-    func testOneCaptureOneVoteWithTagRoutingAndPersistence() throws {
-        let cases: [(ContentCategory, String, CaptureTag, String)] = [
-            (.code, "빌드 실패", .buildError, "수리 공방"),
-            (.table, "SKU Stock", .inventory, "하역장"),
-            (.table, "예산 지출", .expenses, "회계소"),
-            (.code, "code example", .tutorial, "기술 서고"),
-            (.chat, "캘린더 초대", .schedule, "약속 우체국"),
-            (.design, "#ac09FE", .palette, "색유리 공방")
-        ]
-        var town = TownState(key: TownState.demoKey, now: now)
-        for (index, item) in cases.enumerated() {
-            let (category, text, tag, name) = item
-            let image = shot.classified(as: category)
-            XCTAssertEqual(image.awaitsText, category == .code || category == .table)
-            town.capture([image], at: now)
-            let initial = town.buildings[index]
-            XCTAssertEqual(initial.design.kind, category.kind)
-            let read = image.reading(lines(text), pixels: pixels)
-            XCTAssertEqual(CaptureTag.recognize(text, in: category), tag)
-            XCTAssertEqual(read.tag, image.awaitsText ? tag : nil)
-            XCTAssertEqual(tag.displayName, name)
-            XCTAssertTrue(tag.routesToBuilding(includeUnverified: true))
-            XCTAssertFalse(read.awaitsText)
-            town.settle(serial: initial.serial, as: read, at: now)
-            town.settle(serial: initial.serial, as: read, at: now)
-            let placed = town.buildings[index]
-            XCTAssertNil(placed.pending)
-            XCTAssertEqual(placed.lot, initial.lot)
-            XCTAssertEqual(placed.design.seed, initial.design.seed)
-            XCTAssertEqual(placed.design.displayName, index < 3 ? name : category.kind.displayName)
-            XCTAssertEqual(placed.design.look?.tag, index < 3 ? tag : nil)
-        }
-        XCTAssertEqual(town.perKind, [.workshop: 2, .warehouse: 2, .postOffice: 1, .designOffice: 1])
-        XCTAssertEqual(town.accepted, cases.count)
-        let restored = try JSONDecoder().decode(TownState.self, from: JSONEncoder().encode(town))
-        XCTAssertEqual(town.buildings, restored.buildings)
-    }
-
-    func testAllSixDesignsRenderOnCategoryLots() {
-        let categories: [ContentCategory] = [.code, .code, .chat, .table, .table, .design]
-        var plain = TownState(key: TownState.demoKey, now: now)
-        plain.capture(categories.map { shot.classified(as: $0) }, at: now)
-        plain.advance(to: now + 5000)
-        // Preview even the gated art without enabling its capture route.
-        var tagged = plain
-        for (index, tag) in CaptureTag.allCases.enumerated() {
-            let b = plain.buildings[index], look = b.design.look!
-            tagged.buildings[index].design = Design(key: plain.key, serial: b.serial, kind: b.design.kind, tier: b.design.tier,
-                look: Look(wall: look.wall, wall2: look.wall2, roof: look.roof, door: look.door, ornaments: look.ornaments, tag: tag))
-        }
-        func render(_ engine: PixelEngine, _ town: TownState) -> [[UInt32]] {
-            _ = engine.frame(town, at: town.clock, width: 512, height: 320, dusk: false, reduceMotion: true)
-            return town.buildings.map { engine.isolatedSprite(serial: $0.serial).pixels }
-        }
-        let engine = PixelEngine()
-        let base = render(engine, plain)
-        let positions = plain.buildings.map { engine.landing(lot: $0.lot) }
-        let sprites = render(engine, tagged)
-        for i in categories.indices {
-            XCTAssertNotNil(positions[i])
-            XCTAssertEqual(engine.landing(lot: i)?.x, positions[i]?.x)
-            XCTAssertEqual(engine.landing(lot: i)?.y, positions[i]?.y)
-            XCTAssertTrue(sprites[i] != base[i])
-        }
-        XCTAssertEqual(Set(sprites).count, 6)
-    }
-
-    /// Nothing at street level reaches the middle of the lane, where residents walk, or into the next house.
-    func testDedicatedBuildingsStayOnEveryLaneLot() throws {
-        let context = try XCTUnwrap(PixelEngine().engine.context)
-        let result = context.evaluateScript("""
-        (() => {
-          const P = PixelGen, bad = [];
-          for (const [kind, tag] of [['smithy', 'buildError'], ['store', 'inventory'], ['store', 'expenses']])
-            for (const size of ['S', 'M', 'L']) Lanes.lots.forEach((lot, n) => {
-              const b = P.genBuilding(kind, size, n + 1, { wall: 'cream', roof: 'tile', door: .5, tag });
-              Lanes.adapt(b, lot);
-              const pieces = P.buildPieces(b, 0, 0, { front: 'py', lod: 0 });
-              for (const p of pieces) {
-                const [x0, y0, z0, x1, y1] = P.pieceBBox(p);
-                if (z0 * Lanes.scale(b) > 16) continue;
-                if (x0 < -1.5 || x1 > lot.width + 1.5 || y0 < -1.5 || y1 > b.d + 2.5) bad.push([tag, size, n, x0, y0, x1, y1]);
-              }
-              for (const e of b.extras)
-                if (e.z * Lanes.scale(b) <= 16 && e.y > b.d + 2.5) bad.push([tag, size, n, e.x, e.y]);
-            });
-          return JSON.stringify(bad.slice(0, 5));
-        })()
-        """)
-        XCTAssertEqual(result?.toString(), "[]")
-    }
-
-    func testAFullTownCountsClassifiedCapturesWithoutBuilding() {
-        var town = TownState(key: TownState.demoKey, now: now)
-        let image = shot.classified(as: .code), read = image.reading(lines("빌드 실패"), pixels: pixels)
-        town.capture(Array(repeating: image, count: TownState.limit), at: now)
-        XCTAssertEqual(town.vacancies, 0)
-        let buildings = town.buildings
-        let delivery = town.capture(image, at: now, arrivingAfter: 0, timedBy: PixelEngine())
-        XCTAssertNil(delivery.target)
-        town.capture([shot.classified(as: nil)], at: now)
-        town.settle(serial: 0, as: read, at: now)
-        town.settle(serial: TownState.limit + 1, as: read, at: now)
-        XCTAssertEqual(town.buildings, buildings)
-        XCTAssertEqual(town.accepted, TownState.limit + 2)
-        XCTAssertEqual(town.perKind, [.workshop: TownState.limit + 1])
-    }
-
-    func testAnOlderTownTakesADedicatedBuildingAndReopens() throws {
-        let fixture = try XCTUnwrap(Bundle.module.url(forResource: "town-0.4", withExtension: "json", subdirectory: "Fixtures"))
-        var town = try XCTUnwrap(TownState.load(from: fixture))
-        let old = town.buildings.count
-        let image = shot.classified(as: .table)
-        town.capture([image], at: town.clock)
-        let ordered = try XCTUnwrap(town.buildings.last)
-        town.settle(serial: ordered.serial, as: image.reading(lines("SKU Stock"), pixels: pixels), at: town.clock)
-        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: copy) }
-        try town.save(to: copy)
-        let again = try XCTUnwrap(TownState.load(from: copy))
-        XCTAssertEqual(again.buildings, town.buildings)
-        XCTAssertEqual(again.buildings.count, old + 1)
-        XCTAssertEqual(again.buildings.last?.lot, ordered.lot)
-        XCTAssertEqual(again.buildings.last?.design.displayName, "하역장")
     }
 
     private func syntheticTable() throws -> CGImage {

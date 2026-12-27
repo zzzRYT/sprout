@@ -46,14 +46,13 @@ final class CaptureController: ObservableObject {
     private var pins: [PinWindow] = []
     private var busy = false
     private var recordingShortcut = false
-    /// A capture was taken, whether or not it becomes a building.
+    /// A capture was taken, whether or not it is added to the town.
     var didCapture: () -> Void = {}
-    /// Derived features only: the town never receives the picture. The second value is how many seconds the
-    /// picture takes to reach its lot. Returns the serial of the building it ordered, 0 when the town is full.
-    var onCapture: (CaptureFeatures, TimeInterval) -> Int = { _, _ in 0 }
-    /// Where on a display the materials of that building land, in screen points; nil when the town is not showing there.
+    /// Derived features only: the town never receives the picture. Returns the number its house can be corrected by, or 0.
+    var onCapture: (CaptureFeatures) -> Int = { _ in 0 }
+    /// Where on a display the picture lands for that number, in screen points; nil when the town is not showing there.
     var landing: (Int, NSScreen) -> CGPoint? = { _, _ in nil }
-    /// The text of an earlier capture has been read: the building with that serial may still be corrected.
+    /// The text of an earlier capture has been read: its house may still be corrected.
     var onSettle: (Int, CaptureFeatures) -> Void = { _, _ in }
     var notify: (String) -> Void = { _ in }
     private let permission: () -> Bool
@@ -227,8 +226,8 @@ final class CaptureController: ObservableObject {
         material.classify { [weak self] shot in
             guard let self else { return }
             let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, effect = self.effect
-            let serial = self.onCapture(shot, still ? SuckEffect.fade : effect.duration)
-            // A full town takes no materials, but text the user asked for is still copied.
+            let serial = self.onCapture(shot)
+            // Text the user asked for is copied even when the town could not take the capture.
             let built = serial > 0
             if built, let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) }) ?? NSScreen.main {
                 SuckOverlay.play(picture, from: rect, to: self.landing(serial, screen) ?? Self.rest(on: screen), on: screen,
@@ -372,7 +371,7 @@ struct CaptureTab: View {
                     Text("화면 및 시스템 오디오 녹화에서 Sprout을 켠 뒤 Sprout을 다시 실행해야 적용돼요. 새 빌드로 바꾼 뒤에는 예전 항목을 지우고 다시 허용해 주세요.")
                         .foregroundStyle(.secondary)
                 }
-                Text("캡처를 자재로 추가하면 캡처한 그림이 마을의 지을 터로 빨려 들어가 건물 한 채를 바로 짓기 시작해요. 캡처에 담긴 내용(코딩·문서·표·채팅·그림·영상)이 건물 종류를, 화면의 색이 벽과 지붕을, 캡처한 크기가 건물 크기를, 캡처한 자리가 문 위치를 정해요. 글자를 더 봐야 하면 이 Mac에서 읽어 공사 중에 건물을 고쳐요. 마을에는 이 값만 남고 사진은 저장하지 않아요.")
+                Text("캡처도 타자나 클릭처럼 마을을 키워요. 캡처를 마을에 보내면 그림이 공사 중인 집으로 빨려 들어가고, 집이 캡처를 닮은 모습이 돼요. 공사가 많이 됐거나 집이 아니면 다음 집이 그 모습으로 지어져요. 캡처에 담긴 내용(코딩·문서·표·채팅·그림·영상)이 집의 종류를, 화면의 색이 벽과 지붕을, 캡처한 크기가 집의 크기를, 캡처한 자리가 문 위치를 정해요. 글자를 더 봐야 하면 이 Mac에서 읽어 공사 중에 고쳐요. 마을에는 이 값만 남고 사진은 저장하지 않아요.")
                     .foregroundStyle(.secondary)
                 Divider()
                 Text("단축키").font(.headline)
@@ -400,10 +399,10 @@ struct CaptureTab: View {
                     Toggle("클립보드에 복사", isOn: Binding(get: { capture.autoCopy }, set: { capture.autoCopy = $0 }))
                     Toggle("폴더에 저장", isOn: Binding(get: { capture.autoSave }, set: { capture.autoSave = $0 }))
                 }
-                Toggle("캡처한 내용은 자동으로 자재 추가", isOn: Binding(get: { capture.autoAdd }, set: { capture.autoAdd = $0 }))
+                Toggle("캡처를 자동으로 마을에 보내기", isOn: Binding(get: { capture.autoAdd }, set: { capture.autoAdd = $0 }))
                 Text(capture.autoAdd
-                     ? (capture.showEditor ? "편집기를 완료 · 닫기 · Esc 어느 쪽으로 닫아도 마을에 건물이 생겨요." : "캡처하자마자 캡처한 자리에서 마을로 빨려 들어가요.")
-                     : (capture.showEditor ? "꺼 두면 편집기에서 「자재로 추가」를 누른 캡처만 건물이 돼요. 그냥 닫으면 생기지 않아요." : "편집기를 열지 않으면 자동 추가를 켜야 마을이 자라요."))
+                     ? (capture.showEditor ? "편집기를 완료 · 닫기 · Esc 어느 쪽으로 닫아도 마을로 보내요." : "캡처하자마자 캡처한 자리에서 마을로 빨려 들어가요.")
+                     : (capture.showEditor ? "꺼 두면 편집기에서 「마을에 보내기」를 누른 캡처만 집의 모습이 돼요. 그냥 닫으면 보내지 않아요." : "편집기를 열지 않으면 켜야 캡처를 닮은 집이 지어져요."))
                     .foregroundStyle(capture.autoAdd || capture.showEditor ? Color.secondary : Color.orange)
                 HStack {
                     Picker("빨려 들어가는 연출", selection: Binding(get: { capture.effect }, set: { capture.effect = $0 })) {

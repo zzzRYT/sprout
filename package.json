@@ -42,6 +42,6 @@
   "private": true,
   "jest": {
     "preset": "jest-expo",
-    "testPathIgnorePatterns": ["/node_modules/", "<rootDir>/scripts/"]
+    "testPathIgnorePatterns": ["/node_modules/", "<rootDir>/scripts/", "<rootDir>/web/"]
   }
 }

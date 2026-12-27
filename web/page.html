@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sprout</title>
+<link rel="icon" href="/*favicon*/">
+<style>:root {
+/*icons*/
+}
+/*style*/</style>
+</head>
+<body>
+<main id="town"><p id="wait">마을을 펼치는 중이에요</p><canvas id="view" role="img" aria-label="마을"></canvas></main>
+
+<section id="journal" class="paper" aria-label="오늘의 작업 일지" hidden>
+  <button class="fold" id="journal-fold" aria-expanded="false"><b class="title">오늘의 작업 일지</b><span class="brief" id="journal-brief"></span></button>
+  <div class="sheet">
+    <p class="line"><span>오늘 함께한 시간</span><b id="time"></b></p>
+    <p class="line"><span>쉬고 돌아오기</span><b id="breaks"></b></p>
+    <p class="line"><i class="cargo"></i><span id="site"></span><b id="part"></b></p>
+    <p class="small" id="why"></p>
+    <p class="small" id="next"></p>
+    <p class="line"><i class="house"></i><span>오늘 <b id="built"></b> · 모두 <b id="buildings"></b></span><i class="resident"></i><b id="people"></b></p>
+    <p id="undetected" hidden>활동 감지를 켜면 다른 창에서 일해도 자라요</p>
+    <p id="news" role="status"></p>
+  </div>
+</section>
+
+<nav id="tools" aria-label="마을 조작" hidden>
+  <button id="left" title="왼쪽으로 돌려 보기 ( [ )" aria-label="왼쪽으로 돌려 보기">↺</button>
+  <button id="right" title="오른쪽으로 돌려 보기 ( ] )" aria-label="오른쪽으로 돌려 보기">↻</button>
+  <button id="out" title="멀리 보기 ( - )" aria-label="멀리 보기">−</button>
+  <button id="in" title="가까이 보기 ( + )" aria-label="가까이 보기">+</button>
+  <button id="whole" title="마을 전체 보기 ( 0 )">전체</button>
+  <button id="edit" aria-pressed="false" title="건물 옮기고 바꾸기">편집</button>
+  <button id="full">전체 화면</button>
+  <button id="hide" title="H 키로도 숨기고 되돌려요">화면만 보기</button>
+  <button id="settings-open" aria-expanded="false" aria-controls="settings">설정</button>
+</nav>
+<button id="show" hidden>메뉴 보이기</button>
+
+<section id="panel" class="card" aria-label="건물 편집" hidden>
+  <p id="hint" role="status"></p>
+  <span><button id="turn-building" hidden>돌리기</button> <button id="remove" hidden>허물기</button> <button id="undo">되돌리기</button> <button id="done" class="main">완료</button></span>
+  <div id="offers" hidden></div>
+</section>
+
+<section id="settings" class="card" aria-label="설정" hidden>
+  <label>계절 <select id="season"><option value="calendar">날짜 따라<option value="spring">봄<option value="summer">여름<option value="autumn">가을<option value="winter">겨울<option value="off">계절 없음</select></label>
+  <label>날씨 <select id="weather"><option value="auto">자동<option value="clear">맑음<option value="rain">비<option value="snow">눈</select></label>
+  <label>움직임 <input type="checkbox" id="motion"></label>
+  <label id="detect-row" hidden>활동 감지 <input type="checkbox" id="detect"></label>
+  <button id="export">마을을 파일로 저장</button>
+  <button id="import">저장한 마을 열기</button>
+  <button id="undo-import" hidden>열기 전 마을로 되돌리기</button>
+  <p>마을은 이 브라우저에만 저장돼요. 다른 컴퓨터나 Mac의 Sprout로 옮길 때는 파일로 저장하세요.</p>
+</section>
+
+<section id="card" class="card" hidden>
+  <h1 id="card-title"></h1>
+  <p id="card-text"></p>
+  <p id="card-buttons"></p>
+</section>
+<p id="notice" role="alert" hidden></p>
+<input type="file" id="file" accept=".json,application/json" hidden>
+
+<script type="text/plain" id="engine">/*worker*/</script>
+<script>/*script*/</script>
+</body>
+</html>

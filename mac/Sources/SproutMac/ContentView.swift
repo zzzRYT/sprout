@@ -32,13 +32,21 @@ struct ContentView: View {
         }
         .padding()
         .frame(minWidth: 700, minHeight: 520)
+        // On the whole window, so the menu bar can ask whichever tab is open.
+        .confirmationDialog("컴퓨터를 쓰는 만큼 마을이 자라게 할까요?", isPresented: $model.askingConsent) {
+            Button("활동 감지 켜기") { model.track(true) }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text(ActivityConsent.text + " 다른 앱에서 붙여넣었는지는 알 수 없어서, 복사한 뒤 처음 키보드를 쓴 때를 한 번으로 세요.")
+        }
     }
 }
 
 struct TownCanvas: NSViewRepresentable {
-    @ObservedObject var town: TownModel
-    var tutorial = false
-    func makeNSView(context: Context) -> TownView { TownView(tutorial: tutorial) { [town] in town } }
+    let town: TownModel
+    var place = TownView.Place.window
+    var memory: String?
+    func makeNSView(context: Context) -> TownView { TownView(town, place: place, memory: memory) }
     func updateNSView(_ view: TownView, context: Context) { view.reschedule() }
 }
 
@@ -47,63 +55,39 @@ struct TownTab: View {
     @ObservedObject var town: TownModel
     let isDemo: Bool
     @State private var result: String?
-    @State private var consent = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                if town.state.openLands.count > 1 {
-                    RegionPicker(town: town).frame(width: 162)
-                }
-                Text(town.landNews).font(.callout).foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                let landmarks = town.state.monuments.filter { $0.land == town.state.land && $0.demolition == nil }
-                if !landmarks.isEmpty {
-                    Menu("랜드마크 \(landmarks.count)") {
-                        ForEach(landmarks, id: \.serial) { lm in
-                            Text(lm.name + (lm.end > town.state.clock ? " · 공사 중" : ""))
-                        }
-                    }.fixedSize()
-                }
-            }
-            TownCanvas(town: town)
-                .aspectRatio(CGFloat(PixelEngine.width) / CGFloat(PixelEngine.height), contentMode: .fit)
+            TownCanvas(town: town, memory: isDemo ? "demo" : "mine")
+                .aspectRatio(1.55, contentMode: .fit)
                 .frame(maxWidth: .infinity)
             HStack {
                 Text(town.summary).font(.headline)
+                if let news = town.latestNews { Text(news).font(.callout).foregroundStyle(.secondary) }
                 Spacer()
-                SpeedControls(town: town)
+                Button("큰 창으로 보기") { model.show(isDemo ? .demo : .mine) }
             }
-            Text(isDemo ? "예시 마을은 내 화면과 연결되지 않아요. 지어낸 캡처로만 자라요."
-                        : "빈자리가 있으면 캡처 한 번에 건물 한 채를 지어요. 캡처에 담긴 내용과 색·크기·위치로 건물이 정해져요. 마을에는 이 값만 남고 사진은 저장하지 않아요.")
+            Text(isDemo ? "예시 마을은 내 화면과 연결되지 않아요. 지어낸 하루로만 자라요."
+                        : "복사, 타자, 클릭, 스크롤, 화면 전환, 붙여넣기, 캡처, 휴식이 섞여 마을이 저절로 자라요. 여러 가지를 고루 할수록 빨리 자라고, 많이 하는 일에 따라 다른 건물이 들어서요. 땅이 차면 마을이 더 넓어져요. 캡처한 화면의 내용과 색은 집의 모습이 되고, 사진은 저장하지 않아요.")
                 .foregroundStyle(.secondary)
             if !isDemo {
                 HStack {
                     Toggle("활동 감지", isOn: Binding(get: { model.tracking }, set: {
-                        if $0 { consent = true } else { model.tracking = false }
+                        if $0 { model.askingConsent = true } else { model.track(false) }
                     }))
-                    .confirmationDialog("오늘의 작업 일지에 활동을 반영할까요?", isPresented: $consent) {
-                        Button("활동 감지 켜기") { model.tracking = true }
-                        Button("취소", role: .cancel) {}
-                    } message: {
-                        Text("업무 시간과 자리 비움, 캡처·복사·앱 전환 횟수, 휴지통에 늘어난 항목 수만 세어 이 Mac에 저장해요. 내용, 키 입력, 파일 이름, 앱 이름은 읽지 않아요. 휴지통은 전체 디스크 접근을 허용했을 때만 세고, 항목 하나마다 주민이 한 명 이사 와요. 다른 앱에서 붙여넣은 횟수는 알 수 없어요. 언제든 끌 수 있어요.")
+                    if model.tracking && !model.trackingHands {
+                        Button(ActivityConsent.more) { model.askingConsent = true }
                     }
-                    if model.tracking && town.trashUnavailable {
-                        Button("휴지통 집계 꺼짐 · 전체 디스크 접근 열기") {
-                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
-                        }
-                        .buttonStyle(.link)
-                    }
-                    Text("지금까지 캡처  \(town.state.accepted)번").bold()
                     Spacer()
                     CapturePermission(capture: model.capture)
                 }
             }
             if isDemo {
                 HStack {
-                    Button("예시 캡처 10장 반영") {
-                        town.capture(TownState.demoShots)
-                        result = "지어낸 캡처 \(TownState.demoShots.count)장을 마을에 반영했어요."
+                    Button("예시 하루 반영") {
+                        let before = town.status.done
+                        town.example()
+                        result = "지어낸 하루 동안 건물 \(town.status.done - before)채가 올라갔어요."
                     }
                     Button("예시 마을 처음부터") {
                         town.reset()
@@ -116,19 +100,9 @@ struct TownTab: View {
     }
 }
 
-struct RegionPicker: View {
-    @EnvironmentObject private var model: AppModel
-    @ObservedObject var town: TownModel
-
-    var body: some View {
-        Picker("지역", selection: Binding(get: { town.state.land }, set: { land in
-            if model.town(model.wallpaperTown) === town { model.editingWallpaper = false }
-            town.visit(land)
-        })) {
-            ForEach(Land.allCases, id: \.self) { region in
-                let locked = !town.state.openLands.contains(region)
-                Text(region.title + (locked ? " · 잠김" : "")).tag(region).disabled(locked)
-            }
-        }
-    }
+/// What is counted and what never is, before anything is.
+enum ActivityConsent {
+    /// For whoever agreed before typing, clicks and scrolling were counted.
+    static let more = "타자 · 클릭 · 스크롤도 세기…"
+    static let text = "컴퓨터 앞에 있던 시간과 쉰 시간, 키보드 · 클릭 · 스크롤을 쓴 시간, 복사 · 붙여넣기 · 앱 전환 횟수만 세어 이 Mac에 저장해요. 어떤 키를 눌렀는지, 무엇을 쓰고 복사했는지, 파일과 앱의 이름은 읽지 않아요. 언제든 끌 수 있어요."
 }
