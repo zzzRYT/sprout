@@ -1,17 +1,26 @@
 import CryptoKit
 import Foundation
 
-/// The user as one more pair of hands in the town. These are the whole rules of the game, on the town's own clock and
-/// without a screen: the wallpaper, the game window and the menu bar all send the same `Help` and show the `Reply`,
-/// and `TownState.board` is all they need to draw it.
-public struct Helper: Codable, Equatable {
-    /// Something the user wants to get done outside the town. The words stay in the town's file on this device.
-    public struct Chore: Codable, Identifiable, Equatable {
-        public let id: Int
-        public let title: String
-        public internal(set) var done: Date?
-    }
+/// What a day at the computer is made of. Only how long and how often is known, never which keys, words or apps.
+/// All of it brings materials, and what the user does most is the trade that opens next.
+public enum Habit: Int, CaseIterable {
+    /// Seconds with the keys, the mouse buttons, the scroll wheel, and at the computer with none of them.
+    case typing, pressing, reading, watching
+    /// Times the clipboard changed, and times another app came to the front.
+    case carrying, visiting
 
+    public var name: String { ["쓰기", "누르기", "읽기", "보기", "옮기기", "오가기"][rawValue] }
+    public var kind: BuildingKind { [.workshop, .designOffice, .bookstore, .cinema, .warehouse, .postOffice][rawValue] }
+    /// How much of it earns a material. Watching is paid as time at the computer alone.
+    var perMaterial: Double { [300, 300, 300, .infinity, 1, 20][rawValue] }
+    /// An ordinary day of it, to weigh a handful of copies against an hour of typing.
+    var ordinary: Double { [2400, 2400, 1800, 10800, 30, 200][rawValue] }
+}
+
+/// The user as one more pair of hands in the town. These are the whole rules of the game, on the town's own clock and
+/// without a screen: the town grows by what the user does anyway (`record`, `grow`), and the wallpaper, the game window
+/// and the menu bar all send the same `Help`, show the `Reply`, and need only `TownState.board` to draw it.
+public struct Helper: Codable, Equatable {
     /// What a resident would like for the town. It waits as long as it takes, and turning it down costs nothing.
     public struct Wish: Codable, Identifiable, Equatable {
         public let id: Int
@@ -36,15 +45,19 @@ public struct Helper: Codable, Equatable {
         public internal(set) var helped: Date?
     }
 
-    public internal(set) var chores: [Chore] = []
     public internal(set) var wishes: [Wish] = []
     public internal(set) var favors: [Favor] = []
     /// Everything the residents were ever glad about. Never spent and never lost.
     public internal(set) var thanks = 0
     public internal(set) var lastThanks: Date?
     public internal(set) var feast: Date?
-    /// How many moved here for what they heard about it. nil in saves from before anyone did.
-    var newcomers: Int?
+    /// Everything the user ever did at the computer, by `Habit`. Like the rest below, absent before the town took after it.
+    var habits: [Double]?
+    /// The part of the next material that is already earned.
+    var spare: Double?
+    /// When the user was last seen at work, and for how long since the last break.
+    var seen: Date?
+    var streak: TimeInterval?
     var nextFavor: Date
     var issued = 0
 
@@ -58,11 +71,15 @@ public struct Helper: Codable, Equatable {
 }
 
 public extension Rules {
-    /// Materials for a finished chore, and for a favor.
-    static let choreReward = 5, favorReward = 3
-    /// A chore is worth a cottage. Shops by size.
+    /// Seconds at the computer that earn a material, on top of what the hands do. `workAlone` where nothing else about
+    /// the day can be seen, as in a browser.
+    static let work: TimeInterval = 900, workAlone: TimeInterval = 300
+    /// Coming back from a break of `pause` or longer, after `streak` at work since the last one.
+    static let breakReward = 3, pause: TimeInterval = 300, streak: TimeInterval = 1500
+    static let favorReward = 3
+    /// Shops by size.
     static let cottageCost = 5, shopCost = [8, 12, 16], feastCost = 30
-    static let choreThanks = 1, favorThanks = 1, wishThanks = 2, feastThanks = 5
+    static let favorThanks = 1, wishThanks = 2, feastThanks = 5
     /// Word gets around: every so many thanks someone new moves in.
     static let newcomerThanks = 15
     static let wishes = 3, favors = 2
@@ -71,10 +88,10 @@ public extension Rules {
     static let farewell: TimeInterval = 5
 }
 
-/// Everything the user can do for the town.
+/// Everything the user can do for the town by hand. None of it is needed for the town to grow.
 public enum Help: Equatable {
-    case add(String), finish(Int), reopen(Int), remove(Int)
-    case grant(Int), pass(Int)
+    /// Hear this wish first, or another one instead.
+    case prefer(Int), pass(Int)
     case tend(Int)
 }
 
@@ -88,103 +105,84 @@ public struct Reply: Equatable {
 }
 
 public extension TownState {
-    /// The one way in for the user's help. nil when it no longer applies: already done, too few materials, no room.
-    /// `date` only files it under a day in the journal; the caller has already ticked the town. `delivery` is how long
-    /// a screen takes to fly the materials to the lot.
+    /// What gathers by itself is spent by itself: the residents see to the first wish that has room, once there is enough
+    /// for it. Returns one building or feast at a time; whoever shows the town calls this after every tick until nil.
+    /// `delivery` is how long a screen takes to fly the materials to the lot.
+    mutating func grow(delivery: (BuildingKind) -> TimeInterval = { _ in 0 }) -> Reply? {
+        guard let least = helper?.wishes.map(\.cost).min(), materials >= least,
+              let wish = wished, materials >= wish.cost else { return nil }
+        helper!.wishes.removeAll { $0.id == wish.id }
+        stock = materials - wish.cost
+        var text = "\(name(of: wish.resident)): 잔치다! 모두 광장으로 모여요.", building: Int?
+        if let kind = wish.kind {
+            text = "\(name(of: wish.resident)): 고마워요! 바로 지으러 갈게요."
+            order(kind, wish.tier, delivery: delivery(kind))
+            building = buildings.count - 1
+            buildings[buildings.count - 1].patron = wish.resident
+            if kind != .cottage { perKind[kind, default: 0] += 1 }
+        } else {
+            helper!.feast = clock
+        }
+        text += thank(wish.kind == nil ? Rules.feastThanks : Rules.wishThanks)
+        startQueued(at: clock)
+        restock()
+        return Reply(text: text, materials: -wish.cost, building: building)
+    }
+
+    /// The wish the materials are being saved for.
+    private var wished: Helper.Wish? {
+        let room = vacancies > 0
+        return helper?.wishes.first { $0.kind == nil || room }
+    }
+
+    /// The one way in for the user's help. nil when it no longer applies: already done, or no room. `date` only files it
+    /// under a day in the journal; the caller has already ticked the town.
     @discardableResult
-    mutating func help(_ help: Help, at date: Date, calendar: Calendar = .current, delivery: (BuildingKind) -> TimeInterval = { _ in 0 }) -> Reply? {
-        record(nil, at: date, calendar: calendar) // a new day clears yesterday's finished chores first
-        var h = helper ?? Helper(nextFavor: clock.addingTimeInterval(60))
+    mutating func help(_ help: Help, at date: Date, calendar: Calendar = .current) -> Reply? {
         defer { restock() }
-        func open(_ id: Int) -> Int? { h.chores.firstIndex { $0.id == id && $0.done == nil } }
-
         switch help {
-        case .add(let words):
-            let title = String(words.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
-            guard !title.isEmpty else { return nil }
-            h.chores.append(.init(id: h.number(), title: title))
-            helper = h
-            return Reply(text: "할 일을 적었어요.", materials: 0)
-
-        case .finish(let id):
-            guard let i = open(id) else { return nil }
-            h.chores[i].done = clock
-            helper = h
-            let news = earn(Rules.choreReward, thanks: Rules.choreThanks, at: date, calendar: calendar)
-            return Reply(text: "할 일을 마쳤어요. 자재가 들어왔어요." + news, materials: Rules.choreReward)
-
-        case .reopen(let id):
-            // A slip of the mouse can be taken back while its materials are still there.
-            guard let i = h.chores.firstIndex(where: { $0.id == id && $0.done != nil }), materials >= Rules.choreReward else { return nil }
-            h.chores[i].done = nil
-            h.thanks -= Rules.choreThanks
-            helper = h
-            stock = materials - Rules.choreReward
-            let before = journal?.helped ?? 0
-            journal?.helped = max(0, before - 1)
-            return Reply(text: "다시 할 일로 돌려놨어요.", materials: -Rules.choreReward)
-
-        case .remove(let id):
-            guard h.chores.contains(where: { $0.id == id }) else { return nil }
-            h.chores.removeAll { $0.id == id }
-            helper = h
-            return Reply(text: "목록에서 지웠어요.", materials: 0)
-
-        case .grant(let id):
-            guard let wish = h.wishes.first(where: { $0.id == id }), materials >= wish.cost,
-                  wish.kind == nil || vacancies > 0 else { return nil }
-            h.wishes.removeAll { $0.id == id }
-            stock = materials - wish.cost
-            var reply = Reply(text: "\(name(of: wish.resident)): 잔치다! 모두 광장으로 모여요.", materials: -wish.cost)
-            if let kind = wish.kind {
-                order(kind, wish.tier, delivery: delivery(kind))
-                reply = Reply(text: "\(name(of: wish.resident)): 고마워요! 바로 지으러 갈게요.", materials: -wish.cost, building: buildings.count - 1)
-                buildings[buildings.count - 1].patron = wish.resident
-                if kind != .cottage { perKind[kind, default: 0] += 1 }
-            } else {
-                h.feast = clock
-            }
-            helper = h
-            let news = earn(0, thanks: wish.kind == nil ? Rules.feastThanks : Rules.wishThanks, at: date, calendar: calendar)
-            startQueued(at: clock)
-            return Reply(text: reply.text + news, materials: reply.materials, building: reply.building)
+        case .prefer(let id):
+            guard let i = helper?.wishes.firstIndex(where: { $0.id == id }), helper!.wishes[i].kind == nil || vacancies > 0 else { return nil }
+            let wish = helper!.wishes.remove(at: i)
+            helper!.wishes.insert(wish, at: 0)
+            return Reply(text: "\(name(of: wish.resident))의 부탁부터 들어줄게요.", materials: 0)
 
         case .pass(let id):
-            guard h.wishes.contains(where: { $0.id == id }) else { return nil }
-            h.wishes.removeAll { $0.id == id }
-            helper = h
+            guard helper?.wishes.contains(where: { $0.id == id }) == true else { return nil }
+            helper!.wishes.removeAll { $0.id == id }
             return Reply(text: "괜찮아요. 다른 이웃의 부탁을 들어 볼게요.", materials: 0)
 
         case .tend(let id):
-            guard let i = h.favors.firstIndex(where: { $0.id == id && $0.helped == nil }) else { return nil }
-            h.favors[i].helped = clock
-            h.nextFavor = max(h.nextFavor, clock.addingTimeInterval(600))
-            helper = h
-            let news = earn(Rules.favorReward, thanks: Rules.favorThanks, at: date, calendar: calendar)
-            return Reply(text: h.favors[i].kind.done + news, materials: Rules.favorReward)
+            guard let i = helper?.favors.firstIndex(where: { $0.id == id && $0.helped == nil }) else { return nil }
+            helper!.favors[i].helped = clock
+            helper!.nextFavor = max(helper!.nextFavor, clock.addingTimeInterval(600))
+            let kind = helper!.favors[i].kind
+            record(.helped(Rules.favorReward), at: date, calendar: calendar)
+            return Reply(text: kind.done + thank(Rules.favorThanks), materials: Rules.favorReward)
         }
     }
 
     /// Returns what else to tell about it.
-    private mutating func earn(_ count: Int, thanks: Int, at date: Date, calendar: Calendar) -> String {
-        record(.helped(count), at: date, calendar: calendar)
-        let now = clock
-        helper!.thanks += thanks
-        helper!.lastThanks = now
-        // Counted apart, so taking a chore back and finishing it again brings no one twice.
-        let due = helper!.thanks / Rules.newcomerThanks, came = helper!.newcomers ?? 0
-        guard due > came else { return "" }
-        helper!.newcomers = due
-        population += due - came
+    private mutating func thank(_ count: Int) -> String {
+        let before = helper!.thanks / Rules.newcomerThanks
+        helper!.thanks += count
+        helper!.lastThanks = clock
+        let came = helper!.thanks / Rules.newcomerThanks - before
+        guard came > 0 else { return "" }
+        population += came
         develop(at: clock)
         startQueued(at: clock)
         return " 소문을 듣고 새 이웃이 이사 왔어요."
     }
 
+    internal mutating func meetHelper() {
+        if helper == nil { helper = Helper(nextFavor: clock.addingTimeInterval(60)) }
+    }
+
     /// Residents keep three wishes up, and now and then something goes wrong outside the town. Called as the clock moves.
     internal mutating func restock() {
         guard built > 0 else { return }
-        if helper == nil { helper = Helper(nextFavor: clock.addingTimeInterval(60)) }
+        meetHelper()
         while helper!.wishes.count < Rules.wishes {
             let wish = nextWish()
             helper!.wishes.append(wish)
@@ -225,17 +223,18 @@ public extension TownState {
         if shortage > 0, !wished.contains(where: { $0.kind == .cottage }) || pick(id, 5) % 4 == 0 {
             return .init(id: id, resident: resident, kind: .cottage, tier: .s)
         }
-        // The trades the town has least of come up first.
-        var rank: [BuildingKind: Int] = [:]
-        for kind in ContentCategory.allCases.map(\.kind) where kind != .cottage && !wished.contains(where: { $0.kind == kind }) {
-            rank[kind] = pick(id, 6, kind.rawValue) % 1000
+        // Trades share the town as the user's day is shared. Before much is known of it, the ones the town has least of come up.
+        var standing: [BuildingKind: Int] = [:]
+        for building in buildings where building.demolition == nil && building.mergedInto == nil { standing[building.design.kind, default: 0] += 1 }
+        let ranked = Habit.allCases.filter { habit in !wished.contains { $0.kind == habit.kind } }.map { habit in
+            (kind: habit.kind, claim: (days(of: habit) + 1) / Double(standing[habit.kind, default: 0] + 1), chance: pick(id, 6, habit.kind.rawValue) % 1000)
         }
-        for building in buildings where building.demolition == nil && building.mergedInto == nil {
-            if let score = rank[building.design.kind] { rank[building.design.kind] = score + 1000 }
-        }
-        let kind = rank.min { ($0.value, $0.key.rawValue) < ($1.value, $1.key.rawValue) }!.key
+        let kind = ranked.min { ($1.claim, $0.chance, $0.kind.rawValue) < ($0.claim, $1.chance, $1.kind.rawValue) }!.kind
         return .init(id: id, resident: resident, kind: kind, tier: Tier(rawValue: pick(id, 7) % 3)!)
     }
+
+    /// How many ordinary days' worth of a habit the town has seen.
+    private func days(of habit: Habit) -> Double { (helper?.habits?[habit.rawValue] ?? 0) / habit.ordinary }
 
     /// The same town always wishes for the same things.
     private func pick(_ id: Int, _ salt: Int, _ word: String = "") -> Int {
@@ -281,20 +280,24 @@ public struct Board: Equatable {
         public let who: String?
         public let text: String
         public let cost: Int
-        /// Why it can't be granted right now.
-        public let missing: String?
+        /// Nowhere to build it right now.
+        public let crowded: Bool
     }
     public let materials: Int
     public let thanks: Int
+    /// In the order they will be seen to.
     public let wishes: [Line]
+    /// The one the materials are being saved for.
+    public let current: Int?
     public let favors: [Line]
-    public let chores: [Helper.Chore]
+    /// What the user does most, by the measure of an ordinary day.
+    public let habit: Habit?
     /// What the town puts up next, and how much more thanks that takes.
     public let next: (name: String, thanks: Int)?
     public let feasting: Bool
 
     public static func == (a: Board, b: Board) -> Bool {
-        a.materials == b.materials && a.thanks == b.thanks && a.wishes == b.wishes && a.favors == b.favors && a.chores == b.chores && a.feasting == b.feasting
+        a.materials == b.materials && a.thanks == b.thanks && a.wishes == b.wishes && a.favors == b.favors && a.habit == b.habit && a.feasting == b.feasting
     }
 }
 
@@ -303,12 +306,10 @@ public extension TownState {
         let h = helper ?? Helper(nextFavor: clock), full = vacancies == 0
         return Board(
             materials: materials, thanks: h.thanks,
-            wishes: h.wishes.map { wish in
-                let missing = wish.kind != nil && full ? "빈자리가 없어요" : materials < wish.cost ? "자재 \(wish.cost - materials)개 부족" : nil
-                return .init(id: wish.id, who: name(of: wish.resident), text: Self.words(wish), cost: wish.cost, missing: missing)
-            },
-            favors: h.favors.filter { $0.helped == nil }.map { .init(id: $0.id, who: nil, text: $0.kind.request, cost: 0, missing: nil) },
-            chores: h.chores.filter { $0.done == nil } + h.chores.filter { $0.done != nil },
+            wishes: h.wishes.map { .init(id: $0.id, who: name(of: $0.resident), text: Self.words($0), cost: $0.cost, crowded: $0.kind != nil && full) },
+            current: h.wishes.first { $0.kind == nil || !full }?.id,
+            favors: h.favors.filter { $0.helped == nil }.map { .init(id: $0.id, who: nil, text: $0.kind.request, cost: 0, crowded: false) },
+            habit: Habit.allCases.filter { days(of: $0) > 0 }.max { days(of: $0) < days(of: $1) },
             next: Helper.stages.first { h.thanks < $0.thanks }.map { ($0.name, $0.thanks - h.thanks) },
             feasting: feasting)
     }

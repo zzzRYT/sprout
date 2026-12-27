@@ -105,30 +105,27 @@ function list(id, items, row) {
   lists[id] = key;
   const at = [...$(id).querySelectorAll('button, input')].indexOf(document.activeElement);
   $(id).replaceChildren(...items.map(row));
-  if (at >= 0) { const all = [...$(id).querySelectorAll('button:enabled, input')]; (all[Math.min(at, all.length - 1)] || $('words')).focus(); }
+  if (at >= 0) { const all = [...$(id).querySelectorAll('button:enabled, input')]; (all[Math.min(at, all.length - 1)] || $('board-fold')).focus(); }
 }
 
 function show() {
   if (!notes) return;
-  const { board, first } = notes, plays = first === 'done' && !hidden;
+  const { board, first } = notes, next = board.wishes.find(w => w.id === board.current), plays = first === 'done' && !hidden;
   $('board').hidden = $('journal').hidden = $('tools').hidden = !plays;
   $('show').hidden = !hidden;
   if (hidden) $('settings').hidden = true;
-  $('board-brief').textContent = papers.board ? '' : `자재 ${board.materials}${board.favors.length ? ` · 손길 ${board.favors.length}` : ''}`;
+  $('board-brief').textContent = papers.board ? '' : `자재 ${board.materials}${next ? '/' + next.cost : ''}${board.favors.length ? ` · 손길 ${board.favors.length}` : ''}`;
   $('materials').textContent = board.materials + '개';
   $('thanks').textContent = board.thanks;
   $('next').textContent = board.next ? ` ${board.next.name}까지 ${board.next.thanks}` : '';
-  $('feasting').textContent = board.feasting ? '잔치 중!' : '들어주면 바로 지어요';
-  list('wishes', board.wishes, w => element('li', {}, element('span', {}, element('b', {}, w.who), w.text),
-    press(w.missing || `자재 ${w.cost}개`, `${w.who}의 부탁 들어주기, 자재 ${w.cost}개${w.missing ? ', ' + w.missing : ''}`, 'stamp', help('grant', w.id), !!w.missing),
+  $('feasting').textContent = board.feasting ? '잔치 중!' : board.habit ? board.habit + '가 많은 마을' : '자재가 차면 알아서 지어요';
+  list('wishes', board.wishes.map(w => ({ ...w, have: w === next ? board.materials : null })), w => element('li', {}, element('span', {}, element('b', {}, w.who), w.text),
+    w.have != null ? gauge(w)
+      : press(w.crowded ? '빈자리 없음' : `먼저 · ${w.cost}`, w.crowded ? '빈자리가 없어요' : `${w.who}의 부탁 먼저 들어주기, 자재 ${w.cost}개`, 'stamp', help('prefer', w.id), w.crowded),
     press('↻', '다른 부탁 듣기', 'small', help('pass', w.id))));
   list('favors', board.favors.length ? board.favors : [null], f => f ? element('li', {}, element('span', {}, f.text), press('돕기 +3', f.text + ' 돕기, 자재 3개', 'stamp', help('tend', f.id)))
     : element('li', { className: 'none' }, '지금은 모두 괜찮아요'));
-  list('chores', board.chores, c => {
-    const done = c.done != null, box = element('input', { type: 'checkbox', checked: done, onchange() { this.checked = done; send('help', { help: [done ? 'reopen' : 'finish', c.id] }); } });
-    return element('li', { className: done ? 'done' : '' }, element('label', {}, box, c.title), press('✕', c.title + ' 지우기', 'small', help('remove', c.id)));
-  });
-  $('reply').textContent = notes.reply || '마을은 기다려 줘요. 할 수 있을 때 도와주세요.';
+  $('reply').textContent = notes.reply || '하던 일을 하세요. 마을은 그 옆에서 자라요.';
 
   $('journal-brief').textContent = notes.shortage ? `주택 ${notes.shortage}채 부족` : `주민 ${notes.population}명`;
   $('journal-brief').className = notes.shortage ? 'brief alarm' : 'brief';
@@ -136,7 +133,10 @@ function show() {
   $('homes').textContent = notes.homes + '채';
   $('shortage').textContent = notes.shortage ? ` ${notes.shortage}채 부족` : '';
   const summary = `굴뚝집 ${notes.cottages}채 · 가게 ${notes.shops}채 · 공사 중 ${notes.works}곳` + (notes.queued ? ` · 대기 ${notes.queued}채` : '');
-  $('summary').textContent = `${summary} · 오늘 도운 일 ${notes.helped}번`;
+  $('summary').textContent = summary;
+  const minutes = Math.floor(notes.seconds / 60);
+  $('today').textContent = `오늘 함께한 시간 ${minutes < 60 ? '' : Math.floor(minutes / 60) + '시간 '}${minutes % 60}분 · 모은 자재 ${notes.gathered}개` + (notes.breaks ? ` · 쉬고 돌아오기 ${notes.breaks}번` : '');
+  $('detect').checked = notes.detecting;
   $('landmarks').textContent = notes.landmarks.join(', ');
   $('news').textContent = notes.news || (notes.occupied >= notes.limit ? '마을이 가득 찼어요. 철거하면 다시 지을 수 있어요.' : `건물 ${notes.occupied}/${notes.limit}채`);
   view.setAttribute('aria-label', `마을. ${summary} · 주민 ${notes.population}명`);
@@ -150,7 +150,12 @@ function show() {
     if (first === 'none') card('내 마을에 첫 집을 지어 보세요', '굴뚝집 한 채는 선물이에요. 이웃이 바로 지어 줄 거예요.', ['집 하나 만들기', () => send('first')], ['저장한 마을 열기', () => $('file').click()]);
     if (first === 'building') card('첫 굴뚝집을 짓고 있어요', '별빛을 따라 자재가 도착하면 주민이 집을 지어요.');
     if (first === 'done' && !moves()) notice('시스템 설정에 맞춰 움직임을 껐어요. 「설정 › 움직임」에서 켤 수 있어요.');
-    if (first === 'done') card('이웃을 도우면 마을이 자라요', '할 일을 끝내거나 마을의 말풍선을 누르면 자재가 모여요. 자재로 부탁을 들어주면 이웃이 집을 지어요.', ['마을 돕기', () => { $('card').hidden = true; $('words').focus(); }]);
+    if (first === 'done') {
+      const close = () => { $('card').hidden = true; $('board-fold').focus(); }, start = ['마을 보기', close];
+      const text = '마을을 켜 두고 하던 일을 하세요. 함께한 시간만큼 자재가 모이고, 자재가 차면 이웃이 알아서 지어요.';
+      if (detects && !notes.detecting) card('곁에 두면 마을이 자라요', text + ' 활동 감지를 켜면 다른 창에서 일하는 동안에도 자라요. 컴퓨터를 쓰고 있는지만 알 뿐, 무엇을 하는지는 몰라요.', ['활동 감지 켜기', () => { close(); detect(true); }], start);
+      else card('곁에 두면 마을이 자라요', text, start);
+    }
   }
 }
 
@@ -162,10 +167,23 @@ function card(title, text, ...buttons) {
   $('card-buttons').firstChild?.focus();
 }
 
-$('write').onsubmit = event => {
-  event.preventDefault();
-  if ($('words').value.trim()) { send('help', { help: ['add', $('words').value] }); $('words').value = ''; }
-};
+function gauge(w) {
+  const e = element('span', { className: 'gauge', role: 'img', ariaLabel: `다음 차례, 자재 ${w.cost}개 중 ${w.have}개` }, `자재 ${w.have}/${w.cost}`);
+  e.style.setProperty('--full', Math.min(100, w.have / w.cost * 100) + '%');
+  return e;
+}
+
+// ---- who is there
+
+const detects = 'IdleDetector' in window;
+async function detect(on) {
+  if (on && await IdleDetector.requestPermission().catch(() => '') !== 'granted') { on = false; notice('브라우저가 활동 감지를 막고 있어요. 마을이 보이는 동안에만 자라요.'); }
+  store.set('detect', on ? 'on' : null);
+  send('detect', { on });
+}
+$('detect-row').hidden = !detects;
+$('detect').onchange = () => detect($('detect').checked);
+document.addEventListener('visibilitychange', () => send('seen', { on: !document.hidden }));
 
 // ---- the tools
 
@@ -241,6 +259,7 @@ worker.onmessage = ({ data }) => ({
     $('card').hidden = true;
     notice('마을을 열었어요.');
   },
+  undetected() { notice('활동 감지를 켜지 못했어요. 「설정」에서 다시 켤 수 있어요.'); },
   unreadable(d) {
     if (d.imported) return notice('Sprout의 마을 파일이 아니에요. 지금 마을은 그대로 있어요.');
     // Never written over: the new town gets the usual place, the old text a place of its own.
@@ -268,4 +287,6 @@ store.set('open', me);
 fold();
 send('look', { look });
 send('open', { text: saved });
+send('seen', { on: !document.hidden });
+if (detects && store.get('detect')) send('detect', { on: true });
 requestAnimationFrame(ask);

@@ -18,11 +18,9 @@ struct FirstRunView: View {
                 VStack(alignment: .leading, spacing: 7) {
                     if let first = town.state.buildings.first {
                         if first.done {
-                            Text("이웃을 도우면 마을이 자라요").font(.title2.bold())
-                            Text("할 일을 끝내거나 마을의 말풍선을 누르면 자재가 모여요. 자재로 부탁을 들어주면 이웃이 집을 지어요.")
-                            Text("화면을 캡처해도 자재 1개로 한 채를 지어요. 영역 캡처 \(model.capture.hotkeys.shortcut(for: .area)?.display ?? "단축키 없음")  ·  단축키는 캡처 탭에서 바꿔요.")
-                                .foregroundStyle(gold)
-                            HStack { CapturePermission(capture: model.capture) }
+                            Text("컴퓨터를 쓰는 만큼 마을이 자라요").font(.title2.bold())
+                            Text("하던 일을 하면 자재가 모이고, 자재가 차면 이웃이 알아서 지어요. 글을 많이 쓰면 공방이, 많이 읽으면 서점이 늘어요.")
+                            Text("활동 감지: " + ActivityConsent.text).font(.callout).foregroundStyle(gold)
                         } else {
                             Text("첫 굴뚝집을 짓고 있어요").font(.title2.bold())
                             Text("별빛을 따라 자재가 도착하면 주민이 집을 지어요.")
@@ -42,11 +40,8 @@ struct FirstRunView: View {
                     action("집 하나 만들기", perform: model.beginTutorial)
                 } else if town.state.buildings.first?.done == true {
                     VStack(spacing: 10) {
-                        Text("지금까지 캡처  \(town.state.accepted)번").bold().foregroundStyle(gold)
-                        action("마을 열기") {
-                            model.finishTutorial()
-                            model.play(.mine)
-                        }
+                        action("활동 감지 켜기") { open(tracking: true) }
+                        Button("켜지 않고 시작") { open(tracking: false) }.buttonStyle(.plain).foregroundStyle(gold)
                     }
                 }
             }
@@ -56,6 +51,13 @@ struct FirstRunView: View {
             .environment(\.colorScheme, .dark)
         }
         .background(ink)
+    }
+
+    private func open(tracking: Bool) {
+        // Leaving it off here never switches off what was agreed to before.
+        if tracking { model.track(true) }
+        model.finishTutorial()
+        model.play(.mine)
     }
 
     private func action(_ title: String, perform: @escaping () -> Void) -> some View {

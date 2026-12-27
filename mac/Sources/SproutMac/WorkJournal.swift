@@ -47,22 +47,35 @@ struct WorkJournal: View {
             }
             .buttonStyle(.plain).accessibilityHint(open ? "일지 접기" : "일지 펼치기")
             if open {
+                let gathered = today?.gathered ?? 0, breaks = today?.breaks ?? 0
                 Paper.rule.frame(height: 2)
                 entry("업무 시간", Self.time(today?.seconds ?? 0), "fields", Text("논밭 ") + Text(percent + "%").bold().foregroundColor(Paper.leaf))
+                Paper.dashes
+                if town.tracksHands {
+                    ForEach([Habit.typing, .pressing, .reading, .watching], id: \.self) { habit in
+                        entry(["쓰기 (키보드)", "누르기 (클릭)", "읽기 (스크롤)", "보기"][habit.rawValue], Self.time(today?.amount(of: habit) ?? 0), "house", Text(habit.kind.displayName))
+                        Paper.dashes
+                    }
+                }
+                entry("복사·붙여넣기", "\(today?.materials ?? 0)회", "house", Text(Habit.carrying.kind.displayName))
+                Paper.dashes
+                entry("앱 전환", "\(today?.switches ?? 0)회", "house", Text(Habit.visiting.kind.displayName))
+                Paper.dashes
+                entry("쉬고 돌아오기", "\(breaks)번", "bench", Text("자재 +\(breaks * Rules.breakReward)개"))
+                Paper.dashes
+                entry("작은 손길", "\(today?.helped ?? 0)번", "resident", Text("고마움 \(town.state.board.thanks)"))
                 Paper.dashes
                 entry("쓰레기 버리기", town.trashUnavailable ? "–" : "\(today?.trash ?? 0)개", "resident",
                       Text(town.trashUnavailable ? "권한 없음" : "주민 +\(today?.trash ?? 0)명"))
                 Paper.dashes
                 entry("캡처", "\(today?.captures ?? 0)회", "house", Text("건물 짓기"))
-                Paper.dashes
-                entry("복사·붙여넣기", "\(today?.materials ?? 0)회", "cargo", Text("남은 자재 \(town.state.materials)개"))
-                Paper.dashes
-                entry("마을 돕기", "\(today?.helped ?? 0)번", "resident", Text("고마움 \(town.state.board.thanks)"))
-                Paper.dashes
-                entry("앱 전환", "\(today?.switches ?? 0)회", "walk", Text("주민 이동"))
-                Paper.dashes
-                entry("자리 비움", Self.time(today?.rest ?? 0), "bench", Text("벤치에서 휴식"))
                 Paper.rule.frame(height: 2)
+                HStack(spacing: 5) {
+                    Paper.icon("cargo")
+                    Text("오늘 모은 자재 ") + Text("\(gathered)개").bold().foregroundColor(Paper.rust)
+                        + Text(" · 남은 자재 ") + Text("\(town.state.materials)개").bold().foregroundColor(Paper.rust)
+                }
+                .frame(height: 22)
                 HStack(spacing: 5) {
                     Paper.icon("resident")
                     Text("주민 ") + Text("\(town.state.population)명").bold().foregroundColor(Paper.rust)
@@ -71,8 +84,8 @@ struct WorkJournal: View {
                     Text("주택 ") + Text("\(town.state.homes)채").bold().foregroundColor(Paper.rust)
                 }
                 .frame(height: 25)
-                if !town.tracked {
-                    Text("활동 감지가 꺼져 있어요").font(.system(size: 11)).foregroundColor(Paper.rust).padding(.bottom, 4)
+                if !town.tracked || !town.tracksHands {
+                    Text(town.tracked ? "쓰기 · 누르기 · 읽기는 아직 세지 않아요" : "활동 감지가 꺼져 있어요").font(.system(size: 11)).foregroundColor(Paper.rust).padding(.bottom, 4)
                 }
             }
         }

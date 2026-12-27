@@ -187,13 +187,17 @@ enum Screenshots {
                 return CaptureFeatures(colors: look.colors, x: look.x, y: look.y, area: [0.05, 0.2, 0.6][n % 3],
                                        shares: [n % 5 == 4 ? trades[n / 5 % 4] : .other: 1])
             }, at: town.clock)
-            town.tick(at: noon - 60)
-            town.record(.arrivals(newcomers), at: noon - 60)
-            town.record(.work(hours * 3600), at: noon - 60)
-            town.record(.rest(25 * 60), at: noon - 60)
-            for _ in 0..<12 { town.record(.capture, at: noon - 60) }
-            for _ in 0..<48 { town.record(.material, at: noon - 60) }
-            for _ in 0..<86 { town.record(.switched, at: noon - 60) }
+            // The day's doings go in the morning, so what they paid for is over by noon.
+            let morning = noon - 4 * 3600
+            town.tick(at: morning)
+            town.record(.arrivals(newcomers), at: morning)
+            town.record(.work(hours * 3600), at: morning)
+            for (habit, share) in [(Habit.typing, 0.18), (.pressing, 0.11), (.reading, 0.09), (.watching, 0.62)] { town.record(.hands(habit, hours * 3600 * share), at: morning) }
+            town.record(.rest(25 * 60), at: morning)
+            for _ in 0..<12 { town.record(.capture, at: morning) }
+            for _ in 0..<48 { town.record(.material, at: morning) }
+            for _ in 0..<86 { town.record(.switched, at: morning) }
+            while town.grow() != nil {}
             town.tick(at: noon)
             return town
         }
@@ -207,6 +211,7 @@ enum Screenshots {
             model.resting = resting
             model.scenery = scenery
             model.tracked = true
+            model.tracksHands = true
             let now = dusk ? noon + 8 * 3600 : noon
             let view = TownView(desktop: !game, game: true, recordingClock: { now }, town: { model })
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
@@ -235,29 +240,20 @@ enum Screenshots {
             try shoot("season-\(season.rawValue)-dusk", grown, dusk: true, scenery: Scenery(season: season, weather: weather))
         }
         var building = town(30, newcomers: 0, hours: 5)
+        for _ in TownState.demoShots { building.record(.material, at: noon - 40) }
         building.capture(TownState.demoShots, at: noon - 40)
         building.tick(at: noon)
         try shoot("season-building", building, scenery: Scenery(season: .winter, weather: .snow))
         try shoot("classic", grown, scenery: Scenery(art: .classic, season: .off))
         try shoot("editing", grown, open: true, editing: true, size: CGSize(width: 1280, height: 800))
-        // The game: a few days of help, then the same town mid-feast, by day and by night.
-        var helped = town(9, newcomers: 5, hours: 3)
-        for (n, chore) in ["보고서 초안 쓰기", "장보기", "책 20쪽 읽기", "운동 30분", "메일 답장", "방 정리"].enumerated() {
-            helped.help(.add(chore), at: noon)
-            if n < 4, let id = helped.board.chores.first(where: { $0.title == chore })?.id { helped.help(.finish(id), at: noon) }
-        }
-        while let wish = helped.board.wishes.first(where: { $0.missing == nil }), helped.materials > 40 { helped.help(.grant(wish.id), at: noon) }
-        try shoot("game", helped, scenery: Scenery(season: .spring, weather: .clear), game: true, size: CGSize(width: 1220, height: 800))
+        // The game: a day's doings turning into buildings, then a full town mid-feast, by day and by night.
+        var busy = town(9, newcomers: 5, hours: 3)
+        for _ in 0..<9 { busy.record(.material, at: noon) }
+        try shoot("game", busy, scenery: Scenery(season: .spring, weather: .clear), game: true, size: CGSize(width: 1220, height: 800))
+        try shoot("game-journal", busy, open: true, scenery: Scenery(season: .spring, weather: .clear), game: true, size: CGSize(width: 1220, height: 800))
         var fair = grown
-        for n in 0..<110 { fair.help(.add("\(n)"), at: noon); fair.help(.finish(fair.board.chores[0].id), at: noon) }
-        for _ in 0..<400 where !fair.feasting { // turn wishes down until someone asks for a feast
-            for wish in fair.board.wishes { fair.help(wish.text.contains("잔치") ? .grant(wish.id) : .pass(wish.id), at: noon) }
-        }
+        for _ in 0..<Rules.feastCost { fair.record(.material, at: noon) }
         try shoot("feast", fair, scenery: Scenery(season: .summer, weather: .clear))
-        fair.tick(at: noon + 8 * 3600 - 60)
-        for _ in 0..<400 where !fair.feasting {
-            for wish in fair.board.wishes { fair.help(wish.text.contains("잔치") ? .grant(wish.id) : .pass(wish.id), at: noon) }
-        }
         try shoot("feast-dusk", fair, dusk: true, scenery: Scenery(season: .autumn, weather: .clear))
         try shoot("window", grown, size: CGSize(width: 940, height: 595))
         try shoot("wide", grown, size: CGSize(width: 1920, height: 720))

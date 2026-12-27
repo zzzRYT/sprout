@@ -67,13 +67,17 @@ final class TownModel: ObservableObject {
     @Published var askingOnDesktop = true
     @Published var journalOpen = false { didSet { journalToggled?(journalOpen) } }
     var journalToggled: ((Bool) -> Void)?
-    /// Whether today's activity reaches this town, and whether the Trash can be counted.
+    /// Whether today's activity reaches this town, what the hands do included, and whether the Trash can be counted.
     @Published var tracked = false
+    @Published var tracksHands = false
     @Published var trashUnavailable = false
 
-    func record(_ event: TownState.Activity?, at date: Date) {
+    /// Without events it only opens a new day's journal.
+    func record(_ events: [TownState.Activity], at date: Date) {
         tick(date)
-        guard state.record(event, at: date) else { return }
+        var changed = state.record(nil, at: date)
+        for event in events where state.record(event, at: date) { changed = true }
+        guard changed else { return }
         save()
         objectWillChange.send()
     }
@@ -94,6 +98,7 @@ final class TownModel: ObservableObject {
         let newDay = state.journal.map { $0.day != Rules.daySerial(now, calendar: .current) } ?? false
         if newDay { state.record(nil, at: now) }
         state.tick(at: now, holding: holding)
+        while let reply = state.grow(delivery: { Self.timing.handoff($0, count: 3) }) { show(reply) }
         deliveries.removeAll { d in state.clock.timeIntervalSince(d.start) > 10 && d.target.map { state.buildings[$0].done } ?? true }
         let after = milestones
         guard newDay || before != after else { return }
@@ -138,22 +143,26 @@ final class TownModel: ObservableObject {
         save()
     }
 
-    /// The user's help, from whatever screen it came. The town's rules decide what comes of it.
+    /// The user's own hand in it, from whatever screen it came. The town's rules decide what comes of it.
     @discardableResult
     func help(_ help: Help, at wall: Date = Date()) -> Reply? {
         tick(wall)
-        guard let reply = state.help(help, at: wall, delivery: { Self.timing.handoff($0, count: 3) }) else { return nil }
-        if let building = reply.building { deliveries.append(Delivery(start: state.clock, count: 3, target: building)) }
+        guard let reply = state.help(help, at: wall) else { return nil }
+        show(reply)
         save()
         objectWillChange.send()
-        latestReply = reply
-        notify?(reply.text + (reply.materials == 0 ? "" : "  자재 \(reply.materials > 0 ? "+" : "–")\(abs(reply.materials))"))
         return reply
     }
-    /// What the last help came to, for the board.
+
+    private func show(_ reply: Reply) {
+        if let building = reply.building { deliveries.append(Delivery(start: state.clock, count: 3, target: building)) }
+        latestReply = reply
+        notify?(reply.text + (reply.materials == 0 ? "" : "  자재 \(reply.materials > 0 ? "+" : "–")\(abs(reply.materials))"))
+    }
+    /// What the residents last said, for the board.
     private(set) var latestReply: Reply?
     @Published var boardOpen = true
-    /// The wallpaper's own board starts folded: chores are words other people may see on a shared screen.
+    /// The wallpaper's own board starts folded, out of the way of what lies on the desktop.
     @Published var deskBoardOpen = false { didSet { boardToggled?(deskBoardOpen) } }
     var boardToggled: ((Bool) -> Void)?
 
@@ -231,7 +240,7 @@ final class TownView: NSView {
     private(set) var journal: FirstClickHost<WorkJournal>?
     private(set) var board: FirstClickHost<HelperBoard>?
     private var boardFloor: NSLayoutConstraint?
-    /// Opens the game window; the wallpaper and the small preview have no place to answer a wish or write.
+    /// Opens the game window; the small preview has no board of its own.
     private let openGame: (() -> Void)?
     private var canvasSize = CGSize.zero
     private let tutorial: Bool
@@ -359,7 +368,7 @@ final class TownView: NSView {
             ])
         }
         if game {
-            let panel = FirstClickHost(rootView: HelperBoard(town: town(), write: desktop ? openGame ?? {} : nil))
+            let panel = FirstClickHost(rootView: HelperBoard(town: town(), desktop: desktop))
             board = panel
             panel.translatesAutoresizingMaskIntoConstraints = false
             addSubview(panel)

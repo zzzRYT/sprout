@@ -4,7 +4,8 @@
  *
  * A town is the very object the Mac saves, with every date in seconds since 2001 as in that file, so towns move between
  * the two as they are. Only `perKind` (counts by kind) and `bytes` (the key) are kept in a handier form.
- * What needs the Mac is left out: captures, the clipboard, the Trash. Towns that had them keep all they built. */
+ * What needs the Mac is left out: captures, the clipboard, the Trash, what the hands do. Towns that had them keep all they
+ * built, and go on taking after their user. */
 (function (root) {
   'use strict';
   const Engine = root.SproutEngine;
@@ -24,10 +25,12 @@
 
   const Rules = {
     collapseDuration: 1.2, collapseSpacing: 0.30,
-    choreReward: 5, favorReward: 3, cottageCost: 5, shopCost: [8, 12, 16], feastCost: 30,
-    choreThanks: 1, favorThanks: 1, wishThanks: 2, feastThanks: 5, newcomerThanks: 15,
+    workAlone: 300, breakReward: 3, pause: 300, streak: 1500, favorReward: 3, cottageCost: 5, shopCost: [8, 12, 16], feastCost: 30,
+    favorThanks: 1, wishThanks: 2, feastThanks: 5, newcomerThanks: 15,
     wishes: 3, favors: 2, feastDuration: 1800, farewell: 5,
   };
+  /// What a day at the computer is made of: the trade it brings and an ordinary day of it, by the number it is saved under.
+  const HABITS = [['쓰기', 'workshop', 2400], ['누르기', 'designOffice', 2400], ['읽기', 'bookstore', 1800], ['보기', 'cinema', 10800], ['옮기기', 'warehouse', 30], ['오가기', 'postOffice', 200]];
   const STAGES = [['꽃길', 10], ['깃발줄', 30], ['봇짐장수', 60], ['등불', 100]];
 
   // ---- the key and what grows out of it
@@ -253,8 +256,32 @@
     if (town.journal && town.journal.day === day) return false;
     town.stock = materials(town);
     town.journal = { day, seconds: 0, trash: 0, materials: 0, switches: 0, rest: 0, captures: 0 };
-    if (town.helper) town.helper.chores = town.helper.chores.filter(c => c.done == null);
     return true;
+  }
+
+  /// `elapsed` seconds with the town in sight, up to now. A browser knows nothing else of the day, so they are worth more here.
+  /// `idle` since the last touch: the first minutes away still count, but the break began with them.
+  function work(town, elapsed, wall, idle = 0) {
+    record(town, wall);
+    const d = new Date((wall + EPOCH) * 1000), midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate()) / 1000 - EPOCH;
+    const worked = Math.min(Math.max(0, elapsed), wall - midnight), h = town.helper ||= newHelper(town.clock + 60);
+    town.journal.seconds += worked;
+    if (h.seen != null && wall - Math.max(worked, idle) - h.seen >= Rules.pause && (h.streak ?? 0) >= Rules.streak) {
+      h.streak = 0;
+      town.journal.breaks = (town.journal.breaks ?? 0) + 1;
+      gather(town, Rules.breakReward);
+    }
+    h.seen = wall - idle;
+    h.streak = (h.streak ?? 0) + worked;
+    gather(town, worked / Rules.workAlone);
+  }
+
+  /// Materials come whole; the part of the next one is kept.
+  function gather(town, share) {
+    const h = town.helper ||= newHelper(town.clock + 60), all = (h.spare ?? 0) + share, whole = Math.floor(all);
+    h.spare = all - whole;
+    town.stock = materials(town) + whole;
+    town.journal.gathered = (town.journal.gathered ?? 0) + whole;
   }
 
   /// Finished cottages, one resident each. Shops and landmarks house no one.
@@ -263,99 +290,72 @@
 
   // ---- the helper
 
-  const newHelper = nextFavor => ({ chores: [], wishes: [], favors: [], thanks: 0, nextFavor, issued: 0 });
+  const newHelper = nextFavor => ({ wishes: [], favors: [], thanks: 0, nextFavor, issued: 0 });
   const stage = helper => STAGES.filter(([, thanks]) => helper.thanks >= thanks).length;
   const cost = wish => !wish.kind ? Rules.feastCost : wish.kind === 'cottage' ? Rules.cottageCost : Rules.shopCost[wish.tier];
   const feasting = town => town.helper?.feast != null && town.clock - town.helper.feast < Rules.feastDuration;
 
-  /// The one way in for the user's help: ['add', words], ['finish' | 'reopen' | 'remove' | 'grant' | 'pass' | 'tend', id].
-  /// null when it no longer applies: already done, too few materials, no room. The caller has already ticked the town.
-  function help(town, [what, value], wall, delivery = () => 0) {
-    record(town, wall);
-    const h = town.helper || newHelper(town.clock + 60), find = (list, test = () => true) => list.find(x => x.id === value && test(x));
-    const reply = act();
+  /// The wish the materials are being saved for: the first that has room.
+  function current(town) {
+    const room = vacancies(town) > 0;
+    return town.helper?.wishes.find(w => !w.kind || room);
+  }
+
+  /// What gathers by itself is spent by itself: the residents see to the wish in turn once there is enough for it. One building
+  /// or feast at a time; whoever shows the town calls this after every tick until null.
+  function grow(town, delivery = () => 0) {
+    if (!town.helper?.wishes.some(w => materials(town) >= cost(w))) return null;
+    const wish = current(town), h = town.helper;
+    if (!wish || materials(town) < cost(wish)) return null;
+    h.wishes = h.wishes.filter(w => w !== wish);
+    town.stock = materials(town) - cost(wish);
+    const reply = { text: `${residentName(town, wish.resident)}: 잔치다! 모두 광장으로 모여요.`, materials: -cost(wish) };
+    if (wish.kind) {
+      order(town, wish.kind, wish.tier, delivery(wish.kind));
+      reply.text = `${residentName(town, wish.resident)}: 고마워요! 바로 지으러 갈게요.`;
+      reply.building = town.buildings.length - 1;
+      town.buildings[reply.building].patron = wish.resident;
+      if (wish.kind !== 'cottage') town.perKind[wish.kind] = (town.perKind[wish.kind] ?? 0) + 1;
+    } else h.feast = town.clock;
+    reply.text += thank(town, wish.kind ? Rules.wishThanks : Rules.feastThanks);
+    startQueued(town, town.clock);
     restock(town);
     return reply;
+  }
 
-    function act() {
-      switch (what) {
-        case 'add': {
-          const title = [...value.trim()].slice(0, 80).join('');
-          if (!title) return null;
-          h.issued += 1;
-          h.chores.push({ id: h.issued, title });
-          town.helper = h;
-          return { text: '할 일을 적었어요.', materials: 0 };
-        }
-        case 'finish': {
-          const chore = find(h.chores, c => c.done == null);
-          if (!chore) return null;
-          chore.done = town.clock;
-          const news = earn(town, Rules.choreReward, Rules.choreThanks, wall);
-          return { text: '할 일을 마쳤어요. 자재가 들어왔어요.' + news, materials: Rules.choreReward };
-        }
-        case 'reopen': {
-          const chore = find(h.chores, c => c.done != null);
-          if (!chore || materials(town) < Rules.choreReward) return null;
-          delete chore.done;
-          h.thanks -= Rules.choreThanks;
-          town.stock = materials(town) - Rules.choreReward;
-          town.journal.helped = Math.max(0, (town.journal.helped ?? 0) - 1);
-          return { text: '다시 할 일로 돌려놨어요.', materials: -Rules.choreReward };
-        }
-        case 'remove': {
-          if (!find(h.chores)) return null;
-          h.chores = h.chores.filter(c => c.id !== value);
-          return { text: '목록에서 지웠어요.', materials: 0 };
-        }
-        case 'grant': {
-          const wish = find(h.wishes);
-          if (!wish || materials(town) < cost(wish) || wish.kind && vacancies(town) === 0) return null;
-          h.wishes = h.wishes.filter(w => w.id !== value);
-          town.stock = materials(town) - cost(wish);
-          const reply = { text: `${residentName(town, wish.resident)}: 잔치다! 모두 광장으로 모여요.`, materials: -cost(wish) };
-          if (wish.kind) {
-            order(town, wish.kind, wish.tier, delivery(wish.kind));
-            reply.text = `${residentName(town, wish.resident)}: 고마워요! 바로 지으러 갈게요.`;
-            reply.building = town.buildings.length - 1;
-            town.buildings[reply.building].patron = wish.resident;
-            if (wish.kind !== 'cottage') town.perKind[wish.kind] = (town.perKind[wish.kind] ?? 0) + 1;
-          } else h.feast = town.clock;
-          reply.text += earn(town, 0, wish.kind ? Rules.wishThanks : Rules.feastThanks, wall);
-          startQueued(town, town.clock);
-          return reply;
-        }
-        case 'pass': {
-          if (!find(h.wishes)) return null;
-          h.wishes = h.wishes.filter(w => w.id !== value);
-          return { text: '괜찮아요. 다른 이웃의 부탁을 들어 볼게요.', materials: 0 };
-        }
-        case 'tend': {
-          const favor = find(h.favors, f => f.helped == null);
-          if (!favor) return null;
-          favor.helped = town.clock;
-          h.nextFavor = Math.max(h.nextFavor, town.clock + 600);
-          const news = earn(town, Rules.favorReward, Rules.favorThanks, wall);
-          return { text: FAVORS[favor.kind][1] + news, materials: Rules.favorReward };
-        }
-      }
-      return null;
+  /// The one way in for the user's help: ['prefer' | 'pass' | 'tend', id]. null when it no longer applies: already done, or no
+  /// room. The caller has already ticked the town.
+  function help(town, [what, id], wall) {
+    const h = town.helper, wish = h?.wishes.find(w => w.id === id), favor = h?.favors.find(f => f.id === id && f.helped == null);
+    let reply = null;
+    if (what === 'prefer' && wish && (!wish.kind || vacancies(town) > 0)) {
+      h.wishes = [wish, ...h.wishes.filter(w => w !== wish)];
+      reply = { text: `${residentName(town, wish.resident)}의 부탁부터 들어줄게요.`, materials: 0 };
     }
+    if (what === 'pass' && wish) {
+      h.wishes = h.wishes.filter(w => w !== wish);
+      reply = { text: '괜찮아요. 다른 이웃의 부탁을 들어 볼게요.', materials: 0 };
+    }
+    if (what === 'tend' && favor) {
+      favor.helped = town.clock;
+      h.nextFavor = Math.max(h.nextFavor, town.clock + 600);
+      record(town, wall);
+      town.journal.helped = (town.journal.helped ?? 0) + 1;
+      gather(town, Rules.favorReward);
+      reply = { text: FAVORS[favor.kind][1] + thank(town, Rules.favorThanks), materials: Rules.favorReward };
+    }
+    restock(town);
+    return reply;
   }
 
   /// Returns what else to tell about it.
-  function earn(town, count, thanks, wall) {
-    record(town, wall);
-    town.stock = materials(town) + count;
-    town.journal.helped = (town.journal.helped ?? 0) + 1;
-    const h = town.helper;
-    h.thanks += thanks;
+  function thank(town, count) {
+    const h = town.helper, before = Math.floor(h.thanks / Rules.newcomerThanks);
+    h.thanks += count;
     h.lastThanks = town.clock;
-    // Word gets around. Counted apart, so taking a chore back and finishing it again brings no one twice.
-    const due = Math.floor(h.thanks / Rules.newcomerThanks), came = h.newcomers ?? 0;
-    if (due <= came) return '';
-    h.newcomers = due;
-    town.population += due - came;
+    const came = Math.floor(h.thanks / Rules.newcomerThanks) - before;
+    if (!came) return '';
+    town.population += came;
     develop(town, town.clock);
     startQueued(town, town.clock);
     return ' 소문을 듣고 새 이웃이 이사 왔어요.';
@@ -390,15 +390,16 @@
     }
     if (stage(h) > 0 && pick(town, id, 4) % 7 === 0 && wished.every(w => w.kind)) return { id, resident, tier: 0 };
     if (shortage(town) > 0 && (!wants('cottage') || pick(town, id, 5) % 4 === 0)) return { id, resident, kind: 'cottage', tier: 0 };
-    // The trades the town has least of come up first.
-    const rank = {};
-    for (const kind of ['workshop', 'bookstore', 'warehouse', 'postOffice', 'designOffice', 'cinema']) {
-      if (!wants(kind)) rank[kind] = pick(town, id, 6, kind) % 1000;
-    }
-    for (const b of town.buildings) if (b.demolition == null && b.mergedInto == null && b.design.kind in rank) rank[b.design.kind] += 1000;
-    const kind = Object.keys(rank).sort((a, b) => rank[a] - rank[b] || (a < b ? -1 : 1))[0];
+    // Trades share the town as the user's day is shared. Before much is known of it, the ones the town has least of come up.
+    const standing = {};
+    for (const b of town.buildings) if (b.demolition == null && b.mergedInto == null) standing[b.design.kind] = (standing[b.design.kind] ?? 0) + 1;
+    const [{ kind }] = HABITS.map(([, kind], i) => ({ kind, claim: (days(h, i) + 1) / ((standing[kind] ?? 0) + 1), chance: pick(town, id, 6, kind) % 1000 }))
+      .filter(x => !wants(x.kind)).sort((a, b) => b.claim - a.claim || a.chance - b.chance || (a.kind < b.kind ? -1 : 1));
     return { id, resident, kind, tier: pick(town, id, 7) % 3 };
   }
+
+  /// How many ordinary days' worth of a habit the town has seen.
+  const days = (h, i) => (h.habits?.[i] ?? 0) / HABITS[i][2];
 
   const pick = (town, id, salt, word = '') => seed(town.bytes, `helper/${id}/${salt}/${word}`);
 
@@ -424,15 +425,16 @@
 
   /// The town's side of the game in words and numbers, in the order a screen shows it.
   function board(town) {
-    const h = town.helper || newHelper(town.clock), full = vacancies(town) === 0, next = STAGES.find(([, thanks]) => h.thanks < thanks);
+    const h = town.helper || newHelper(town.clock), full = vacancies(town) === 0, most = Math.max(...HABITS.map((_, i) => days(h, i))), next = STAGES.find(([, thanks]) => h.thanks < thanks);
     return {
       materials: materials(town), thanks: h.thanks,
       wishes: h.wishes.map(wish => ({
         id: wish.id, who: residentName(town, wish.resident), text: words(wish), cost: cost(wish),
-        missing: wish.kind && full ? '빈자리가 없어요' : materials(town) < cost(wish) ? `자재 ${cost(wish) - materials(town)}개 부족` : null,
+        crowded: !!wish.kind && full,
       })),
+      current: h.wishes.find(w => !w.kind || !full)?.id ?? null,
+      habit: most > 0 ? HABITS[HABITS.findIndex((_, i) => days(h, i) === most)][0] : null,
       favors: h.favors.filter(f => f.helped == null).map(f => ({ id: f.id, text: FAVORS[f.kind][0] })),
-      chores: h.chores.filter(c => c.done == null).concat(h.chores.filter(c => c.done != null)),
       next: next ? { name: next[0], thanks: next[1] - h.thanks } : null,
       feasting: feasting(town),
     };
@@ -723,6 +725,7 @@
     const number = x => typeof x === 'number' && Number.isFinite(x), whole = x => Number.isSafeInteger(x) && x >= 0;
     const optional = (x, test) => x == null || test(x), listOf = (list, test) => Array.isArray(list) && list.every(x => x && test(x));
     const own = (table, name) => Object.hasOwn(table, name);
+    const habits = list => optional(list, l => Array.isArray(l) && l.length === HABITS.length && l.every(x => number(x) && x >= 0));
     const design = d => d && own(KINDS, d.kind) && whole(d.tier) && d.tier < 3 && whole(d.seed)
       && optional(d.look, l => typeof l.wall === 'string' && typeof l.roof === 'string' && number(l.door) && optional(l.wall2, w => typeof w === 'string')
         && optional(l.tag, t => own(TAGS, t)) && optional(l.ornaments, o => listOf(o, x => typeof x === 'string')));
@@ -744,11 +747,12 @@
       && whole(m.generation) && typeof m.artVersion === 'string' && optional(m.demolition, number))), 'landmarks');
     need(optional(town.clearings, list => listOf(list, c => ['forest', 'bridge'].includes(c.project) && number(c.start))), 'clearings');
     need(optional(town.journal, j => Number.isSafeInteger(j.day) && [j.seconds, j.rest].every(number) && [j.trash, j.materials, j.switches, j.captures].every(whole)
-      && optional(j.helped, whole)), 'journal');
-    need(optional(town.helper, h => listOf(h.chores, c => whole(c.id) && typeof c.title === 'string' && optional(c.done, number))
-      && listOf(h.wishes, w => whole(w.id) && whole(w.resident) && optional(w.kind, k => own(KINDS, k)) && whole(w.tier) && w.tier < 3)
+      && [j.helped, j.breaks, j.gathered].every(n => optional(n, whole)) && habits(j.habits)), 'journal');
+    if (town.helper) delete town.helper.chores; // from when the user wrote down things to do
+    need(optional(town.helper, h => listOf(h.wishes, w => whole(w.id) && whole(w.resident) && optional(w.kind, k => own(KINDS, k)) && whole(w.tier) && w.tier < 3)
       && listOf(h.favors, f => whole(f.id) && own(FAVORS, f.kind) && optional(f.helped, number))
-      && whole(h.thanks) && whole(h.issued) && number(h.nextFavor) && optional(h.lastThanks, number) && optional(h.feast, number) && optional(h.newcomers, whole)), 'helper');
+      && whole(h.thanks) && whole(h.issued) && number(h.nextFavor) && optional(h.lastThanks, number) && optional(h.feast, number) && optional(h.seen, number)
+      && optional(h.streak, number) && optional(h.spare, x => number(x) && x >= 0 && x < 1) && habits(h.habits)), 'helper');
     town.bytes = [...atob(key)].map(c => c.charCodeAt(0));
     town.perKind = {};
     for (let i = 0; i < perKind.length; i += 2) {
@@ -762,7 +766,7 @@
   }
 
   root.SproutTown = {
-    EPOCH, LANDS, LIMIT, create, load, save, tick, setSpeed, speed, record, help, board, demolish, selection, select, openLands, land,
+    EPOCH, LANDS, LIMIT, HABITS, create, load, save, tick, setSpeed, speed, record, work, grow, help, board, demolish, selection, select, openLands, land,
     startFirstCottage, handoff, scheduled, monuments, landmarkName, occupied, vacancies, homes, shortage, climate, isDusk, fit, frame,
   };
 })(this);

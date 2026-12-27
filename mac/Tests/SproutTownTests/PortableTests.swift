@@ -21,7 +21,6 @@ final class PortableTests: XCTestCase {
             let after: Double
             let what: String
             var number: Int?
-            var words: String?
         }
         /// Everything about the town after so many steps.
         struct End: Codable {
@@ -36,6 +35,8 @@ final class PortableTests: XCTestCase {
         }
         var plays: [Play]
         var skies: [Sky]
+        /// Name, trade and ordinary day of each habit: a play only meets a few of them.
+        var habits: [String]?
     }
 
     private let calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Asia/Seoul")!; return c }()
@@ -55,6 +56,9 @@ final class PortableTests: XCTestCase {
                 wall += step.after
                 town.tick(at: wall)
                 delivery = act(step, on: &town, at: wall, with: engine) ?? delivery
+                while let reply = town.grow(delivery: { engine.handoff($0, count: 3) }) {
+                    if let building = reply.building { delivery = Delivery(start: town.clock, count: 3, target: building) }
+                }
                 if i % 10 == 9 {
                     tallies.append([town.clock.timeIntervalSinceReferenceDate, Double(town.materials), Double(town.board.thanks), Double(town.built),
                                     Double(town.population), Double(town.buildings.count), Double(town.monuments.count), Double(town.helper?.issued ?? 0)])
@@ -80,6 +84,8 @@ final class PortableTests: XCTestCase {
             XCTAssertEqual(names, sky.names)
             for (a, b) in zip(values, sky.values) { XCTAssertEqual(a, b, accuracy: 1e-9) }
         }
+        let habits = Habit.allCases.map { "\($0.name) \($0.kind.rawValue) \(Int($0.ordinary))" }
+        if recording { fixture.habits = habits } else { XCTAssertEqual(habits, fixture.habits) }
         if recording {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -97,29 +103,32 @@ final class PortableTests: XCTestCase {
         case "demolish":
             town.demolish(serial: some(town.buildings.filter(\.canDemolish).map(\.serial) + town.monuments.filter { $0.demolition == nil }.map(\.serial)), at: town.clock)
             return nil
-        case "add": help = .add(step.words!)
-        case "finish": help = .finish(some(h?.chores.filter { $0.done == nil }.map(\.id) ?? []))
-        case "reopen": help = .reopen(some(h?.chores.filter { $0.done != nil }.map(\.id) ?? []))
-        case "remove": help = .remove(some(h?.chores.map(\.id) ?? []))
-        case "grant": help = .grant(some(h?.wishes.map(\.id) ?? []))
+        // All a browser knows of the day is the time.
+        case "leave": town.record(.work(TimeInterval(n), alone: true, idle: 300), at: wall, calendar: calendar); return nil
+        case "work": town.record(.work(TimeInterval(n), alone: true), at: wall, calendar: calendar); return nil
+        case "prefer": help = .prefer(some(h?.wishes.map(\.id) ?? []))
         case "pass": help = .pass(some(h?.wishes.map(\.id) ?? []))
         case "tend": help = .tend(some(h?.favors.map(\.id) ?? []))
         default: return nil
         }
-        let reply = town.help(help, at: wall, calendar: calendar) { engine.handoff($0, count: 3) }
-        return reply?.building.map { Delivery(start: town.clock, count: 3, target: $0) }
+        town.help(help, at: wall, calendar: calendar)
+        return nil
     }
 
     private func picture(_ town: TownState) -> [String: Any] {
         let b = town.board
         return ["materials": b.materials, "thanks": b.thanks, "feasting": b.feasting, "next": b.next.map { [$0.name, $0.thanks] as [Any] } ?? [],
-                "wishes": b.wishes.map { [$0.who!, $0.text, $0.cost, $0.missing ?? ""] as [Any] }, "favors": b.favors.map(\.text), "chores": b.chores.map(\.title),
+                "wishes": b.wishes.map { [$0.who!, $0.text, $0.cost, $0.crowded] as [Any] }, "favors": b.favors.map(\.text), "current": b.current ?? 0, "habit": b.habit?.name ?? "",
                 "homes": town.homes, "shortage": town.shortage, "occupied": town.occupied, "vacancies": town.vacancies,
                 "names": town.buildings.filter(\.canDemolish).suffix(20).map(\.design.displayName) + town.monuments.map(\.name)]
     }
 
-    /// A town full of captured screens, as only a Mac makes them.
-    private func demo() -> TownState { TownState.demo(now: date(820_000_000)) }
+    /// A town full of captured screens and of someone who types a lot, as only a Mac makes them.
+    private func demo() -> TownState {
+        var town = TownState.demo(now: date(820_000_000))
+        for (habit, amount) in [(Habit.typing, 30_000.0), (.pressing, 7_000), (.carrying, 41)] { town.record(.hands(habit, amount), at: date(820_000_000), calendar: calendar) }
+        return town
+    }
 
     private func date(_ seconds: Double) -> Date { Date(timeIntervalSinceReferenceDate: seconds) }
     private func text(_ data: Data) -> String { String(decoding: data, as: UTF8.self) }

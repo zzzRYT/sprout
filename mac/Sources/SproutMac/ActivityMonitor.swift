@@ -1,6 +1,27 @@
 import AppKit
 import SproutTown
 
+/// How many events of a sort came from the keyboard and the mouse since the Mac started. The system tells these numbers to
+/// any app without a permission, and never which key it was or where the pointer went.
+struct Hands: Equatable {
+    var keys: UInt32 = 0, buttons: UInt32 = 0, wheel: UInt32 = 0
+
+    /// Real devices only: what other programs type and click is not the user's doing.
+    static func now() -> Hands {
+        func count(_ types: CGEventType...) -> UInt32 {
+            types.reduce(0) { $0 &+ CGEventSource.counterForEventType(.hidSystemState, eventType: $1) }
+        }
+        return Hands(keys: count(.keyDown), buttons: count(.leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseDragged), wheel: count(.scrollWheel))
+    }
+
+    /// Whether a sort of event came at all, not how many: a slow typist, a held key and another language's input
+    /// method all count the same.
+    func habits(since old: Hands) -> [Habit] {
+        let busy: [Habit] = (keys != old.keys ? [.typing] : []) + (buttons != old.buttons ? [.pressing] : []) + (wheel != old.wheel ? [.reading] : [])
+        return busy.isEmpty ? [.watching] : busy
+    }
+}
+
 /// One look at counters the system keeps anyway: never contents, names or keys. Only the difference between two
 /// looks is used. A failed read, sleep or a long scheduling gap breaks the interval.
 struct ActivitySample {
@@ -13,11 +34,15 @@ struct ActivitySample {
     var trash: Int?
     /// The clipboard's change counter.
     var board: Int
+    /// nil until the user agreed to it.
+    var hands: Hands?
 
     func changes(since previous: Self) -> [TownState.Activity] {
         let elapsed = time.timeIntervalSince(previous.time)
         guard elapsed > 0, elapsed <= 10 else { return [] }
-        var result: [TownState.Activity] = [max(idle, previous.idle) < Self.pause ? .work(elapsed) : .rest(elapsed)]
+        let present = max(idle, previous.idle) < Self.pause
+        var result: [TownState.Activity] = [present ? .work(elapsed) : .rest(elapsed)]
+        if present, let hands, let old = previous.hands { result += hands.habits(since: old).map { .hands($0, elapsed) } }
         if let trash, let old = previous.trash, trash > old { result.append(.arrivals(trash - old)) }
         if board != previous.board { result.append(.material) }
         return result
@@ -33,13 +58,15 @@ final class ActivityMonitor: NSObject {
     private var awake: NSObjectProtocol?
     private var previous: ActivitySample?
     /// Time not yet saved: the town is written every half minute, not at every look.
-    private var work: TimeInterval = 0, rest: TimeInterval = 0
+    private var work: TimeInterval = 0, rest: TimeInterval = 0, spent: [Habit: TimeInterval] = [:]
+    private var countsHands = false
     /// Displays asleep or another user's session: away, whatever the idle timer says.
     private var absences = Set<Notification.Name>()
 
     init(town: TownModel) { self.town = town }
 
-    func enable(_ enabled: Bool) {
+    func enable(_ enabled: Bool, hands: Bool) {
+        countsHands = hands
         let center = NSWorkspace.shared.notificationCenter
         center.removeObserver(self)
         NotificationCenter.default.removeObserver(self)
@@ -53,6 +80,7 @@ final class ActivityMonitor: NSObject {
         town.resting = false
         town.trashUnavailable = false
         town.tracked = enabled
+        town.tracksHands = enabled && hands
         guard enabled else { return }
         for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification,
                      NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
@@ -85,14 +113,14 @@ final class ActivityMonitor: NSObject {
 
     func event(_ activity: TownState.Activity) {
         guard timer != nil else { return }
-        town.record(activity, at: Date())
+        town.record([activity], at: Date())
     }
 
     private func look() {
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .init(rawValue: ~0)!)
         take(ActivitySample(time: Date(), idle: absences.isEmpty ? idle : .infinity,
                             trash: Self.entryCount(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")),
-                            board: NSPasteboard.general.changeCount))
+                            board: NSPasteboard.general.changeCount, hands: countsHands ? .now() : nil))
     }
 
     func take(_ next: ActivitySample) {
@@ -105,26 +133,29 @@ final class ActivityMonitor: NSObject {
             // What is still unsaved belongs to yesterday, whose tally ends here.
             work = 0
             rest = 0
-            town.record(nil, at: next.time)
+            spent = [:]
+            town.record([], at: next.time)
         }
         for change in next.changes(since: previous) {
             switch change {
-            case .work(let elapsed): work += elapsed
+            case .work(let elapsed, _, _): work += elapsed
+            case .hands(let habit, let elapsed): spent[habit, default: 0] += elapsed
             case .rest(let elapsed): rest += elapsed
-            default: town.record(change, at: next.time)
+            default: town.record([change], at: next.time)
             }
         }
-        if work + rest >= 30 { flush(at: next.time) }
+        if work + rest >= 30 { flush(next) }
     }
 
     @objc private func quitting() { flush() }
-    private func flush() { if let previous { flush(at: previous.time) } }
+    private func flush() { if let previous { flush(previous) } }
 
-    private func flush(at time: Date) {
-        if work > 0 { town.record(.work(work), at: time) }
-        if rest > 0 { town.record(.rest(rest), at: time) }
+    private func flush(_ now: ActivitySample) {
+        town.record((work > 0 ? [.work(work, idle: now.idle.isFinite ? now.idle : 0)] : []) + (rest > 0 ? [.rest(rest)] : [])
+                    + Habit.allCases.compactMap { habit in spent[habit].map { .hands(habit, $0) } }, at: now.time)
         work = 0
         rest = 0
+        spent = [:]
     }
 
     /// How many items a folder holds, as a number from the file system: item names are never listed. nil without
