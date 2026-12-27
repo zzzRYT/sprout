@@ -25,3 +25,5 @@ PR의 시뮬레이터 As-is / To-be: [docs/pr-evidence.md](docs/pr-evidence.md) 
 macOS 배경화면 마을의 설치·업데이트와 첫 집 만들기: [mac/README.md](mac/README.md)
 
 Windows와 Linux에서 여는 한 파일짜리 마을: [web/README.md](web/README.md)
+
+소개 페이지와 개인정보 처리방침(https://sprout.jinjinstar.com): [site/README.md](site/README.md)

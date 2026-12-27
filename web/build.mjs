@@ -11,8 +11,10 @@ const engine = [...read(mac + 'SproutTown/Village.swift').match(/static let scri
 /// The rules and the picture engine of the Mac app, and the sky, for one `this`.
 export const scripts = () => engine.map(name => read(`${mac}SproutTown/JS/${name}.js`)).concat(read('sky.js')).join('\n;');
 
+/// A little picture of the Mac's journal.
+export const image = name => 'data:image/svg+xml,' + encodeURIComponent(read(`${mac}SproutMac/JournalArt/${name}.svg`).replace(/\n/g, ''));
+
 export function page() {
-  const image = name => 'data:image/svg+xml,' + encodeURIComponent(read(`${mac}SproutMac/JournalArt/${name}.svg`).replace(/\n/g, ''));
   const icons = ['cargo', 'resident', 'house', 'roll', 'ribbon'].map(name => `--${name}: url("${image(name)}");`).join('\n');
   const parts = { icons, favicon: image('house'), style: read('page.css'), worker: scripts() + '\n;' + read('worker.js'), script: read('page.js') };
   for (const name in parts) if (/<\/(script|style)/i.test(parts[name])) throw new Error(name + ' would end its element early');

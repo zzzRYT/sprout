@@ -1,14 +1,29 @@
-# Sprout 다운로드 페이지
+# Sprout 소개 페이지
 
-Cloudflare Pages에서 GitHub 저장소를 연결할 때 프로덕션 브랜치는 `main`, 프레임워크는 None, 루트는 `site`, 빌드 명령은 `exit 0`, 출력 디렉터리는 `public`으로 지정한다. 환경 변수나 토큰은 필요 없다.
+https://sprout.jinjinstar.com 에 올라가는 소개, 다운로드, [개인정보 처리방침](privacy.html) 페이지다. 스크롤하면 화면 속 마을이 실제로 자란다. 영상이 아니라 Mac 앱과 같은 규칙과 그림(`mac/Sources/SproutTown/JS`)이 Web Worker에서 돈다.
 
-가비아의 기존 네임서버(NS)는 그대로 유지한다. 승인 후 다음 순서로 연결한다.
+| 파일 | 하는 일 |
+| --- | --- |
+| `index.html` · `style.css` · `privacy.html` | 글과 모양 |
+| `page.js` | 스크롤 위치를 마을의 한 순간으로 바꾸고, 받은 그림을 보여 준다. 장면마다의 길이와 건물 수는 `ACTS`에 있다 |
+| `town.js` | 워커. 보통 하루를 30일 살아 본 마을을 만들고 n채까지 그린다 |
+| `release.mjs` | GitHub 공개 API에서 최신 정식 릴리스를 조회한다. 두 파일이 모두 올라와 있어야 내려받기가 보인다 |
+| `build.mjs` | 위 파일과 마을 엔진, 그림을 `site/dist`에 모은다 |
 
-1. 먼저 Cloudflare Pages 프로젝트의 Custom domains에 `sprout.jinjinstar.com`을 등록한다.
-2. 가비아 DNS에서 호스트 `sprout`의 CNAME 대상을 해당 프로젝트에 실제로 발급된 `*.pages.dev` 호스트명으로 설정한다. 와일드카드, 프로토콜, 경로는 입력하지 않는다.
+```sh
+node site/build.mjs             # site/dist
+node --test site/check.mjs      # 릴리스 상태, 마을, 링크, 처리방침
+python3 -m http.server --directory site/dist --bind 127.0.0.1   # http://127.0.0.1:8000
+```
 
-저장소 루트에서 `node --test site/check.mjs`로 상태별 동작을 확인한다. 로컬 확인은 `python3 -m http.server --directory site/public --bind 127.0.0.1`로 실행하고 http://127.0.0.1:8000 을 연다.
+설치할 패키지는 없다(Node 22 이상).
 
-브라우저가 GitHub 공개 API에서 최신 정식 릴리스를 조회한다. 두 파일이 모두 uploaded 상태이고 크기가 양수여야 다운로드가 열린다. API 호출 한도 초과나 네트워크 오류 시 새로고침으로 재시도한다. 마을 이미지는 mac/docs/screenshots/wallpaper.png의 사본이다.
+## 올리기
 
-[모바일 확인 화면](mobile.png)은 테스트용 릴리스로 촬영했다.
+Cloudflare Pages 프로젝트 `sprout-jinjinstar`에 `site/dist` 폴더를 직접 올린다(대시보드의 Create deployment, Production). 저장소와 자동으로 이어져 있지 않다. 잘못 올렸으면 같은 화면에서 이전 배포로 되돌린다.
+
+도메인은 가비아 DNS의 CNAME(`sprout`)이 이 프로젝트를 가리킨다. 가비아의 네임서버(NS)는 그대로 유지한다.
+
+## 처리방침
+
+앱이 인터넷에 연결하지 않는 동안에만 맞는 글이다. 자동 업데이트처럼 연결하는 코드가 들어오면 `check.mjs`가 실패한다. 그때는 출시 전에 `privacy.html`의 내용과 시행일을 먼저 고친다. 세는 것이나 저장하는 것이 바뀔 때도 같다.

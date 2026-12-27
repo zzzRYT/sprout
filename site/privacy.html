@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>개인정보 처리방침 – Sprout</title>
+<meta name="description" content="Sprout은 계정이 없고 사용자의 정보를 모으거나 보내지 않아요. 무엇을 세고, 어디에 저장하고, 어떻게 지우는지 적었어요.">
+<meta name="theme-color" content="#eef0dc">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<body class="doc">
+<header><a class="logo" href="./"><img src="icon.svg" alt="" width="26" height="26">Sprout</a></header>
+<main>
+<h1>개인정보 처리방침</h1>
+<p class="lead">Sprout은 계정이 없고, 사용자의 정보를 모으거나 보내지 않아요. 마을과 캡처는 모두 내 컴퓨터에만 있어요.</p>
+<p>2026년 12월 28일부터 적용해요. Mac 앱, 브라우저에서 여는 마을(브라우저판), 이 웹사이트에 대한 내용이에요.</p>
+
+<h2>모으는 개인정보는 없어요</h2>
+<p>이름, 이메일, 기기 번호, 위치 같은 개인정보를 받지 않아요. 지금 버전의 앱에는 인터넷에 연결하는 기능이 없고, 광고와 분석 도구, 오류 보고도 들어 있지 않아요. 제작자가 운영하는 서버도 없어요.</p>
+
+<h2>활동 감지가 세는 것</h2>
+<p>활동 감지는 꺼진 채로 시작해요. 무엇을 세는지 보여 드리고 동의하신 뒤에만 켜지고, 마을 창에서 언제든 끌 수 있어요. 켜면 시간과 횟수만 세요.</p>
+<ul>
+<li>최근 5분 안에 키보드나 마우스를 쓴 시간</li>
+<li>타자, 클릭, 스크롤을 한 시간</li>
+<li>쓰던 앱이 바뀐 횟수</li>
+<li>복사한 횟수와, 복사한 뒤 붙여넣었다고 짐작한 횟수</li>
+<li>Sprout으로 캡처한 횟수, 쉬었다 돌아온 횟수</li>
+</ul>
+<p>어떤 키를 눌렀는지, 화면 어디를 눌렀는지, 무엇을 복사했는지, 어떤 앱과 파일을 썼는지는 읽지 않아요. 활동 감지를 끄면 그때부터 세지 않고, 이미 지은 건물은 그대로 남아요. 꺼져 있어도 Sprout으로 캡처한 횟수는 마을에 쌓여요.</p>
+<p>브라우저판에서 활동 감지를 켜면, 컴퓨터 앞에 사람이 있는지와 화면이 잠겼는지만 브라우저가 알려 줘요.</p>
+
+<h2>캡처</h2>
+<ul>
+<li>캡처 단추나 단축키를 쓸 때만 화면을 찍어요. 이때 macOS의 화면 기록 권한이 필요해요.</li>
+<li>캡처를 닮은 집을 지으려고 그림의 색과 글자, 담긴 창이 어떤 종류의 앱인지(코드 편집기, 메신저처럼)를 이 Mac 안에서 살펴봐요. 마을에는 집의 종류, 색, 크기 같은 결과만 남기고 그림, 글자, 앱 이름은 남기지 않아요.</li>
+<li>찍을 때 생기는 임시 파일은 읽자마자 지워요. 글자를 읽는 데 쓴 그림은 기록에 남기지 않고, 읽은 글자는 클립보드에 넣어요.</li>
+<li>공유 단추를 누르면 macOS의 공유 창을 거쳐 직접 고른 앱으로 그림이 전달돼요. 그다음은 그 앱의 방침을 따라요.</li>
+</ul>
+
+<h2>내 컴퓨터에 저장되는 것</h2>
+<div class="wide"><table>
+<thead><tr><th>무엇</th><th>어디에</th><th>언제까지</th></tr></thead>
+<tr><th>마을</th><td><code>~/Library/Application Support/Sprout/village.json</code><br>건물의 자리와 모습, 지어진 이유, 행동별 시간과 횟수. 예시 마을과 예전 버전의 마을도 같은 폴더에 있어요.</td><td>직접 지울 때까지</td></tr>
+<tr><th>최근 캡처</th><td>같은 폴더의 <code>Captures</code></td><td>최근 10장. 장수를 바꾸거나 남기지 않게 할 수 있어요.</td></tr>
+<tr><th>배경화면으로 만든 그림</th><td>같은 폴더의 <code>Wallpapers</code></td><td>화면마다 최근 5장</td></tr>
+<tr><th>설정</th><td>macOS의 앱 설정<br>단축키, 계절, 보는 자리, 활동 감지에 동의했는지</td><td>직접 지울 때까지</td></tr>
+<tr><th>저장한 캡처</th><td>직접 고른 폴더</td><td>직접 지울 때까지</td></tr>
+<tr><th>브라우저판의 마을과 설정</th><td>쓰는 브라우저의 저장 공간</td><td>브라우저에서 사이트 데이터를 지울 때까지</td></tr>
+</table></div>
+
+<h2>지우는 방법</h2>
+<p>Sprout을 종료하고 앱과 <code>~/Library/Application Support/Sprout</code> 폴더를 지우면 마을과 캡처 기록이 모두 사라져요. 설정까지 지우려면 터미널에서 <code>defaults delete com.jinjinstar.sprout.mac</code>을 실행해 주세요. 브라우저판은 브라우저에서 사이트 데이터를 지우면 돼요.</p>
+<p>제작자에게 전달된 정보가 없어서, 제작자가 대신 보여 드리거나 지워 드릴 수 있는 정보도 없어요.</p>
+
+<h2>이 웹사이트</h2>
+<p>쿠키, 분석 도구, 광고를 쓰지 않고 무엇을 입력받지도 않아요. 다만 페이지가 열리려면 아래 두 곳이 IP 주소와 브라우저 종류 같은 접속 정보를 처리해요. 두 회사 모두 미국 회사이고, 제작자가 이 기록을 따로 모으지는 않아요.</p>
+<ul>
+<li><b>Cloudflare</b> – 이 페이지를 보내 줘요. <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare의 방침</a></li>
+<li><b>GitHub</b> – 첫 페이지가 최신 버전을 물어보고, 앱을 내려받는 곳이에요. <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub의 방침</a></li>
+</ul>
+
+<h2>다른 곳에 주지 않아요</h2>
+<p>가진 정보가 없으니 팔거나, 다른 회사에 주거나, 처리를 맡기는 일도 없어요. 어린이의 정보도 모으지 않아요.</p>
+
+<h2>내용이 바뀌면</h2>
+<p>자동 업데이트 확인처럼 인터넷에 연결하는 기능을 넣거나 세는 것이 늘어나면, 그 버전을 내기 전에 이 문서를 먼저 고치고 날짜를 바꿔요. 세는 것이 늘어나면 앱에서도 다시 여쭤봐요. 고친 기록은 <a href="https://github.com/zzzRYT/sprout">GitHub</a>에 남아요.</p>
+
+<h2>문의</h2>
+<p>Sprout 제작자에게 <a href="https://github.com/zzzRYT/sprout/issues">GitHub 이슈</a>로 물어봐 주세요. 누구나 볼 수 있는 곳이니 개인정보는 적지 말아 주세요.</p>
+</main>
+<footer><p><a href="./">처음으로</a><a href="https://github.com/zzzRYT/sprout">소스 코드</a></p></footer>
+</body>
+</html>
