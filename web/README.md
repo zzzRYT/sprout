@@ -5,7 +5,7 @@
 ## 만들고 열기
 
 ```sh
-node web/build.mjs   # web/dist/sprout.html (약 390 KB)
+node web/build.mjs   # web/dist/sprout.html (약 380 KB)
 ```
 
 `sprout.html`을 두 번 누르면 열린다. Node 22가 없으면 PR의 CI 결과에서 `sprout-windows-latest`나 `sprout-ubuntu-latest`를 받으면 그 안에 들어 있다.

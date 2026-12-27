@@ -73,7 +73,7 @@ const place = event => {
 };
 /// Where on the screen, in its own pixels from the middle.
 const middle = (x, y) => ({ x: (x - innerWidth / 2) * (devicePixelRatio || 1), y: (y - innerHeight / 2) * (devicePixelRatio || 1) });
-const fingers = new Map();
+let fingers = new Map();
 let start = null, spread = 0, wheel = 0, pointing = false;
 const gap = () => { const [a, b] = fingers.values(); return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); };
 
@@ -98,7 +98,8 @@ view.addEventListener('pointermove', event => {
   }
 });
 for (const type of ['pointerup', 'pointercancel']) view.addEventListener(type, event => {
-  if (!fingers.delete(event.pointerId)) return;
+  if (!fingers.has(event.pointerId)) return;
+  fingers = new Map([...fingers].filter(([id]) => id !== event.pointerId));
   view.style.cursor = '';
   if (start) act(type === 'pointerup' ? 'up' : 'lost', place(event));
   start = null;
