@@ -45,9 +45,9 @@ extension Screenshots {
         .code: ["import Foundation", "struct Parcel { let number: Int }", "func settle(_ shares: [String: Double]) -> String? {",
                 "    let top = shares.max { $0.value < $1.value }", "    guard let top, top.value >= 0.6 else { return nil }",
                 "    return top.key", "}", "let lots = town.lots.filter { $0.isFree }", "for lot in lots { print(lot.id, lot.frame) }"],
-        .prose: ["마을은 캡처를 할 때마다 조금씩 자라요.", "캡처한 화면을 닮은 집을 목수가 짓기 시작해요.",
+        .prose: ["마을은 컴퓨터를 쓰는 만큼 조금씩 자라요.", "캡처한 화면을 닮은 집을 목수가 짓기 시작해요.",
                  "어떤 화면을 찍었는지에 따라 건물의 업종과 벽 색, 지붕이 달라져요.", "글자는 기기 안에서만 읽고, 마을에는 글자의 모양만 남겨요.",
-                 "Every capture orders one new building for the street.", "오래 쓸수록 거리는 길어지고, 큰 건물이 하나씩 들어서요."],
+                 "A capture shapes the house that is being built.", "오래 쓸수록 구역이 늘고, 호수와 장터가 하나씩 들어서요."],
         .other: ["새 폴더", "이름 바꾸기", "정보 가져오기", "복사", "붙여넣기", "보기 옵션", "정렬 기준", "Open", "Rename", "Duplicate"],
     ]
     private static let table = [["품목", "수량", "단가", "합계"], ["목재", "12", "3,500", "42,000"], ["벽돌", "240", "150", "36,000"],

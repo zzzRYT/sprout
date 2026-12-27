@@ -11,7 +11,7 @@ enum Paper {
                                                     (0xFBE099, 0.94), (0xE5AC58, 0.99), (0xC88137, 1)].map { .init(color: color($0.0), location: $0.1) })
 
     private static let art = Dictionary(uniqueKeysWithValues:
-        ["fields", "resident", "house", "cargo", "walk", "bench", "ribbon", "roll"].map { name in
+        ["resident", "house", "cargo", "ribbon", "roll"].map { name in
             (name, NSImage(contentsOf: Bundle.module.url(forResource: name, withExtension: "svg", subdirectory: "JournalArt")!)!)
         })
 

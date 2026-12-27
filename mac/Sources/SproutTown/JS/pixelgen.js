@@ -615,17 +615,18 @@
     }
     return pieces;
   }
-  // A solid painted by one rule for all its sides: skin(face, x, y, z, round) gives [material, step, light].
+  // A solid painted by one rule for all its sides: skin(face, x, y, z, round) gives [material, step, light]. A light of 8 is
+  // turf, which the seasons colour like the ground.
   function skinned(pc, fid, fc, x, y, z, vx, vy, sh) {
     const R = SH, o = pc.round; let m, i;
     if (o && fid === 'tl') {
       const [cx, cy] = seen(pc, o.x, o.y), a = vx - vy - cx + cy, f = (a / Math.max(.3, o.r(z) * Math.SQRT2) + 1) / 2;
       const s = pc.skin(fid, x, y, z, { a: Math.floor(2 * a), f, angle: Math.atan2(y - o.y, x - o.x) });
       R.em = s[2] | 0; if (s[0] === '#') { R.col = s[1]; return R; }
-      m = MAT[s[0]]; i = (f < .14 ? m.l : f < .42 ? m.l + 1 : f < .66 ? m.l : f < .86 ? m.d : m.d - 1) + s[1];
+      m = MAT[s[0]]; if (m.em) R.em = m.em; i = (f < .14 ? m.l : f < .42 ? m.l + 1 : f < .66 ? m.l : f < .86 ? m.d : m.d - 1) + s[1];
     } else {
       const s = pc.skin(fid, x, y, z); R.em = s[2] | 0; if (s[0] === '#') { R.col = s[1]; return R; }
-      m = MAT[s[0]]; i = (fc === 'T' ? sh ? m.d : m.l + 1 : fc === 'L' ? sh ? m.d : m.l : m.d) + s[1];
+      m = MAT[s[0]]; if (m.em) R.em = m.em; i = (fc === 'T' ? sh ? m.d : m.l + 1 : fc === 'L' ? sh ? m.d : m.l : m.d) + s[1];
     }
     R.col = C(m.r, i); return R;
   }

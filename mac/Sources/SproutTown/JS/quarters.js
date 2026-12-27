@@ -207,7 +207,8 @@
           const q = rng((seed * 131 + n.x * 7919 + n.y * 104729 + l.id) >>> 0), size = l.score < 70 ? q.pick(['M', 'L', 'L']) : l.score < 130 ? q.pick(['S', 'M', 'L']) : q.pick(['S', 'S', 'M']), back = q.pick([0, 0, 0, 1]);
           let spot = null, w, deep; if (!q.chance(.02)) for (w of [q.int(13, 17), 13, 11]) { for (deep of [15, 12]) if ((spot = lot(l, side, n, w, deep, back))) break; if (spot) break; }
           if (!spot) { (n.shut ||= new Set()).add(l.id); continue; }
-          const d = { sort: 'house', seed: q.int(1, 1e6), w, d: deep, size, ...(l.score > 150 && q.chance(.5) ? { low: true } : {}), ...style(q) }, less = deep - plot(d)[1];
+          // Whatever is built where a house was torn down is another one.
+          const own = rng((seed * 31 + id * 7919) >>> 0), d = { sort: 'house', seed: own.int(1, 1e6), w, d: deep, size, ...(l.score > 150 && q.chance(.5) ? { low: true } : {}), ...style(own) }, less = deep - plot(d)[1];
           T.open(l); return T.put(d, spot.X + (spot.k === 3 ? less : 0), spot.Y + (spot.k === 0 ? less : 0), spot.k, id);
         }
         l.full = true;

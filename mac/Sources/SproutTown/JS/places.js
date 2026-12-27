@@ -11,8 +11,8 @@
   Object.assign(MAT, {
     glass: { r: 'slate', l: 2, d: 1 }, gleam: { r: 'sky', l: 2, d: 1 }, deep: { r: 'ink', l: 2, d: 1 }, dark: { r: 'ink', l: 1, d: 0 }, clear: { r: 'azure', l: 3, d: 2 },
     cRed: { r: 'red', l: 3, d: 2 }, cBlue: { r: 'azure', l: 1, d: 0 }, cGreen: { r: 'spring', l: 1, d: 0 }, cGold: { r: 'gold', l: 2, d: 1 }, cPlum: { r: 'plum', l: 2, d: 1 }, cMint: { r: 'mint', l: 1, d: 0 },
-    cWhite: { r: 'cream', l: 4, d: 3 }, cOrange: { r: 'maple', l: 2, d: 1 }, lawn: { r: 'grass', l: 2, d: 1 }, hedge: { r: 'leaf', l: 1, d: 0 }, flag: { r: 'path', l: 2, d: 1 }, rock: { r: 'stone', l: 3, d: 1 },
-    knoll: { r: 'grass', l: 2, d: 2 }, oak: { r: 'wood', l: 3, d: 2 }, beam: { r: 'wood', l: 2, d: 1 }, iron: { r: 'slate', l: 2, d: 1 }, steel: { r: 'slate', l: 3, d: 2 }, pool: { r: 'sky', l: 1, d: 0 }, foam: { r: 'sky', l: 3, d: 2 }, soot: { r: 'shingle', l: 1, d: 0 }
+    cWhite: { r: 'cream', l: 4, d: 3 }, cOrange: { r: 'maple', l: 2, d: 1 }, lawn: { r: 'grass', l: 2, d: 1, em: 8 }, hedge: { r: 'leaf', l: 1, d: 0 }, flag: { r: 'path', l: 2, d: 1 }, rock: { r: 'stone', l: 3, d: 1 },
+    knoll: { r: 'grass', l: 2, d: 2, em: 8 }, oak: { r: 'wood', l: 3, d: 2 }, beam: { r: 'wood', l: 2, d: 1 }, iron: { r: 'slate', l: 2, d: 1 }, steel: { r: 'slate', l: 3, d: 2 }, pool: { r: 'sky', l: 1, d: 0 }, foam: { r: 'sky', l: 3, d: 2 }, soot: { r: 'shingle', l: 1, d: 0 }
   });
 
   // ------------------------------------------------------------------ paint: (u, v) in pixels of a wall gives a step

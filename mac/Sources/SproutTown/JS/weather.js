@@ -40,9 +40,10 @@
   for (const k of ['ink', 'gold', 'glow', 'shingle', 'thatch', 'copper', 'plum', 'moss', 'stone', 'slate', 'tile', 'tile2']) RAMP[k].forEach((c, i) => { STEP[c] = i; });
   for (const c of RAMP.wood) STEP[c] = 1; // the line under orange tiles is brown
 
+  const BEDS = ['spring', 'blossom', 'red', 'gold']; // clover and flower beds: the only ground in these colours
   const GRASS = {
-    spring: swap(ramp('grass', 'spring')), summer: same(), winter: swap(ramp('grass', 'frost')),
-    autumn: swap([[C('grass', 0), C('straw', 0)], [C('grass', 1), C('straw', 1)], [C('grass', 2), C('straw', 2)], [C('grass', 3), C('straw', 3)], [C('grass', 4), C('straw', 4)]])
+    spring: swap(ramp('grass', 'spring')), summer: same(), winter: swap(['grass', ...BEDS].flatMap(k => ramp(k, 'frost'))),
+    autumn: swap([...ramp('grass', 'straw'), ...ramp('spring', 'straw')])
   };
   const LEAVES = { spring: swap(ramp('leaf', 'spring')), summer: same(), autumn: swap(ramp('leaf', 'maple')), winter: swap(ramp('leaf', 'frost')) };
   const WET = swap(RAMP.path.map((c, k) => [c, C('path', k - 1)])), WATER = toward([62, 104, 158], .5), MIST = toward([196, 222, 244], .5);
@@ -53,7 +54,7 @@
   const GLOOM = [same(), gloom(.07), gloom(.13), gloom(.19)];
   const grassy = new Uint8Array(N), paved = new Uint8Array(N);
   for (const c of RAMP.grass) grassy[c] = 1;
-  for (const c of [C('sage', 2), C('sage', 3), C('ochre', 2), C('ochre', 3)]) grassy[c] = 1; // the old farmland
+  for (const k of BEDS) for (const c of RAMP[k]) grassy[c] = 1;
   for (const c of RAMP.path) paved[c] = 1;
   const watery = new Uint8Array(N); for (const c of [C('sky', 0), C('sky', 1), C('blue', 1)]) watery[c] = 1;
   const KEEP = 256; // "not even night changes this one"
@@ -75,6 +76,14 @@
       return v / 200 < cover * 1.6 - .16 + .3 * (at(noise, x * 2, y >> 1) - .5) + .07 * (ihash(x >> 1, rr.bid[i], 5) - .5);
     };
     const puddle = (x, y, share) => at(pool, x + 17, y + 60) < wet * share;
+    const turf = (c, x, y, dim) => {
+      let season = turn(x, y);
+      // Green lingers in patches under the turning trees.
+      if (season === 'autumn' && at(noise, x + 200, y + 150) * .75 + at(grain, x, y) * .25 < .3) season = 'summer';
+      if (season === 'autumn' && !dim && ihash(x, y, 91) < .018) return C('maple', 2 + (ihash(x, y, 92) < .5 ? 1 : 0));
+      if (season === 'spring' && !dim && ihash(x, y, 93) < .006) return C('blossom', 3);
+      return GRASS[season][c];
+    };
     return (i, sx, sy, c, edge, rr) => {
       const x = sx - sc.ox, y = sy - sc.oy;
       const kind = rr.cls[i];
@@ -87,12 +96,7 @@
             return C('snow', at(noise, x + 120, y + 70) > .7 || c === C('grass', 3) ? 4 : 3);
           }
           if (wet && puddle(x, y, .07)) return C('puddle', dim ? 0 : puddle(x, y - 1, .07) ? 1 : 0);
-          let season = turn(x, y);
-          // Green lingers in patches under the turning trees.
-          if (season === 'autumn' && at(noise, x + 200, y + 150) * .75 + at(grain, x, y) * .25 < .3) season = 'summer';
-          if (season === 'autumn' && !dim && ihash(x, y, 91) < .018) return C('maple', 2 + (ihash(x, y, 92) < .5 ? 1 : 0));
-          if (season === 'spring' && !dim && ihash(x, y, 93) < .006) return C('blossom', 3);
-          return GRASS[season][c];
+          return turf(c, x, y, dim);
         }
         if (paved[c]) {
           if (cover && at(noise, x + 40, y) * .6 + at(grain, x, y) * .4 < cover * .72 - .06) return C('snow', dim ? 1 : at(grain, x, y) < .3 ? 3 : 2);
@@ -137,6 +141,7 @@
         if (em === 5) return season === 'winter' ? C(cover > .2 ? 'snow' : 'frost', cover > .2 ? 4 : 1) : season === 'autumn' ? C('gold', 2) : c;
         return LEAVES[season][c];
       }
+      if (em === 8) return turf(c, x, y, dim);
       // Someone lights a lamp when the sky turns dark by day.
       if (em === 1 && !night && s.cloud >= .75 && ihash(rr.bid[i], (x >> 2) + (y >> 3) * 7, 3) < .42) return C('glow', ihash(x, y, 1) < .2 ? 3 : 2);
       return c;
@@ -144,7 +149,7 @@
   }
 
   // ------------------------------------------------------------------ trees and plants
-  const autumnal = ['maple', 'maple', 'gold', 'tile2', 'spring'];
+  const autumnal = ['maple', 'maple', 'gold', 'tile2', 'spring']; // the last still green: only for common trees
   // The ramp of a tree's leaves and the step they start at.
   function foliage(seed, season) {
     const pick = ihash(seed, 7, 1), leaf = season === 'spring' ? (pick < .3 ? 'blossom' : 'spring') : season === 'autumn' ? autumnal[Math.floor(pick * 5)] : 'leaf';
@@ -199,7 +204,7 @@
   function turned(e, season, cover) {
     const seed = e.seed | 0 || Math.round(e.x * 7 + e.y * 13), map = same();
     for (const k in YEAR) RAMP[k].forEach((c, i) => {
-      const to = YEAR[k][season] || (season === 'autumn' && k !== 'gold' && k !== 'maple' ? foliage(seed, season)[0] : null); if (to) map[c] = C(to, Math.min(i, RAMP[to].length - 1));
+      const to = YEAR[k][season] || (season === 'autumn' && k !== 'gold' && k !== 'maple' ? autumnal[Math.floor(ihash(seed, 7, 1) * 4)] : null); if (to) map[c] = C(to, Math.min(i, RAMP[to].length - 1));
     });
     return (sx, sy, put) => e.draw(sx, sy, (x, y, c) => put(x, y, cover > .25 && LEAFY[c] > 2 && ihash(x - sx, y - sy, seed) < cover * (LEAFY[c] > 3 ? 1.2 : .7) ? C('snow', LEAFY[c] > 3 ? 4 : 3) : map[c]));
   }

@@ -7,7 +7,7 @@ import { scripts } from './build.mjs';
 
 const world = {};
 new Function(scripts()).call(world);
-const { Village, Sprout, Sky, Places, Quarters, PixelGen: P } = world;
+const { Village, Sprout, Sky, Places, Quarters, Weather, PixelGen: P } = world;
 const key = n => (n * 104729).toString(16).padStart(8, '0') + '0'.repeat(24);
 const old = readFileSync(new URL('../mac/Tests/SproutTownTests/Fixtures/town-0.4.json', import.meta.url), 'utf8');
 
@@ -26,6 +26,20 @@ test('a mixture of habits builds more than as much of any one', () => {
   // Whoever can only be seen to be there gets an ordinary day's mixture.
   assert.ok(reached(Village.usual(3600)) > reached({ working: 3600 }) + 1);
   assert.equal(Village.usual(1).resting, undefined);
+});
+
+test('hills and flower beds change with the ground around them', () => {
+  const calm = { mix: 0, rain: 0, snow: 0, cover: 0, wet: 0 };
+  const seen = (season, colour, turf, cover = 0) => {
+    const paint = Weather.dress({ time: 'day', w: 1, h: 1, ox: 0, oy: 0 }, Weather.steps({ ...calm, from: season, to: season, cover }));
+    const rr = { cls: [turf ? 2 : 1], emit: [turf ? 8 : 0], up: [0], dim: [0], bid: [1], out: [colour] }, all = new Set();
+    for (let y = 0; y < 60; y++) for (let x = 0; x < 60; x++) all.add(paint(0, x, y, colour, false, rr));
+    return [...all];
+  };
+  const hill = P.C('grass', 2);
+  for (const season of ['spring', 'summer', 'autumn', 'winter']) assert.deepEqual(seen(season, hill, true).sort(), seen(season, hill, false).sort(), season);
+  assert.ok(seen('autumn', hill, true).includes(P.C('straw', 2)));
+  for (const bed of ['blossom', 'red', 'gold', 'spring']) for (const c of seen('winter', P.C(bed, 3), false, 1)) assert.ok(P.RAMP.snow.includes(c), bed);
 });
 
 test('a town gets some of everything, no two alike, and most of it is houses', () => {
@@ -62,6 +76,19 @@ test('a town that is full gets more land, up to its end, and nothing ever stands
   assert.deepEqual(JSON.parse(text).items, items);
   assert.equal(JSON.parse(text).ids, Math.max(...items.map(it => it.id)));
   assert.equal(Village.open(text).save(), text);
+});
+
+test('what is built where a house was torn down is another house', () => {
+  const v = Village.open(null, { key: key(4) }), looks = d => [d.seed, d.kind].join();
+  let i = 0;
+  const until = done => { while (v.done < done) v.record({ habits: Village.usual(600), now: ++i * 600, day: 0 }); };
+  until(25);
+  const gone = [...v.town.items.values()].filter(it => it.design.sort === 'house').slice(2, 7);
+  for (const it of gone) assert.ok(v.remove(it.id));
+  until(v.done + 8);
+  const again = gone.map(it => v.town.under(it.X + it.W / 2, it.Y + it.D / 2)).map((it, k) => [it, gone[k]]).filter(([it]) => it);
+  assert.ok(again.length >= 3);
+  for (const [now, was] of again) assert.notEqual(looks(now.design), looks(was.design));
 });
 
 test('every place stays inside the part of the picture that is redrawn with it', () => {
