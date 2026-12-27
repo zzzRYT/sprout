@@ -137,7 +137,7 @@ extension Screenshots {
         for (i, example) in examples.enumerated() {
             let shot = read[i]
             try write(fakeScreen(example), String(format: "%02d-%@-screen", i + 1, example.name))
-            town.capture([shot.first], at: now)
+            town.simulateCaptures([shot.first], at: now)
             let draft = town.buildings[i].design
             // Only a capture the windows left open is read; the others are final from the start.
             if shot.first.awaitsText { town.settle(serial: i + 1, as: shot.read, at: now + 1) }
@@ -169,7 +169,7 @@ extension Screenshots {
                 var one = TownState(key: TownState.demoKey, now: now)
                 var shares = [row.0: 0.65]
                 if let ornament, ornament != row.0 { shares[ornament] = 0.3 }
-                one.capture([CaptureFeatures(colors: [RGB(0.97, 0.97, 0.96), RGB(0.90, 0.25, 0.20)], x: 0.5, y: 0.5, area: row.1, shares: shares)], at: now)
+                one.simulateCaptures([CaptureFeatures(colors: [RGB(0.97, 0.97, 0.96), RGB(0.90, 0.25, 0.20)], x: 0.5, y: 0.5, area: row.1, shares: shares)], at: now)
                 one.advance(to: now + 3600)
                 _ = engine.frame(one, at: now + 3600, width: 512, height: 320, dusk: false, reduceMotion: true)
                 if let sprite = TownView.cgImage(engine.isolatedSprite(serial: 1)) {
@@ -191,6 +191,7 @@ extension Screenshots {
                       name, enlarge: 3)
         }
         let settling = now
+        town.record(.material, at: now)
         let delivery = town.capture(read[8].first, at: now, arrivingAfter: SuckEffect.direct.duration, timedBy: engine), serial = town.buildings.count
         try frame("capture-settle-1-before", town, [delivery], after: 30)
         town.settle(serial: serial, as: read[8].read, at: now + 30)
@@ -210,6 +211,7 @@ extension Screenshots {
             var state = town
             let lead = 0.5, travel = effect == nil ? 0.16 : still ? SuckEffect.fade : effect!.duration
             // A plain close orders nothing.
+            state.record(.material, at: now)
             let run = effect.map { _ in state.capture(read[1].read, at: now + lead, arrivingAfter: travel, timedBy: engine) }
             _ = engine.frame(state, deliveries: run.map { [$0] } ?? [], at: now + lead, width: 512, height: 320, dusk: false, reduceMotion: true)
             let pixel = run.flatMap { engine.landing(lot: state.buildings[$0.target!].lot) } ?? (0, 0)

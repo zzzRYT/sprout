@@ -38,6 +38,7 @@ final class DemolitionTests: XCTestCase {
             XCTAssertTrue(town.demolish(serial: current.serial, at: now))
             town = try JSONDecoder().decode(TownState.self, from: JSONEncoder().encode(town))
             XCTAssertNotNil(town.lots[0].demolition)
+            town.record(.material, at: now)
             XCTAssertEqual(town.capture(shots(1)[0], at: now + 3, arrivingAfter: 0.42, timedBy: engine).target, town.buildings.count - 1)
             town.advance(to: now + 90)
             XCTAssertEqual(town.lots.count, 2)

@@ -8,7 +8,7 @@ final class TownSpeedTests: XCTestCase {
 
     func testLargeBackToBackRunsOrderEveryCaptureOnceAcrossRelaunch() throws {
         var town = TownState(key: TownState.demoKey, now: start)
-        for _ in 0..<2 { town.capture(shots(500, .document), at: start) }
+        for _ in 0..<2 { town.simulateCaptures(shots(500, .document), at: start) }
         XCTAssertEqual(town.accepted, 1000)
         XCTAssertEqual(town.perKind[.bookstore], 1000)
         XCTAssertEqual(town.buildings.count, 100)
@@ -25,7 +25,7 @@ final class TownSpeedTests: XCTestCase {
 
     func testFastForwardProgressMigrationSlotsAndClockRollback() throws {
         var town = TownState(key: TownState.demoKey, now: start)
-        town.capture(shots(30), at: start)
+        town.simulateCaptures(shots(30), at: start)
         town.setSpeed(.quadruple, at: start)
         town.tick(at: start + 15)
         XCTAssertEqual(town.built, 1)

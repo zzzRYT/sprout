@@ -18,9 +18,9 @@ struct FirstRunView: View {
                 VStack(alignment: .leading, spacing: 7) {
                     if let first = town.state.buildings.first {
                         if first.done {
-                            Text("캡처하면 마을이 자라요").font(.title2.bold())
-                            Text("화면을 캡처할 때마다 건물 한 채를 바로 짓기 시작해요.")
-                            Text("영역 캡처 \(model.capture.hotkeys.shortcut(for: .area)?.display ?? "단축키 없음")  ·  단축키는 캡처 탭에서 바꿔요.")
+                            Text("이웃을 도우면 마을이 자라요").font(.title2.bold())
+                            Text("할 일을 끝내거나 마을의 말풍선을 누르면 자재가 모여요. 자재로 부탁을 들어주면 이웃이 집을 지어요.")
+                            Text("화면을 캡처해도 자재 1개로 한 채를 지어요. 영역 캡처 \(model.capture.hotkeys.shortcut(for: .area)?.display ?? "단축키 없음")  ·  단축키는 캡처 탭에서 바꿔요.")
                                 .foregroundStyle(gold)
                             HStack { CapturePermission(capture: model.capture) }
                         } else {
@@ -43,7 +43,10 @@ struct FirstRunView: View {
                 } else if town.state.buildings.first?.done == true {
                     VStack(spacing: 10) {
                         Text("지금까지 캡처  \(town.state.accepted)번").bold().foregroundStyle(gold)
-                        action("마을 열기", perform: model.finishTutorial)
+                        action("마을 열기") {
+                            model.finishTutorial()
+                            model.play(.mine)
+                        }
                     }
                 }
             }

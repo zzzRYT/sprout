@@ -100,7 +100,7 @@ final class RulesTests: XCTestCase {
     func testEveryCaptureCountsAndBuilds() {
         var town = TownState(key: Data(count: 16), now: .distantPast)
         let t0 = Date(timeIntervalSince1970: 1_797_300_000)
-        for count in [100, 18, 40, 5] { town.capture(shots(count, .design), at: t0) }
+        for count in [100, 18, 40, 5] { town.simulateCaptures(shots(count, .design), at: t0) }
         XCTAssertEqual(town.accepted, 163)
         XCTAssertEqual(town.perKind, [.designOffice: 163])
         XCTAssertEqual(town.buildings.map(\.design.kind), Array(repeating: .designOffice, count: 100))

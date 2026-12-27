@@ -458,6 +458,18 @@
     return E.selectable[id - 1] || 0;
   }
 
+  // Id of the favor drawn at this pixel, -1 on a resident with a wish, 0 on neither.
+  function asks(x, y) {
+    if (!E || !E.sc.hits) return 0;
+    const X = (x + .5) * E.scale, Y = (y + .5) * E.scale, hits = E.sc.hits.filter(({ box: [a, b, c, d] }) => X >= a && X < c && Y >= b && Y < d);
+    return hits.length ? Math.max(...hits.map(h => h.id)) : 0;
+  }
+
+  function standing(sc, stage) {
+    const all = sc.wear ? E.static.concat(Weather.decor(sc, E.lamps)).map(sc.wear) : E.static;
+    return stage ? all.concat(root.Helper.dress(sc, stage, E.lamps)).sort((a, b) => a.x + a.y - b.x - b.y) : all;
+  }
+
   function highlight(buf, serial) {
     const it = serial < 0 ? E.landmarks.find(it => it.selectable && it.d.serial === serial) : E.items[E.selectable.indexOf(serial)];
     if (!it) return;
@@ -503,6 +515,9 @@
     const sc = E.sc;
     const t = o.reduce ? 0 : Math.max(0, now);
     sc.sprites = [];
+    sc.hits = [];
+    const stage = o.helper ? o.helper.stage : 0;
+    if (E.stage !== stage) { E.stage = stage; E.pixels = null; }
     const climate = o.climate;
     o.weather = sc.weather = climate ? { umbrella: climate.rain > .15, scarf: climate.cover > .3 || (climate.mix > .5 ? climate.to : climate.from) === 'winter' } : {};
     sc.frame = Math.floor(t * 8);
@@ -530,6 +545,7 @@
     } else {
       if (sc.brook) root.Country.live(sc,t);
       lanes.life(sc,o,t,busy);
+      root.Helper.live(sc,o,t);
     }
     Life.gauges(sc);
     const buf = E.rr.final.slice();
@@ -537,7 +553,7 @@
     if (sc.brook) root.Country.flow(sc, E.rr, buf, t);
     sc.fields(E.rr,buf,o.ripeness);
     if (legacy) root.Territory.distant(sc,E.rr,buf,o,neighbours,t);
-    P.paintFixed(E.pixels ??= P.fixedPixels(sc, E.rr, sc.wear ? E.static.concat(Weather.decor(sc, E.lamps)).map(sc.wear) : E.static), E.rr, buf);
+    P.paintFixed(E.pixels ??= P.fixedPixels(sc, E.rr, standing(sc, stage)), E.rr, buf);
     P.overlay(sc, E.rr, buf);
     if (climate) {
       if (climate.rain > .04) E.rr.eaves ??= Weather.eaves(E.rr);
@@ -577,7 +593,7 @@
   function palette() { return P.RGB; }
   function handoff(kind, count) { return F.plan(FLIGHT, kind, count, [0, 0], [0, 0]).handoff; }
 
-  root.SproutEngine = { mergeSite, frame, sprite, pick, door, scales: () => E.items.map(it => it.b.scale), site: n => landingAt(n).map(v=>Math.floor(v/E.scale)), squareFrame, palette, handoff,
+  root.SproutEngine = { mergeSite, frame, sprite, pick, asks, door, scales: () => E.items.map(it => it.b.scale), site: n => landingAt(n).map(v=>Math.floor(v/E.scale)), squareFrame, palette, handoff,
     place: (list,at) => at ? at.map(s => lanes.lots[s]) : place(list), plan: lanes.plan,
     line: (n,old) => old ? line(n) : lanes.lines[n] };
 })(this);

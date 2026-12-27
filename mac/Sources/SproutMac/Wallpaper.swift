@@ -72,7 +72,10 @@ final class WallpaperController {
         (window.contentView as? TownView)?.setEditing(editing, exit: exitEdit ?? {})
     }
 
-    init(town: @escaping @MainActor () -> TownModel) {
+    private let openGame: () -> Void
+
+    init(openGame: @escaping () -> Void = {}, town: @escaping @MainActor () -> TownModel) {
+        self.openGame = openGame
         self.town = town
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.rebuild() }
@@ -95,7 +98,7 @@ final class WallpaperController {
             window.isReleasedWhenClosed = false
             window.hasShadow = false
             window.backgroundColor = .black
-            window.contentView = TownView(desktop: true, town: town)
+            window.contentView = TownView(desktop: true, game: true, openGame: openGame, town: town)
             window.setFrame(screen.frame, display: false)
             configure(window)
             window.orderFrontRegardless()
@@ -165,7 +168,7 @@ final class WallpaperController {
         let fit = PixelEngine.fit(state, physicalWidth: pw, physicalHeight: ph)
         let now = Date()
         let frame = PixelEngine().frame(state, at: state.gameTime(at: now), width: fit.width, height: fit.height, dusk: PixelEngine.isDusk(now), reduceMotion: true,
-                                        everyone: everyone, resting: resting, art: scenery.art, climate: scenery.climate(at: now, over: state))
+                                        everyone: everyone, resting: resting, art: scenery.art, climate: scenery.climate(at: now, over: state), game: .thanks)
         guard let small = TownView.cgImage(frame),
               let ctx = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)

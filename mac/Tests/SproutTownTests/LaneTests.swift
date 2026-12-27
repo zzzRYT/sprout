@@ -13,6 +13,38 @@ private func town(_ houses: Int) -> TownState {
 }
 
 final class LaneTests: XCTestCase {
+    func testLegacyLogsSurviveMidnightAndAreSpentOnlyOnce() throws {
+        var state = town(0)
+        state.record(.material, at: epoch)
+        state.stock = nil
+        let data = try JSONEncoder().encode(state)
+        state = try JSONDecoder().decode(TownState.self, from: data)
+        state.record(nil, at: epoch + 86400)
+        XCTAssertEqual(state.materials, 1)
+        state.capture(shots(1), at: state.clock)
+        let restored = try JSONDecoder().decode(TownState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(restored.materials, 0)
+        XCTAssertEqual(restored.buildings.count, 1)
+    }
+
+    func testCaptureSpendsOnlyAvailableLogs() throws {
+        var state = town(0)
+        let engine = PixelEngine()
+        XCTAssertNil(state.capture(shots(1)[0], at: state.clock, arrivingAfter: 0, timedBy: engine).target)
+        XCTAssertTrue(state.buildings.isEmpty)
+        state.record(.material, at: epoch)
+        state.capture(shots(2), at: state.clock)
+        XCTAssertEqual(state.buildings.count, 1)
+        XCTAssertEqual(state.accepted, 3)
+        XCTAssertEqual(state.journal?.materials, 1)
+        XCTAssertEqual(state.materials, 0)
+        state.record(.material, at: epoch)
+        state.record(nil, at: epoch + 86400)
+        let restored = try JSONDecoder().decode(TownState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(restored.materials, 1)
+        XCTAssertEqual(restored.journal?.materials, 0)
+    }
+
     func testAddressesNeverOverlapAndNoRouteCrossesOne() throws {
         let context = try XCTUnwrap(PixelEngine().engine.context)
         let result = context.evaluateScript("""
@@ -112,7 +144,7 @@ final class LaneTests: XCTestCase {
 
     func testATownHoldsAHundredBuildingsAndCapturesStillCount() throws {
         var full = town(0)
-        full.capture(shots(TownState.limit + 5), at: full.clock)
+        full.simulateCaptures(shots(TownState.limit + 5), at: full.clock)
         XCTAssertEqual(full.buildings.count, TownState.limit)
         XCTAssertEqual(full.accepted, TownState.limit + 5)
         XCTAssertEqual(full.vacancies, 0)
@@ -124,7 +156,7 @@ final class LaneTests: XCTestCase {
             full.advance(to: full.clock + Rules.collapseDuration + 1)
         }
         let free = full.vacancies, before = full.buildings.count
-        full.capture(shots(free + 1), at: full.clock)
+        full.simulateCaptures(shots(free + 1), at: full.clock)
         XCTAssertEqual(full.buildings.count, before + free)
         XCTAssertEqual(full.vacancies, 0)
         XCTAssertNotNil(full.lanePlan(.valley), "rebuilding never pushes the town off the lanes")
@@ -136,10 +168,12 @@ final class LaneTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
         let model = TownModel(url: url) { town(TownState.limit) }
         var left = model.state.vacancies
+        for _ in 0...left { model.record(.material, at: Date()) }
         while left > 0 { XCTAssertNotNil(model.capture(shots(1)[0], arrivingAfter: 0)); left -= 1 }
         let accepted = model.state.accepted
         XCTAssertNil(model.capture(shots(1)[0], arrivingAfter: 0))
         XCTAssertEqual(model.state.accepted, accepted + 1)
+        XCTAssertEqual(model.state.materials, 1)
     }
 
     /// A town saved by 0.4 with three lands, landmarks and a landmark rebuilt after a demolition, all made up.

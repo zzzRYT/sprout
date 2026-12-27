@@ -179,6 +179,16 @@
     for(let x=48;x<=192;x+=48) for(let y=48;y<=192;y+=48) if(road(x,y)) S.lamp(sc,x-3,y+3,st);
     const inset=Math.max(0,398-Math.floor(o.W/2));
     if(o.classic) scatter(sc,o,road,active,inset); else root.Country.lay(sc,o,{road,active,plots,inset});
+    // The outermost streets towards us, where nothing stands in front.
+    sc.fronts=[...active].flatMap(id=>{ const i=id%5, j=Math.floor(id/5), x=48*i, y=48*j;
+      return [i>3||!active.has(id+1)?[[x+48,y],[x+48,y+48]]:0, active.has(id+5)?0:[[x,y+48],[x+48,y+48]]].filter(Boolean); });
+    // The old woods have neither bridge nor pasture, and a narrow canvas cuts some of it off: use the front streets then.
+    const spots=sc.spots||{};
+    sc.spots={};
+    ['log','cart','sheep','kitten'].forEach((kind,k)=>{
+      const p=spots[kind], X=p&&2*(p[0]-p[1])+sc.ox, [[x,y],[a,b]]=sc.fronts[k%sc.fronts.length];
+      sc.spots[kind]=p&&X>16&&X<o.W-22?p:[(x+a)/2+(x===a?1.5:k*3),(y+b)/2+(x===a?k*3:1.5)];
+    });
     sc.corners=[[112.5,138.5],[128.5,139.5]];
     return sc;
   }
@@ -224,7 +234,7 @@
         if(clock>=l.duration+l.wait){clock-=l.duration+l.wait; continue;}
         const u=Math.min(1,clock/l.duration), x=l.x+u*l.dx,y=l.y+u*l.dy;
         const pose=o.resting||u===1?0:Math.floor(clock*8)%4;
-        crowd.push(root.Folk.person(id,x,y,{pose:o.resting?'rest':pose,back:l.dx+l.dy<0,left:l.dx<l.dy,weather:o.weather}));
+        crowd.push({...root.Folk.person(id,x,y,{pose:o.resting?'rest':pose,back:l.dx+l.dy<0,left:l.dx<l.dy,weather:o.weather}),id});
         break;
       }
     }
@@ -232,6 +242,7 @@
       if(o.resting) sc.sprites.push({type:'grid',x:p.x,y:p.y,z:0,ax:7,bias:1,
         rows:['wwwwwwwwwwwwwww','kkkkkkkkkkkkkkk','wwwwwwwwwwwwwww','kkkkkkkkkkkkkkk','.k...........k.','.k...........k.'],map:{k:['wood',0],w:['wood',4]}});
       sc.sprites.push(p);
+      root.Helper.mood(sc,p,o,t);
     }
     // Copied materials wait beside the well as a stack of logs, at most nine: rows of four, three and two.
     for(let n=0;n<Math.min(o.materials,9);n++){

@@ -188,16 +188,16 @@ final class CaptureMappingTests: XCTestCase {
     func testOnlySettledCapturesCountTowardsWhatTheTownIsKnownFor() throws {
         var town = TownState(key: TownState.demoKey, now: noon)
         // Unlisted apps and captures nothing settled build, but do not count.
-        town.capture(shots(3) + Array(repeating: shot(area: 0.03, [.code: 0.5], shape: .other), count: 3), at: noon)
+        town.simulateCaptures(shots(3) + Array(repeating: shot(area: 0.03, [.code: 0.5], shape: .other), count: 3), at: noon)
         XCTAssertEqual(town.buildings.map(\.design.kind), [.cottage, .cottage, .cottage, .workshop, .workshop, .workshop])
         XCTAssertTrue(town.perKind.isEmpty)
         XCTAssertNil(town.leadingKind)
         // Three of nine is under 40%: no one content leads.
-        town.capture(shots(3, .code) + shots(3, .table) + shots(3, .document), at: noon)
+        town.simulateCaptures(shots(3, .code) + shots(3, .table) + shots(3, .document), at: noon)
         XCTAssertEqual(town.perKind, [.workshop: 3, .warehouse: 3, .bookstore: 3])
         XCTAssertNil(town.leadingKind)
         // Four of ten is enough, and survives a relaunch.
-        town.capture(shots(1, .document), at: noon)
+        town.simulateCaptures(shots(1, .document), at: noon)
         town = try JSONDecoder().decode(TownState.self, from: JSONEncoder().encode(town))
         XCTAssertEqual(town.leadingKind, .bookstore)
     }
@@ -205,6 +205,7 @@ final class CaptureMappingTests: XCTestCase {
     func testEveryCaptureOrdersItsBuildingAtOnceAndWorkStartsWhenItsPictureArrives() throws {
         let engine = PixelEngine()
         var town = TownState(key: TownState.demoKey, now: noon)
+        town.record(.material, at: noon)
         let run = town.capture(shot([RGB(0.12, 0.13, 0.15), RGB(0.9, 0.25, 0.2)], x: 0.9, area: 0.6), at: noon, arrivingAfter: 0.42, timedBy: engine)
         // The picture is carried to the lot above the desktop: the engine draws no flight, only the pile on arrival.
         XCTAssertEqual(run.target, 0)
@@ -230,10 +231,10 @@ final class CaptureMappingTests: XCTestCase {
         XCTAssertNil(engine.landing(lot: 99))
 
         // Unlisted apps build cottages, sized by the capture rather than by the seed.
-        town.capture(shots(3), at: noon + 30)
+        town.simulateCaptures(shots(3), at: noon + 30)
         XCTAssertEqual(town.buildings.dropFirst().map(\.design.kind), [.cottage, .cottage, .cottage])
         XCTAssertEqual(town.buildings[1].design.size, "S")
-        town.capture(shots(100, .media), at: noon + 40)
+        town.simulateCaptures(shots(100, .media), at: noon + 40)
         // The town takes 100 buildings; captures beyond that are counted and build nothing.
         XCTAssertEqual(town.accepted, 104)
         XCTAssertEqual(town.buildings.count, 100)
@@ -250,7 +251,7 @@ final class CaptureMappingTests: XCTestCase {
         var town = TownState(key: TownState.demoKey, now: noon)
         // A cottage, then a browser capture: with one worker the second starts when the first is finished.
         let browser = shot([RGB(0.97, 0.97, 0.96), RGB(0.9, 0.25, 0.2)], x: 0.4, area: 0.2, [.other: 1])
-        town.capture(shots(1) + [browser], at: noon)
+        town.simulateCaptures(shots(1) + [browser], at: noon)
         XCTAssertEqual(town.buildings[1].design.kind, .cottage)
         XCTAssertEqual(town.buildings[1].pending, true)
         XCTAssertTrue(town.perKind.isEmpty)
@@ -284,7 +285,7 @@ final class CaptureMappingTests: XCTestCase {
         XCTAssertEqual(town.buildings[1], finished)
         XCTAssertEqual(town.perKind, [.workshop: 1])
         // Text that arrives after the building is finished counts, and leaves the building alone.
-        town.capture([browser], at: noon + 410)
+        town.simulateCaptures([browser], at: noon + 410)
         town.advance(to: noon + 500)
         let cottage = town.buildings[2]
         XCTAssertTrue(cottage.done)
@@ -295,7 +296,7 @@ final class CaptureMappingTests: XCTestCase {
         XCTAssertEqual(sprite(town, 2), picture)
         // A reading that confirms the guess leaves no draft behind.
         let mixed: [ContentCategory: Double] = [.code: 0.5, .chat: 0.1]
-        town.capture([shot(mixed)], at: noon + 510)
+        town.simulateCaptures([shot(mixed)], at: noon + 510)
         town.settle(serial: 4, as: shot(mixed, shape: .other), at: noon + 511)
         XCTAssertNil(town.buildings[3].draft)
         XCTAssertNil(town.buildings[3].pending)
@@ -320,7 +321,7 @@ final class CaptureMappingTests: XCTestCase {
         XCTAssertEqual(town.perKind, [:])
         XCTAssertNil(town.leadingKind)
         // The next capture builds on the next lot. The material left on the tray is not carried over.
-        town.capture([shot([RGB(0.25, 0.65, 0.35)], x: 0.7, [.design: 1])], at: town.clock + 10)
+        town.simulateCaptures([shot([RGB(0.25, 0.65, 0.35)], x: 0.7, [.design: 1])], at: town.clock + 10)
         let restored = try JSONDecoder().decode(TownState.self, from: JSONEncoder().encode(town))
         XCTAssertEqual(restored.buildings, town.buildings)
         XCTAssertEqual(restored.buildings.prefix(2).map(\.design), before.map(\.design))
@@ -344,12 +345,12 @@ final class CaptureMappingTests: XCTestCase {
         XCTAssertTrue(town.demolish(serial: 3, at: now))
         now += 10
         // Right side of the screen: the later of the two cleared lots. Then only the first is left.
-        town.capture([shot(x: 0.9)], at: now)
+        town.simulateCaptures([shot(x: 0.9)], at: now)
         XCTAssertEqual(town.buildings.last?.lot, 2)
-        town.capture([shot(x: 0.9)], at: now)
+        town.simulateCaptures([shot(x: 0.9)], at: now)
         XCTAssertEqual(town.buildings.last?.lot, 0)
         // No cleared lot: the next one on the street, wherever the capture was.
-        town.capture([shot(x: 0.1)], at: now)
+        town.simulateCaptures([shot(x: 0.1)], at: now)
         XCTAssertEqual(town.buildings.last?.lot, 3)
     }
 
@@ -359,7 +360,7 @@ final class CaptureMappingTests: XCTestCase {
             var town = TownState(key: TownState.demoKey, now: noon)
             var shares: [ContentCategory: Double] = [.table: 0.65]
             if let other { shares[other] = 0.3 }
-            town.capture([shot(colors, area: 0.6, shares), shot(colors, area: 0.3, [.document: 1])], at: noon)
+            town.simulateCaptures([shot(colors, area: 0.6, shares), shot(colors, area: 0.3, [.document: 1])], at: noon)
             town.advance(to: noon + 3600)
             return town
         }
