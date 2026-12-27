@@ -6,7 +6,7 @@
   const lawn = (x, y) => { const h = h2(x, y, 9); return C('grass', h < .05 ? 3 : h > .985 ? 1 : 2); };
   const earth = (x, y) => { const h = h2(x * 1.4, y * 1.4, 4); return C('path', h < .2 ? 1 : h > .9 ? 3 : 2); };
   const near = (x, y, cx, cy, R, rough = .6) => Math.hypot(x - cx, y - cy) + (h2(x * 2, y * 2, 6) - .5) * rough < R;
-  root.Places.ground = { flags, lawn, earth, near };
+  root.Places.ground = { flags, lawn, earth, near, water };
 
   // ================================================================== 큰 나무
   // A trunk that widens at the foot, leans by `lean` pixels, and splits towards the crown.

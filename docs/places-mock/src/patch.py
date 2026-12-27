@@ -10,7 +10,7 @@ sub("""          const surf = best.faces[fid];
           let lx = hx - best.X, ly = hy - best.Y;""","""          const nx = best.P[bf * 4], ny = best.P[bf * 4 + 1];
           const fc = fid === 'tl' ? 'R' : Math.abs(nx) + Math.abs(ny) < 1e-6 ? 'T' : ny > nx ? 'L' : 'R';
           const [face, surf] = facing(best, fid);
-          const vx = hx, vy = hy; if (scene.turn) [hx, hy] = unturn(hx, hy, scene.turn);
+          const vx = hx, vy = hy; if (scene.turn) [hx, hy] = unturn(hx, hy, scene.turn); if (best.spin) [hx, hy] = unturn(hx - best.spin[1], hy - best.spin[2], best.spin[0]);
           let lx = hx - best.X, ly = hy - best.Y;""")
 sub("const c = shade(best, surf, fid, fc, lx, ly, hz, sh, px, py);","const c = best.skin ? skinned(best, fid, fc, hx, hy, hz, vx, vy, sh) : shade(best, surf, face, fc, lx, ly, hz, sh, px, py);")
 sub("const gcol = groundFn(gxw, gyw, px, py, scene);","const g = scene.turn ? unturn(gxw, gyw, scene.turn) : [gxw, gyw], gcol = groundFn(g[0], g[1], px, py, scene);")
@@ -24,6 +24,13 @@ sub("  // How willingly snow lies here","""  // The town seen from another corne
     const P = pc.P; for (let i = 0; i < P.length; i += 4) [P[i], P[i + 1]] = quarter(P[i], P[i + 1], q);
     pc.bb = null; pc.at = null; pc.turned = q; return pc;
   }
+  // One building turned by quarters on its own spot: made at the origin, then set down with its corner at (tx, ty).
+  function settle(pc, k, tx, ty) {
+    const P = pc.P; for (let i = 0; i < P.length; i += 4) { [P[i], P[i + 1]] = quarter(P[i], P[i + 1], k); P[i + 3] += P[i] * tx + P[i + 1] * ty; }
+    pc.bb = null; pc.at = null; pc.spin = [k, tx, ty]; return pc;
+  }
+  // Where a point of the building's own plan lies once it is set down and the town is turned.
+  function seen(pc, x, y) { if (pc.spin) { [x, y] = quarter(x, y, pc.spin[0]); x += pc.spin[1]; y += pc.spin[2]; } return quarter(x, y, pc.turned | 0); }
   // Walls and slopes that nobody could see borrow the picture of the side across.
   const ACROSS = { nx: ['px', 'py'], ny: ['py', 'px'], px: ['nx', 'py'], py: ['ny', 'px'], sxn: ['sx', 'sy'], syn: ['sy', 'sx'], hxn: ['hx', 'sx', 'hy'], hyn: ['hy', 'sy', 'hx'], back: ['sy', 'sx'], q: ['hx', 'hy', 'sy', 'sx'] };
   function facing(pc, fid) {
@@ -58,7 +65,7 @@ sub("  // How willingly snow lies here","""  // The town seen from another corne
   function skinned(pc, fid, fc, x, y, z, vx, vy, sh) {
     const R = SH, o = pc.round; let m, i;
     if (o && fid === 'tl') {
-      const [cx, cy] = quarter(o.x, o.y, pc.turned | 0), a = vx - vy - cx + cy, f = (a / Math.max(.3, o.r(z) * Math.SQRT2) + 1) / 2;
+      const [cx, cy] = seen(pc, o.x, o.y), a = vx - vy - cx + cy, f = (a / Math.max(.3, o.r(z) * Math.SQRT2) + 1) / 2;
       const s = pc.skin(fid, x, y, z, { a: Math.floor(2 * a), f, angle: Math.atan2(y - o.y, x - o.x) });
       R.em = s[2] | 0; if (s[0] === '#') { R.col = s[1]; return R; }
       m = MAT[s[0]]; i = (f < .14 ? m.l : f < .42 ? m.l + 1 : f < .66 ? m.l : f < .86 ? m.d : m.d - 1) + s[1];
@@ -69,6 +76,7 @@ sub("  // How willingly snow lies here","""  // The town seen from another corne
     R.col = C(m.r, i); return R;
   }
   // How willingly snow lies here""")
-sub("LANDMARKS, genLandmark, RAMPS,","LANDMARKS, genLandmark, turn, quarter, unturn, backs, RAMPS,")
+sub("LANDMARKS, genLandmark, RAMPS,","LANDMARKS, genLandmark, turn, quarter, unturn, settle, backs, RAMPS,")
 sub("    puddle: ['3a5678',","    lake: ['1d4f8f', '2f74c4', '4d9be6', '8fd3ff', 'e4f7ff'],\n    puddle: ['3a5678',")
+sub("const a = (x - y - surf.cx + surf.cy) * (pc.swap ? -1 : 1), half","let dx = x - surf.cx, dy = y - surf.cy; if (pc.swap) [dx, dy] = [dy, dx]; [dx, dy] = quarter(dx, dy, (pc.turned | 0) + (pc.spin ? pc.spin[0] : 0) & 3);\n      const a = dx - dy, half")
 open(p,'w').write(s)
