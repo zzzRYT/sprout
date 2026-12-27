@@ -61,6 +61,7 @@
     straw: ['6a5f38', '8a8040', 'a99a4c', 'c6b360', 'e4d48c'],
     frost: ['4f6a5e', '6d8672', '8ba088', 'abb99f', 'd2dac6'],
     storm: ['3f4d68', '596a88', '7686a1', '96a4b6', 'b9c4cd'],
+    lake: ['1d4f8f', '2f74c4', '4d9be6', '8fd3ff', 'e4f7ff'],
     puddle: ['3a5678', '557ba1', '83abca', 'c2deec'],
     sandstone: ['4a3338', '80604f', 'ab8a65', 'd3b581', 'f0dfae'],
     limestone: ['4c4a63', '7f7f9c', 'a9adc2', 'd5dadf', 'f7f6ee'],
@@ -152,7 +153,7 @@
   Tex.prototype.put = function (u, v, mat, off, em) {
     if (u < 0 || v < 0 || u >= this.w || v >= this.h) return;
     const m = typeof mat === 'string' ? MAT[mat] : mat, i = v * this.w + u;
-    if (this.cls === 'R') { this.lit[i] = this.sh[i] = C(m.r, m.d + (off | 0)); }
+    if (this.cls === 'R') { this.lit[i] = C(m.r, m.l + (off | 0)); this.sh[i] = C(m.r, m.d + (off | 0)); }
     else if (this.cls === 'T') { this.lit[i] = C(m.r, m.l + 1 + (off | 0)); this.sh[i] = C(m.r, m.d + (off | 0)); }
     else { this.lit[i] = C(m.r, m.l + (off | 0)); this.sh[i] = C(m.r, m.d + (off | 0)); }
     this.em[i] = em | 0;
@@ -1487,21 +1488,22 @@
           else { hx = o0 + bt; hy = bt; hz = o2 + 2 * bt; }
           const wx = o0 + bt, wy = bt, wz = o2 + 2 * bt;
           const fid = best.F[bf];
-          const surf = best.faces[fid];
-          const fw = best.swap ? (SWAPID[fid] || fid) : fid;
-          const fc = FACE_CLASS[fw] || 'R';
+          const nx = best.P[bf * 4], ny = best.P[bf * 4 + 1];
+          const fc = fid === 'tl' ? 'R' : Math.abs(nx) + Math.abs(ny) < 1e-6 ? 'T' : ny > nx ? 'L' : 'R';
+          const [face, surf] = facing(best, fid);
+          const vx = hx, vy = hy; if (scene.turn) [hx, hy] = unturn(hx, hy, scene.turn); if (best.spin) [hx, hy] = unturn(hx - best.spin[1], hy - best.spin[2], best.spin[0]);
           let lx = hx - best.X, ly = hy - best.Y;
           if (best.swap) { const t = lx; lx = ly; ly = t; }
           let sh = false;
           if (fc !== 'R' && !opt.noShadow) sh = shadowed(wx, wy, wz);
-          const c = shade(best, surf, fid, fc, lx, ly, hz, sh, px, py);
+          const c = best.skin ? skinned(best, fid, fc, hx, hy, hz, vx, vy, sh) : shade(best, surf, face, fc, lx, ly, hz, sh, px, py);
           out[i] = c.col; emit[i] = c.em; dim[i] = sh || fc === 'R' ? 1 : 0;
           up[i] = surf && surf.bare ? 0 : lie(best, bf, wz); // no snow holds on a mill's or a kiln's sloping wall
           depth[i] = wx + wy + wz; pid[i] = best._i; bid[i] = best.b ? best.b.uid | 0 : -1; cls[i] = 2;
         } else {
           const t = (sy - sx / 2) / 2; // ground z = 0
           const gxw = o0 + t, gyw = t;
-          const gcol = groundFn(gxw, gyw, px, py, scene);
+          const g = scene.turn ? unturn(gxw, gyw, scene.turn) : [gxw, gyw], gcol = groundFn(g[0], g[1], px, py, scene);
           pid[i] = -1; bid[i] = -1;
           up[i] = 0; dim[i] = 0;
           if (gcol < 0) { cls[i] = 0; out[i] = 0; depth[i] = -1e9; continue; }
@@ -1512,6 +1514,64 @@
       }
     }
     return rr;
+  }
+  // The town seen from another corner: every solid is turned by quarters, and a point on it is turned back before it is painted.
+  const quarter = (x, y, q) => q === 1 ? [-y, x] : q === 2 ? [-x, -y] : q === 3 ? [y, -x] : [x, y];
+  const unturn = (x, y, q) => quarter(x, y, (4 - q) % 4);
+  function turn(pc, q) {
+    const P = pc.P; for (let i = 0; i < P.length; i += 4) [P[i], P[i + 1]] = quarter(P[i], P[i + 1], q);
+    pc.bb = null; pc.at = null; pc.turned = q; return pc;
+  }
+  // One building turned by quarters on its own spot: made at the origin, then set down with its corner at (tx, ty).
+  function settle(pc, k, tx, ty) {
+    const P = pc.P; for (let i = 0; i < P.length; i += 4) { [P[i], P[i + 1]] = quarter(P[i], P[i + 1], k); P[i + 3] += P[i] * tx + P[i + 1] * ty; }
+    pc.bb = null; pc.at = null; pc.spin = [k, tx, ty]; return pc;
+  }
+  // Where a point of the building's own plan lies once it is set down and the town is turned.
+  function seen(pc, x, y) { if (pc.spin) { [x, y] = quarter(x, y, pc.spin[0]); x += pc.spin[1]; y += pc.spin[2]; } return quarter(x, y, pc.turned | 0); }
+  // Walls and slopes that nobody could see borrow the picture of the side across.
+  const ACROSS = { nx: ['px', 'py'], ny: ['py', 'px'], px: ['nx', 'py'], py: ['ny', 'px'], sxn: ['sx', 'sy'], syn: ['sy', 'sx'], hxn: ['hx', 'sx', 'hy'], hyn: ['hy', 'sy', 'hx'], back: ['sy', 'sx'], q: ['hx', 'hy', 'sy', 'sx'] };
+  function facing(pc, fid) {
+    if (pc.faces[fid]) return [fid, pc.faces[fid]];
+    const known = pc.far || (pc.far = {}); return known[fid] || (known[fid] = across(pc, fid));
+  }
+  function across(pc, fid) {
+    const f = pc.faces, h = pc.b && pc.b.house;
+    if (h && /^b[1-4]$/.test(fid)) { // the far leaves of a curb roof: the near ones, mirrored about the house
+      const both = f.sx && f.sy, id = fid === 'b1' ? f.sy ? 'sy' : 'sx' : fid === 'b2' ? both ? 'sx' : f.hy ? 'hy' : 'hx' : fid === 'b3' ? 'hy' : 'hx';
+      if (f[id]) return [id, { ...f[id], ridge: (f[id].axis === 'x' ? pc.b.d : pc.b.w) - f[id].ridge }];
+    }
+    if (h && fid === 'n1') for (const id of ['py', 'px']) if (f[id] && f[id].t === 'wall') return [id, f[id]];
+    // The far gable of a house whose street gable is a separate stepped wall: plain wall, not eaves board.
+    const end = fid === 'ny' ? f.sx && f.py : fid === 'nx' ? f.sy && f.px : null;
+    if (h && end && end.t === 'fascia') return [fid, { t: 'mat', mat: h.upper || h.wall }];
+    for (const id of ACROSS[fid] || []) if (f[id]) return [id, f[id]];
+    if (pc.behind && pc.behind[fid]) return [fid, pc.behind[fid]];
+    if (pc.b && pc.b.roofMat && /^(sxn|syn|a1|a2|back|hxn|hyn)$/.test(fid)) return [fid, { t: 'mat', mat: h ? h.roof : pc.b.roofMat, pat: 'rows' }];
+    return [fid, f.px || f.py || f.pz];
+  }
+  // A roof built as two leaves: the far one takes the tiles of the near one, which was laid just before it.
+  function backs(pieces) {
+    let sy = null, sx = null;
+    for (const pc of pieces) {
+      if (pc.faces.sy && pc.faces.sy.t === 'roof') sy = pc.faces.sy; if (pc.faces.sx && pc.faces.sx.t === 'roof') sx = pc.faces.sx;
+      pc.behind = { syn: sy, sxn: sx, hyn: sy, hxn: sx };
+    }
+    return pieces;
+  }
+  // A solid painted by one rule for all its sides: skin(face, x, y, z, round) gives [material, step, light].
+  function skinned(pc, fid, fc, x, y, z, vx, vy, sh) {
+    const R = SH, o = pc.round; let m, i;
+    if (o && fid === 'tl') {
+      const [cx, cy] = seen(pc, o.x, o.y), a = vx - vy - cx + cy, f = (a / Math.max(.3, o.r(z) * Math.SQRT2) + 1) / 2;
+      const s = pc.skin(fid, x, y, z, { a: Math.floor(2 * a), f, angle: Math.atan2(y - o.y, x - o.x) });
+      R.em = s[2] | 0; if (s[0] === '#') { R.col = s[1]; return R; }
+      m = MAT[s[0]]; i = (f < .14 ? m.l : f < .42 ? m.l + 1 : f < .66 ? m.l : f < .86 ? m.d : m.d - 1) + s[1];
+    } else {
+      const s = pc.skin(fid, x, y, z); R.em = s[2] | 0; if (s[0] === '#') { R.col = s[1]; return R; }
+      m = MAT[s[0]]; i = (fc === 'T' ? sh ? m.d : m.l + 1 : fc === 'L' ? sh ? m.d : m.l : m.d) + s[1];
+    }
+    R.col = C(m.r, i); return R;
   }
   // How willingly snow lies here: 0 on a wall, 255 on a level top, and on a roof 1 at the ridge up to 200 at the eaves.
   // Steep roofs shed it sooner.
@@ -1553,7 +1613,7 @@
       if (fid === 'py') u = Math.floor(2 * (x - surf.u0) + 1e-6); else u = Math.floor(2 * (surf.u0 - y) + 1e-6);
       u = u < 0 ? 0 : u >= tx.w ? tx.w - 1 : u; v = v < 0 ? 0 : v >= tx.h ? tx.h - 1 : v;
       const i = v * tx.w + u;
-      R.col = sh ? tx.sh[i] : tx.lit[i]; R.em = tx.em[i]; return R;
+      R.col = sh || fc === 'R' ? tx.sh[i] : tx.lit[i]; R.em = tx.em[i]; return R;
     }
     if (surf.t === 'roof' || surf.t === 'hip') {
       const tx = surf.tex;
@@ -1562,11 +1622,11 @@
         if (surf.yc !== undefined) { u = Math.floor(2 * (x - surf.x0) + 1e-6); v = Math.floor((surf.zc + surf.kh * (surf.yc - y) - z) * 0 + (surf.yc - y) * (2 + surf.kh) + 1e-6); }
         else { u = Math.floor(2 * (y) + 1e-6); v = Math.floor((surf.xc - x) * (2 + surf.kh) + 1e-6); }
         v = tx.h - 1 - ((v % tx.h) + tx.h) % tx.h;
-      } else if (surf.axis === 'x') { u = Math.floor(2 * (x - surf.x0) + 1e-6); v = Math.floor((y - surf.ridge) * (2 + surf.k) + 1e-6); }
-      else { u = Math.floor(2 * (surf.y0 - y) + 1e-6); v = Math.floor((x - surf.ridge) * (2 + surf.k) + 1e-6); }
+      } else if (surf.axis === 'x') { u = Math.floor(2 * (x - surf.x0) + 1e-6); v = Math.floor(Math.abs(y - surf.ridge) * (2 + surf.k) + 1e-6); }
+      else { u = Math.floor(2 * (surf.y0 - y) + 1e-6); v = Math.floor(Math.abs(x - surf.ridge) * (2 + surf.k) + 1e-6); }
       u = u < 0 ? 0 : u >= tx.w ? tx.w - 1 : u; v = v < 0 ? 0 : v >= tx.h ? tx.h - 1 : v;
       const i = v * tx.w + u;
-      R.col = sh ? tx.sh[i] : tx.lit[i]; R.em = tx.em[i]; return R;
+      R.col = sh || fc === 'R' ? tx.sh[i] : tx.lit[i]; R.em = tx.em[i]; return R;
     }
     if (surf.t === 'fascia') { const m = MAT[surf.mat]; R.col = C(m.r, fc === 'R' ? m.d - 1 : m.d); return R; }
     if (surf.t === 'mat' || surf.t === 'flat') {
@@ -1586,7 +1646,8 @@
     if (surf.t === 'raw') { R.col = surf.col; return R; }
     if (surf.t === 'tube') {
       // Round walls and cones: vertical bands across the screen width, lit from the left.
-      const a = (x - y - surf.cx + surf.cy) * (pc.swap ? -1 : 1), half = Math.max(0.3, surf.r(z) * Math.SQRT2);
+      let dx = x - surf.cx, dy = y - surf.cy; if (pc.swap) [dx, dy] = [dy, dx]; [dx, dy] = quarter(dx, dy, (pc.turned | 0) + (pc.spin ? pc.spin[0] : 0) & 3);
+      const a = dx - dy, half = Math.max(0.3, surf.r(z) * Math.SQRT2);
       const f = (a / half + 1) / 2, m = MAT[surf.mat];
       let i = f < 0.14 ? m.l : f < 0.42 ? m.l + 1 : f < 0.66 ? m.l : f < 0.86 ? m.d : m.d - 1;
       if (sh && i > m.d) i = m.d;
@@ -1678,8 +1739,8 @@
     if (!night || rr.cls[i] === 0) return c;
     if (em === 1) {
       const b = rr.pcs[rr.pid[i]] && rr.pcs[rr.pid[i]].b;
-      const on = b ? ihash(b.uid | 0, (px >> 2) + (py >> 3) * 7, 3) < 0.62 : true;
-      return on ? (ihash(px, py, 1) < 0.15 ? C('glow', 3) : C('glow', 2)) : C('ink', 1);
+      const x = px - scene.ox, y = py - scene.oy, on = b ? ihash(b.uid | 0, (x >> 2) + (y >> 3) * 7, 3) < 0.62 : true;
+      return on ? (ihash(x, y, 1) < 0.15 ? C('glow', 3) : C('glow', 2)) : C('ink', 1);
     }
     if (em === 7) return c; // stained glass keeps its colours over the light behind it
     if (em === 3) return ihash(px, py, (scene.frame | 0)) < 0.3 ? C('glow', 3) : C('glow', 2);
@@ -1688,7 +1749,7 @@
   const ghostInk = scene => scene.climate && scene.climate.cover > .3 ? C('puddle', 1) : C('pale', 4); // chalk is lost on snow
   function ghostCol(scene, px, py, c, rr, i) {
     // blueprint preview of parts not yet built: sparse dither over what is behind
-    return (px % 4 === 0 && py % 2 === 0) || ((px + 2 * py) % 8 === 0) ? ghostInk(scene) : c;
+    const x = px - scene.ox, y = py - scene.oy; return (x % 4 === 0 && y % 2 === 0) || ((x + 2 * y) % 8 === 0) ? ghostInk(scene) : c;
   }
   function outlineOf(c) { // darkest step of the colour's own ramp (never black)
     for (const k of ['tile', 'tile2', 'slate', 'stone', 'wood', 'cream', 'rose', 'pale', 'sage', 'ochre', 'oxblood', 'moss']) {
@@ -1705,7 +1766,7 @@
       if (reg && (px < reg[0] || py < reg[1] || px >= reg[2] || py >= reg[3])) continue;
       const i = py * W + px; if (cls[i] !== 1) continue;
       const d = Math.sqrt(dx * dx / 4 + dy * dy) / R; if (d > 1) continue;
-      if (d < 0.5 || bayer(px, py) > (d - 0.5) / 0.5) out[i] = lift(out[i], d < 0.3 ? 2 : 1);
+      if (d < 0.5 || bayer(dx, dy) > (d - 0.5) / 0.5) out[i] = lift(out[i], d < 0.3 ? 2 : 1);
     }
   }
   const UP = new Uint8Array(HEX.length);
@@ -2262,7 +2323,7 @@
   }
 
   return {
-    LANDMARKS, genLandmark, RAMPS, RAMP, HEX, RGB, IDX, C, MAT, NIGHT, KINDS, SIZES, rng, hashStr, ihash, bayer,
+    LANDMARKS, genLandmark, turn, quarter, unturn, settle, backs, RAMPS, RAMP, HEX, RGB, IDX, C, MAT, NIGHT, KINDS, SIZES, rng, hashStr, ihash, bayer,
     genBuilding, adapt, buildPieces, heightOf, Tex, boxPlanes, Scene, render, place, post, overlay, fixedPixels, paintFixed, signRows, TAGART: { icons, gear, cloth, crate, pile, till }, makePiece: (pl, f, m) => new Piece(pl, f, m), projectBox, pieceBBox, text, SPR, SPRC, luma, LIGHT,
   };
 });
