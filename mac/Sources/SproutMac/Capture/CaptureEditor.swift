@@ -122,13 +122,13 @@ struct EditorView: View {
                 Button(action: model.copy) { Text("복사").bold() }
                     .keyboardShortcut("c", modifiers: .command).help("복사 ⌘C").tint(gold)
                 if model.adding == .button {
-                    Button { model.leave(true) } label: { Label("자재로 추가", systemImage: "shippingbox.fill").bold() }
+                    Button { model.leave(true) } label: { Label("마을에 보내기", systemImage: "house.fill").bold() }
                         .keyboardShortcut(.return, modifiers: .command).buttonStyle(.borderedProminent).tint(gold)
-                        .help("이 캡처로 마을에 건물을 지어요 ⌘↩. 그냥 닫으면 짓지 않아요.")
+                        .help("이 캡처를 닮은 집을 지어요 ⌘↩. 그냥 닫으면 보내지 않아요.")
                 } else if model.adding == .always {
                     Button { model.leave(true) } label: { Text("완료").bold() }
                         .keyboardShortcut(.return, modifiers: .command).buttonStyle(.borderedProminent).tint(gold)
-                        .help("닫으면 자재로 추가돼요 ⌘↩")
+                        .help("닫으면 마을로 보내요 ⌘↩")
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 9)
@@ -289,7 +289,7 @@ final class EditorWindow: NSWindow, NSWindowDelegate {
         super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable],
                    backing: .buffered, defer: false)
         isReleasedWhenClosed = false
-        title = adding == .always ? "Sprout 캡처  ·  닫으면 자재로 추가" : "Sprout 캡처"
+        title = adding == .always ? "Sprout 캡처  ·  닫으면 마을로" : "Sprout 캡처"
         contentView = NSHostingView(rootView: EditorView(model: model))
         contentMinSize = CGSize(width: 860, height: 320)
         center()

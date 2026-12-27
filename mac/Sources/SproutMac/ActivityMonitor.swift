@@ -17,35 +17,45 @@ struct Hands: Equatable {
     /// Whether a sort of event came at all, not how many: a slow typist, a held key and another language's input
     /// method all count the same.
     func habits(since old: Hands) -> [Habit] {
-        let busy: [Habit] = (keys != old.keys ? [.typing] : []) + (buttons != old.buttons ? [.pressing] : []) + (wheel != old.wheel ? [.reading] : [])
-        return busy.isEmpty ? [.watching] : busy
+        (keys != old.keys ? [.typing] : []) + (buttons != old.buttons ? [.clicking] : []) + (wheel != old.wheel ? [.scrolling] : [])
     }
 }
 
 /// One look at counters the system keeps anyway: never contents, names or keys. Only the difference between two
-/// looks is used. A failed read, sleep or a long scheduling gap breaks the interval.
+/// looks is used. Sleep or a long scheduling gap breaks the interval.
 struct ActivitySample {
     /// Idle for this long counts as being away.
     static let pause: TimeInterval = 300
 
     var time: Date
     var idle: TimeInterval
-    /// nil when the Trash cannot be read.
-    var trash: Int?
     /// The clipboard's change counter.
     var board: Int
     /// nil until the user agreed to it.
     var hands: Hands?
+    /// Something was copied that has not been pasted yet, as far as anyone can tell.
+    var copied = false
 
-    func changes(since previous: Self) -> [TownState.Activity] {
+    /// What was done since `previous`, and the time nobody was there. No app is told when another one pastes, so the first
+    /// key pressed after something was copied counts as that.
+    mutating func habits(since previous: Self) -> (done: [Habit: Double], away: TimeInterval) {
+        copied = previous.copied
         let elapsed = time.timeIntervalSince(previous.time)
-        guard elapsed > 0, elapsed <= 10 else { return [] }
-        let present = max(idle, previous.idle) < Self.pause
-        var result: [TownState.Activity] = [present ? .work(elapsed) : .rest(elapsed)]
-        if present, let hands, let old = previous.hands { result += hands.habits(since: old).map { .hands($0, elapsed) } }
-        if let trash, let old = previous.trash, trash > old { result.append(.arrivals(trash - old)) }
-        if board != previous.board { result.append(.material) }
-        return result
+        guard elapsed > 0, elapsed <= 10 else { return ([:], 0) }
+        guard max(idle, previous.idle) < Self.pause else { return ([:], elapsed) }
+        var done: [Habit: Double] = [.working: elapsed]
+        if let hands, let old = previous.hands {
+            for habit in hands.habits(since: old) { done[habit] = elapsed }
+            if copied, board == previous.board, done[.typing] != nil {
+                done[.pasting] = 1
+                copied = false
+            }
+        }
+        if board != previous.board {
+            done[.copying] = 1
+            copied = true
+        }
+        return (done, 0)
     }
 }
 
@@ -57,8 +67,8 @@ final class ActivityMonitor: NSObject {
     /// Behind other windows the app would nap, and looks more than ten seconds apart count for nothing.
     private var awake: NSObjectProtocol?
     private var previous: ActivitySample?
-    /// Time not yet saved: the town is written every half minute, not at every look.
-    private var work: TimeInterval = 0, rest: TimeInterval = 0, spent: [Habit: TimeInterval] = [:]
+    /// Not yet told to the town, which is saved every half minute and not at every look.
+    private var done: [Habit: Double] = [:], away: TimeInterval = 0
     private var countsHands = false
     /// Displays asleep or another user's session: away, whatever the idle timer says.
     private var absences = Set<Notification.Name>()
@@ -78,7 +88,6 @@ final class ActivityMonitor: NSObject {
         previous = nil
         absences.removeAll()
         town.resting = false
-        town.trashUnavailable = false
         town.tracked = enabled
         town.tracksHands = enabled && hands
         guard enabled else { return }
@@ -108,69 +117,36 @@ final class ActivityMonitor: NSObject {
         look()
     }
 
-    @objc private func switched() { event(.switched) }
-    @objc private func pasted() { event(.material) }
-
-    func event(_ activity: TownState.Activity) {
-        guard timer != nil else { return }
-        town.record([activity], at: Date())
-    }
+    @objc private func switched() { done[.switching, default: 0] += 1 }
+    @objc private func pasted() { done[.pasting, default: 0] += 1 }
 
     private func look() {
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .init(rawValue: ~0)!)
         take(ActivitySample(time: Date(), idle: absences.isEmpty ? idle : .infinity,
-                            trash: Self.entryCount(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")),
                             board: NSPasteboard.general.changeCount, hands: countsHands ? .now() : nil))
     }
 
     func take(_ next: ActivitySample) {
-        if town.trashUnavailable != (next.trash == nil) { town.trashUnavailable = next.trash == nil }
+        var next = next
         let resting = next.idle >= ActivitySample.pause
         if town.resting != resting { town.resting = resting }
         defer { previous = next }
         guard let previous else { return }
-        if !Calendar.current.isDate(previous.time, inSameDayAs: next.time) {
-            // What is still unsaved belongs to yesterday, whose tally ends here.
-            work = 0
-            rest = 0
-            spent = [:]
-            town.record([], at: next.time)
-        }
-        for change in next.changes(since: previous) {
-            switch change {
-            case .work(let elapsed, _, _): work += elapsed
-            case .hands(let habit, let elapsed): spent[habit, default: 0] += elapsed
-            case .rest(let elapsed): rest += elapsed
-            default: town.record([change], at: next.time)
-            }
-        }
-        if work + rest >= 30 { flush(next) }
+        // What was done until now belongs to the day it was done on.
+        if !Calendar.current.isDate(previous.time, inSameDayAs: next.time) { flush(previous) }
+        let new = next.habits(since: previous)
+        done.merge(new.done, uniquingKeysWith: +)
+        away += new.away
+        if done[.working, default: 0] + away >= 30 { flush(next) }
     }
 
     @objc private func quitting() { flush() }
     private func flush() { if let previous { flush(previous) } }
 
     private func flush(_ now: ActivitySample) {
-        town.record((work > 0 ? [.work(work, idle: now.idle.isFinite ? now.idle : 0)] : []) + (rest > 0 ? [.rest(rest)] : [])
-                    + Habit.allCases.compactMap { habit in spent[habit].map { .hands(habit, $0) } }, at: now.time)
-        work = 0
-        rest = 0
-        spent = [:]
-    }
-
-    /// How many items a folder holds, as a number from the file system: item names are never listed. nil without
-    /// permission. Opening the folder is what Full Disk Access guards for the Trash.
-    nonisolated static func entryCount(_ directory: URL) -> Int? {
-        let folder = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-        guard folder >= 0 else { return nil }
-        defer { close(folder) }
-        var attributes = attrlist()
-        attributes.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
-        attributes.dirattr = attrgroup_t(ATTR_DIR_ENTRYCOUNT)
-        var buffer = (length: UInt32(0), count: UInt32(0))
-        let size = MemoryLayout.size(ofValue: buffer)
-        guard fgetattrlist(folder, &attributes, &buffer, size, 0) == 0, buffer.length == size else { return nil }
-        // Finder keeps its own view settings beside the items.
-        return Int(buffer.count) - (faccessat(folder, ".DS_Store", F_OK, AT_SYMLINK_NOFOLLOW) == 0 ? 1 : 0)
+        guard !done.isEmpty || away > 0 else { return }
+        town.record(done, away: away, idle: now.idle.isFinite ? now.idle : 0, at: now.time)
+        done = [:]
+        away = 0
     }
 }

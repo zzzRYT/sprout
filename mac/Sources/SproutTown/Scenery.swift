@@ -2,18 +2,9 @@ import Foundation
 
 /// How the town is drawn. It is never saved with the town, so every choice here can be taken back at any time.
 public struct Scenery: Equatable {
-    public enum Art: String, CaseIterable {
-        /// Houses of many forms, all drawn at one pixel size (JS/house.js).
-        case village
-        /// The houses as they were drawn before house.js.
-        case classic
-
-        public var displayName: String { self == .village ? "새 그림" : "이전 그림" }
-    }
-
     public enum Season: String, CaseIterable {
         case calendar, spring, summer, autumn, winter
-        /// The town as it was before it had seasons: no weather either.
+        /// Neither seasons nor weather.
         case off
 
         public var displayName: String {
@@ -41,19 +32,17 @@ public struct Scenery: Equatable {
         }
     }
 
-    public var art: Art
     public var season: Season
     public var weather: Weather
 
-    public init(art: Art = .village, season: Season = .calendar, weather: Weather = .auto) {
-        self.art = art
+    public init(season: Season = .calendar, weather: Weather = .auto) {
         self.season = season
         self.weather = weather
     }
 
     /// The sky over `town` at a moment on the wall clock; nil draws the town without seasons.
-    public func climate(at wall: Date, over town: TownState, calendar: Calendar = .current) -> Climate? {
-        season == .off ? nil : Climate(self, at: wall, seed: town.key.prefix(8).reduce(0) { $0 << 8 | UInt64($1) }, calendar: calendar)
+    public func climate(at wall: Date, over town: Village, calendar: Calendar = .current) -> Climate? {
+        season == .off ? nil : Climate(self, at: wall, seed: town.skySeed, calendar: calendar)
     }
 }
 

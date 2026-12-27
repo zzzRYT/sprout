@@ -3,9 +3,10 @@
 // the folders GitHub's machines name; BROWSER_BINARY picks another browser than the installed one.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const name = process.argv[2] || 'chrome', size = [1366, 768], binary = process.env.BROWSER_BINARY;
 const chromium = { args: ['--headless=new', '--no-sandbox', `--window-size=${size}`], ...binary && { binary } };
@@ -38,10 +39,18 @@ async function until(script, seconds = 30) {
 const find = async css => `/element/${Object.values(await call('POST', '/element', { using: 'css selector', value: css }))[0]}`;
 const click = async css => call('POST', await find(css) + '/click', {});
 const type = async (css, text) => call('POST', await find(css) + '/value', { text });
+/// A hand on the picture; from a place to itself is a click.
+const drag = ([x, y], to) => call('POST', '/actions', { actions: [{ type: 'pointer', id: 'hand', parameters: { pointerType: 'mouse' }, actions: [
+  { type: 'pointerMove', x, y, duration: 0 }, { type: 'pointerDown', button: 0 }, { type: 'pointerMove', x: to[0], y: to[1], duration: 300 }, { type: 'pointerUp', button: 0 }] }] });
 const picture = async label => writeFileSync(new URL(`${name}-${label}.png`, dist), Buffer.from(await call('GET', '/screenshot'), 'base64'));
+const saved = `JSON.parse(localStorage.getItem('sprout.village'))`;
+/// Counts the time up to now, as coming back into sight does; by itself it counts twice a minute.
+const count = `document.dispatchEvent(new Event('visibilitychange'))`;
 const text = id => `document.getElementById('${id}').textContent`;
+/// Pretends that somebody is at the computer or not, until the page is loaded again: then it is what this computer sees.
+const someone = isUserActive => call('POST', cdp, { cmd: 'Emulation.setIdleOverride', params: { isUserActive, isScreenUnlocked: true } });
 /// How many colours the picture on the screen has.
-const colours = `new Set(new Uint32Array(document.getElementById('view').getContext('2d').getImageData(0, 0, 400, 300).data.buffer)).size`;
+const colours = `(v => new Set(new Uint32Array(v.getContext('2d').getImageData(0, 0, v.width, v.height).data.buffer)).size)(document.getElementById('view'))`;
 
 try {
   for (let i = 0; ; i++) {
@@ -56,79 +65,106 @@ try {
   // Edge and Chrome can tell whether someone is at the computer, if they may.
   if (cdp) {
     await call('POST', '/permissions', { descriptor: { name: 'idle-detection' }, state: 'granted' });
-    await call('POST', cdp, { cmd: 'Emulation.setIdleOverride', params: { isUserActive: true, isScreenUnlocked: true } });
+    await someone(true);
   }
   await click('#card-buttons .main');
   if (cdp) await until(`document.getElementById('detect').checked`);
 
-  // The time beside the town pays for what a resident wishes, and nobody has to press anything for it. Half a minute really
-  // passes; the rest of a morning's work is written into the saved town.
-  await until(`JSON.parse(localStorage.getItem('sprout.town')).journal?.seconds >= 25`, 60);
-  await click('#wishes li:last-child .stamp');
-  await until(`${text('reply')}.includes('부탁부터')`);
-  await run(`(() => { const t = JSON.parse(localStorage.getItem('sprout.town')); const w = t.helper.wishes[0]; t.stock = w.kind === 'cottage' ? 5 : [8, 12, 16][w.tier]; t.helper.streak = 1500; localStorage.setItem('sprout.town', JSON.stringify(t)); })()`);
+  // The time beside the town builds it, and nobody has to press anything for it. A few seconds really pass; the rest of a
+  // morning's work is written into the saved town.
+  await sleep(4000);
+  await run(count);
+  await until(`${saved}.day?.habits.working >= 4`);
+  assert.equal(await run(`${saved}.done`), 1);
+  await run(`(() => { const t = ${saved}; t.site.got = t.site.need - .05; t.stretch = 1500; localStorage.setItem('sprout.village', JSON.stringify(t)); })()`);
   await call('POST', '/refresh', {});
-  await until(`${text('reply')}.includes('고마워요') && ${text('thanks')} === '2'`);
-  await until(`${text('summary')}.includes('공사 중 1곳') && /^오늘 함께한 시간/.test(${text('today')})`);
+  if (cdp) await someone(true);
+  await until(`!document.getElementById('journal').hidden`);
+  await click('#journal-fold');
+  await sleep(2000);
+  await run(count);
+  await until(`${text('news')}.includes('완성')`);
+  await until(`${text('buildings')} === '2채' && ${text('built')} === '1채'`);
 
-  // Whoever touched nothing for five minutes was on a break, and is welcomed back.
+  // Whoever touched nothing for five minutes was on a break.
   if (cdp) {
     await until(`document.getElementById('detect').checked`);
-    for (const isUserActive of [false, true]) { await call('POST', cdp, { cmd: 'Emulation.setIdleOverride', params: { isUserActive, isScreenUnlocked: true } }); await sleep(1500); }
-    await until(`${text('today')}.includes('쉬고 돌아오기 1번')`, 60);
+    for (const there of [false, true]) { await someone(there); await sleep(1500); }
+    await run(count);
+    await until(`${text('breaks')} === '1번'`);
   }
 
   // It is all there after closing the page.
+  const mine = await run(text('buildings'));
   await call('POST', '/refresh', {});
-  await until(`${text('thanks')} === '2' && ${text('summary')}.includes('공사 중 1곳') && ${colours} > 20`);
+  await until(`${text('buildings')} === '${mine}' && ${colours} > 20`);
   await picture('town');
 
   // A second window takes over; the first one stops writing.
   const [first] = await call('GET', '/window/handles'), second = (await call('POST', '/window/new', { type: 'tab' })).handle;
   await call('POST', '/window', { handle: second });
   await call('POST', '/url', { url: page });
-  await until(`${text('thanks')} === '2'`);
+  await until(`${text('buildings')} === '${mine}'`);
   await call('POST', '/window', { handle: first });
   await until(`${text('card-title')}.includes('다른 창')`);
   await call('POST', '/window', { handle: second });
 
-  // A full town from a Mac, and back again.
-  const plays = JSON.parse(readFileSync(new URL('parity.json', import.meta.url), 'utf8')).plays, full = JSON.parse(plays[0].ends.at(-1).town);
-  full.wallClock = Date.now() / 1000 - 978307200;
+  // A town from a Mac, from before the quarters, moves in with all its houses.
   const file = join(mkdtempSync(join(tmpdir(), 'sprout-')), 'town.json');
-  writeFileSync(file, '{"key":"oops"}');
+  writeFileSync(file, '{"key":"oops","buildings":[]}');
   await type('#file', file);
   await until(`${text('notice')}.includes('아니에요')`);
-  assert.equal(await run(text('thanks')), '2');
-  writeFileSync(file, JSON.stringify(full));
-  await type('#file', file);
-  await until(`${text('thanks')} === '${full.helper.thanks}'`);
+  assert.equal(await run(text('buildings')), mine);
+  await type('#file', fileURLToPath(new URL('../mac/Tests/SproutTownTests/Fixtures/town-0.4.json', import.meta.url)));
+  await until(`parseInt(${text('buildings')}) > 70`);
   await click('#settings-open');
   // GitHub's Windows machines have animations off.
   if (!await run(`document.getElementById('motion').checked`)) await click('#motion');
+  await click('#settings-open');
   await sleep(4000);
-  await picture('full');
-  await click('#settings-open');
-  await click('#edit');
-  await click('#view');
-  await until(`${text('confirm-text')}.includes('철거할까요')`);
-  const gone = `JSON.parse(localStorage.getItem('sprout.town')).buildings.concat(JSON.parse(localStorage.getItem('sprout.town')).landmarks).filter(b => b.demolition != null).length`;
-  const already = await run(gone);
-  await click('#confirm-yes');
-  await until(`${gone} === ${already + 1}`);
-  await click('#confirm-no');
-  await click('#settings-open');
   const [rate, cost] = (await run('document.documentElement.dataset.pace')).split(' ').map(Number);
+  await picture('full');
+
+  // Looking around, by button, by key and by hand.
+  const camera = `JSON.parse(localStorage.getItem('sprout.camera'))`;
+  await click('#right');
+  await until(`${camera}.q === 1`);
+  await click('#in');
+  await until(`${camera}.near === 1`);
+  await drag([700, 500], [500, 420]);
+  await until(`Math.abs(${camera}.x) + Math.abs(${camera}.y) > 20`);
+  await sleep(1500);
+  await picture('near');
+  await click('#whole');
+  await until(`${camera}.near === 0 && ${camera}.x === 0`);
+
+  // Changing a building, and taking that back.
+  await click('#edit');
+  await until(`${text('hint')}.includes('고르세요')`);
+  // The square stands in the middle; houses are all round it.
+  for (const at of [[560, 340], [800, 330], [520, 420], [860, 420], [683, 230]]) { await drag(at, at); await sleep(700); if (await run(`!document.getElementById('turn-building').hidden`)) break; }
+  await until(`document.querySelectorAll('#offers canvas').length === 4`);
+  await picture('editing');
+  const items = `JSON.stringify(${saved}.items)`, was = await run(items);
+  await click('#offers button');
+  await until(`${items} !== ${JSON.stringify(was)}`);
+  await click('#undo');
+  await until(`document.getElementById('undo').disabled && document.getElementById('offers').hidden`);
+  await drag([683, 200], [683, 200]);
+  await click('#done');
+  await until(`document.getElementById('panel').hidden`);
+
+  await click('#settings-open');
   await click('#undo-import');
-  await until(`${text('thanks')} === '2'`);
+  await until(`${text('buildings')} === '${mine}'`);
   await click('#settings-open');
 
   // Everything over the town can go away and come back.
   await click('#hide');
-  assert.equal(await run(`document.getElementById('board').hidden && document.getElementById('tools').hidden`), true);
+  assert.equal(await run(`document.getElementById('journal').hidden && document.getElementById('tools').hidden`), true);
   await click('#show');
-  await until(`!document.getElementById('board').hidden`);
-  console.log(`${name}: played on ${process.platform}. A full town took ${cost.toFixed(1)} ms a frame, shown ${rate} times a second.`);
+  await until(`!document.getElementById('journal').hidden`);
+  console.log(`${name}: played on ${process.platform}. A town of eighty took ${cost.toFixed(1)} ms a frame, shown ${rate} times a second.`);
 } catch (error) {
   await picture('failed').catch(() => {});
   throw error;

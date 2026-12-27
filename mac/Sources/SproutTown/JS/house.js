@@ -684,9 +684,9 @@
       for (const [a, e] of [[0, 14], [14, 28], [28, top]]) { c.solid([...ring, [0, 0, 1, e, 'pz'], [0, 0, -1, -a, 'nz']], { tl: { t: 'tube', bare: 1, cx, cy, r: q => R - k * q, mat: wallM, paint: shut }, pz: { t: 'mat', mat: 'stone' } }, [cx, cy, R, a, e]); c.next(); }
       c.solid([...ring.map(p => [p[0], p[1], 0, p[3] + .5, 'tl']), [0, 0, 1, 15, 'pz'], [0, 0, -1, -13, 'nz']], { tl: { t: 'tube', cx, cy, r: () => R + .5, mat: 'door', paint: (u, q) => q === 14 ? 1 : 0 }, pz: { t: 'mat', mat: 'door', off: -1 } }, [cx, cy, R + .5, 13, 15]);
       c.cone(cx, cy, R1 + 1, top - 1, .4, top + 11, h.roof); c.finial(cx, cy, top + 11); c.next();
-      c.box(cx - .4, cy, top + 1, cx + .4, cy + R1 + 2.4, top + 3, 'wood');
-      const [x, y] = c.world(cx, cy + R1 + 2.6, 0);
-      c.b.extras.push({ type: 'grid', x, y, z: top + 2 - 15, ax: 15, frames: sails(c.b.house.trim, c.L === 'R'), map: SAILMAP, rate: 2, bias: 16 }); c.next();
+      c.box(cx - .4, cy, top + 1, cx + .4, cy + R1 + 1.6, top + 3, 'wood');
+      const [x, y] = c.world(cx, cy + R1 + 1.8, 0);
+      c.b.extras.push({ ...sails(6.6), x, y, z: top + 2, bias: 1, phase: ihash(c.b.seed | 0, 41) * 3 }); c.next();
       c.hang(12); if (!wide) for (const q of [1.5, W - 1.5]) c.put(r.pick(['sacks', 'sacks', 'crate']), q, D + .4);
     },
     // The hearth is open to the street; a lean-to on posts keeps the stock dry beside it.
@@ -827,28 +827,25 @@
     }
     tf.rect(u0 - 1, 0, 1, h + 1, 'stone', 1); tf.rect(u0 + w, 0, 1, h + 1, 'stone', 0); tf.rect(u0 - 1, h, w + 2, 1, 'stone', 1);
   }
-  // Mill sails as twelve pictures of one quarter turn, sheared onto the wall they hang from.
-  const SAILS = {};
-  function sails(trim, mirror) {
-    return SAILS[trim + mirror] ??= Array.from({ length: 12 }, (_, f) => {
-      const rows = [];
-      for (let py = -21; py <= 21; py++) {
-        let row = '';
-        for (let px = -15; px <= 15; px++) {
-          const u = px / 1.0, v = -(py - (mirror ? -px : px) / 2); let ch = '.';
-          for (let q = 0; q < 4; q++) {
-            const a = (q + f / 12) * Math.PI / 2, along = u * Math.cos(a) + v * Math.sin(a), off = -u * Math.sin(a) + v * Math.cos(a);
-            if (along < 0 || along > 14.5) continue;
-            if (Math.abs(off) < .75) ch = 'k'; else if (along > 3 && off > 0 && off < 4.2) ch = off > 3.3 || Math.round(along) % 4 === 0 ? 'o' : 'w';
-          }
-          if (Math.hypot(u, v) < 1.6) ch = 'g';
-          row += ch;
+  /* The sails of a mill, `long` steps from hub to tip, on a wall that looks to +y: twenty-four pictures of a quarter turn
+   * for each corner they are seen from. From behind they turn the other way round, and the mill hides them. */
+  const SAILS = new Map(), SAILMAP = { k: ['wood', 1], o: ['wood', 3], w: ['cream', 4], g: ['gold', 2] };
+  function sails(long) {
+    const X = Math.ceil(long * 2), Y = Math.ceil(long * 3);
+    const turned = q => {
+      const key = long + '/' + q; if (SAILS.has(key)) return SAILS.get(key);
+      const [nx, ny] = P.quarter(0, 1, q), seen = nx + ny > 0, lean = ny ? .5 : -.5;
+      const frames = Array.from({ length: 24 }, (_, f) => Array.from({ length: 2 * Y + 1 }, (_, j) => Array.from({ length: 2 * X + 1 }, (_, i) => {
+        const px = i - X, u = (seen ? px : -px) / 2, v = (px * lean - j + Y) / 2.45; if (Math.hypot(u, v) < .7) return 'g';
+        for (let n = 0; n < 4; n++) {
+          const a = (n + f / 24) * Math.PI / 2, along = u * Math.cos(a) + v * Math.sin(a), off = v * Math.cos(a) - u * Math.sin(a); if (along < 0 || along > long) continue;
+          if (Math.abs(off) < .33) return 'k'; if (along > long * .2 && off > 0 && off < 2) return off > 1.5 || Math.floor(along * 2.2) % 4 === 0 ? 'o' : 'w';
         }
-        rows.push(row);
-      }
-      return rows;
-    });
+        return '.';
+      }).join('')));
+      const face = { frames, ax: X, ay: Y, slant: 2 * lean }; SAILS.set(key, face); return face;
+    };
+    return { type: 'grid', map: SAILMAP, rate: 1, upright: true, turned, ...turned(0) };
   }
-  const SAILMAP = { k: ['wood', 1], o: ['wood', 3], w: ['cream', 4], g: ['gold', 2] };
-  root.House = { plan, build, MAKE, FORMS, GROUND, FLOOR };
+  root.House = { plan, build, sails, MAKE, FORMS, GROUND, FLOOR };
 })(this);
