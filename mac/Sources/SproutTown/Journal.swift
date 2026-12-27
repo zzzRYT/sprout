@@ -13,7 +13,7 @@ public struct Journal: Codable, Equatable {
     /// Small favors done by hand. Like the rest below, absent in older saves.
     public fileprivate(set) var helped: Int?
     /// Seconds and times by `Habit`, breaks the user came back from, and materials all of it brought.
-    fileprivate var habits: [Double]?
+    fileprivate(set) var habits: [Double]?
     public fileprivate(set) var breaks: Int?
     public fileprivate(set) var gathered: Int?
     public func amount(of habit: Habit) -> Double { habits?[habit.rawValue] ?? 0 }
