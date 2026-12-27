@@ -47,6 +47,8 @@ const saved = `JSON.parse(localStorage.getItem('sprout.village'))`;
 /// Counts the time up to now, as coming back into sight does; by itself it counts twice a minute.
 const count = `document.dispatchEvent(new Event('visibilitychange'))`;
 const text = id => `document.getElementById('${id}').textContent`;
+/// Pretends that somebody is at the computer or not, until the page is loaded again: then it is what this computer sees.
+const someone = isUserActive => call('POST', cdp, { cmd: 'Emulation.setIdleOverride', params: { isUserActive, isScreenUnlocked: true } });
 /// How many colours the picture on the screen has.
 const colours = `(v => new Set(new Uint32Array(v.getContext('2d').getImageData(0, 0, v.width, v.height).data.buffer)).size)(document.getElementById('view'))`;
 
@@ -63,7 +65,7 @@ try {
   // Edge and Chrome can tell whether someone is at the computer, if they may.
   if (cdp) {
     await call('POST', '/permissions', { descriptor: { name: 'idle-detection' }, state: 'granted' });
-    await call('POST', cdp, { cmd: 'Emulation.setIdleOverride', params: { isUserActive: true, isScreenUnlocked: true } });
+    await someone(true);
   }
   await click('#card-buttons .main');
   if (cdp) await until(`document.getElementById('detect').checked`);
@@ -76,6 +78,7 @@ try {
   assert.equal(await run(`${saved}.done`), 1);
   await run(`(() => { const t = ${saved}; t.site.got = t.site.need - .05; t.stretch = 1500; localStorage.setItem('sprout.village', JSON.stringify(t)); })()`);
   await call('POST', '/refresh', {});
+  if (cdp) await someone(true);
   await until(`!document.getElementById('journal').hidden`);
   await click('#journal-fold');
   await sleep(2000);
@@ -86,7 +89,7 @@ try {
   // Whoever touched nothing for five minutes was on a break.
   if (cdp) {
     await until(`document.getElementById('detect').checked`);
-    for (const isUserActive of [false, true]) { await call('POST', cdp, { cmd: 'Emulation.setIdleOverride', params: { isUserActive, isScreenUnlocked: true } }); await sleep(1500); }
+    for (const there of [false, true]) { await someone(there); await sleep(1500); }
     await run(count);
     await until(`${text('breaks')} === '1번'`);
   }
