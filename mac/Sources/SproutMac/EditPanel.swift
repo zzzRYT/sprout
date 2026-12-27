@@ -45,7 +45,7 @@ struct EditPanel: View {
         if let message = screen.message { return message }
         guard let chosen = screen.selected else { return "바꿀 건물을 고르세요. 다른 곳을 끌면 마을을 둘러볼 수 있어요." }
         if chosen.fixed { return "\(chosen.name)은 마을의 한가운데라 그대로 있어요." }
-        return (chosen.sort.isEmpty ? "" : chosen.sort + " · ") + chosen.name + " · 끌어서 옮기거나 다른 모습을 골라 보세요."
+        return (chosen.sort.isEmpty ? "" : chosen.sort + " · ") + chosen.name + " · " + chosen.story + "\n끌어서 옮기거나 다른 모습을 골라 보세요."
     }
 
     var body: some View {

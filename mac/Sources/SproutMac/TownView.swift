@@ -225,7 +225,7 @@ final class TownView: NSView {
     override func mouseMoved(with event: NSEvent) {
         let hit = building(at: convert(event.locationInWindow, from: nil))
         (screen.editing && hit != nil ? hit?.id == screen.selected?.id ? NSCursor.openHand : .pointingHand : .arrow).set()
-        toolTip = screen.editing ? nil : hit?.name
+        toolTip = screen.editing ? nil : hit.map { $0.story.isEmpty ? $0.name : $0.name + "\n" + $0.story }
     }
 
     override func mouseExited(with event: NSEvent) { NSCursor.arrow.set() }

@@ -80,6 +80,7 @@ final class TownModel: ObservableObject {
         guard !news.isEmpty, !quietly else { return }
         // After a long gap there may be several; the last says enough.
         latestNews = news.count > 2 ? "그동안 건물 \(news.filter { $0.id != nil }.count)채가 지어졌어요" : news.map(\.text).joined(separator: " · ")
+        if news.count == 1, let why = news[0].why, !why.isEmpty { latestNews? += " \(why)" }
         latestNews.map { notify?($0) }
     }
 

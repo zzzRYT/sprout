@@ -28,6 +28,33 @@ test('a mixture of habits builds more than as much of any one', () => {
   assert.equal(Village.usual(1).resting, undefined);
 });
 
+test('the habit that came together most decides the next house, and every building keeps why it was built', () => {
+  const v = Village.open(null, { key: key(5) }), said = [...v.gift()];
+  const work = (habits, times, guess) => { for (let i = 0; i < times; i++) said.push(...v.record({ habits, guess, now: 1e6 + i, day: 11 })); };
+  // Half an ordinary day of copying is more than a quarter of one of typing, though typing took longer.
+  work({ typing: 90, copying: 2 }, 10);
+  while (!said.some(n => n.why?.startsWith('복사'))) { const { next, turns } = v.state(11); assert.equal(turns.copying, 1); assert.ok(turns.typing < 1); assert.equal(next, '창고 · 복사 차례'); work({ copying: 1 }, 1); if (v.site.design.kind === 'store') work({ typing: 600 }, 8); }
+  const { id, text, why } = said.find(n => n.why?.startsWith('복사'));
+  assert.equal(text, '창고 완성!');
+  assert.match(why, /^복사 \d+번이 쌓여서 들어섰어요$/);
+  const { story } = v.select(id);
+  assert.match(story, /들어섰어요\.\n짓는 데 .*타자 \d+분.*이 들었어요\.$/);
+
+  // It stays through a new look, a move, both taken back, and a relaunch.
+  assert.ok(v.reshape(id, v.offers(id)[0].design)); assert.equal(v.select(id).story, story);
+  assert.ok(v.remove(id)); v.undo(); assert.equal(v.select(id).story, story);
+  const again = Village.open(v.save()); assert.equal(again.select(id).story, story); assert.deepEqual(again.state(11), { ...v.state(11), undo: 0 });
+  assert.match(v.select(said[0].id).story, /첫 집/);
+
+  // Nothing is said of copies nobody saw.
+  work(Village.usual(600), 40, true);
+  assert.doesNotMatch(v.state(11).last.why + v.select(v.state(11).last.id).story + v.state(11).site.why + v.state(11).next, /복사|붙여|타자|클릭|차례/);
+
+  // A town from before the reasons goes on without them.
+  const old = JSON.parse(v.save()); delete old.why; delete old.site.by;
+  const later = Village.open(JSON.stringify(old)); assert.match(later.select(id).story, /적어 두기 전/); assert.equal(later.state(11).last, null);
+});
+
 test('hills and flower beds change with the ground around them', () => {
   const calm = { mix: 0, rain: 0, snow: 0, cover: 0, wet: 0 };
   const seen = (season, colour, turf, cover = 0) => {
@@ -162,12 +189,14 @@ test('a file the rules could stumble over is refused', () => {
   assert.ok(houses(JSON.parse(good)).length);
   for (const change of [t => { t.rings = 9; }, t => { t.items[4].X = 1e9; }, t => { t.items[5].id = t.items[4].id; }, t => { t.items[4].d.seed = -1; }, t => { delete t.taste; },
     t => { t.done = null; }, t => { t.taste.typing = '3'; }, t => { t.orders = [{ seed: 1, kind: 'castle' }]; }, t => { houses(t)[0].d.kind = 'constructor'; }, t => { houses(t)[0].d.look.wall = 'nothing'; },
-    t => { houses(t)[0].d.look.ornaments = 'media'; }, t => { houses(t)[0].d.look.door = 7; }, t => { t.items.find(it => it.d.form).d.form = '__proto__'; }]) assert.throws(broken(change), undefined, change.toString());
+    t => { houses(t)[0].d.look.ornaments = 'media'; }, t => { houses(t)[0].d.look.door = 7; }, t => { t.items.find(it => it.d.form).d.form = '__proto__'; }, t => { t.why[3].by = 'constructor'; }, t => { t.why[3].mix = { typing: 'x' }; }]) assert.throws(broken(change), undefined, change.toString());
 });
 
 test('the houses of an older town all move over, except what cannot be read', () => {
   const was = JSON.parse(old), standing = was.buildings.filter(b => b.demolition == null).length;
-  assert.equal(Village.open(null, { key: key(1), was: old }).state().homes, standing);
+  const moved = Village.open(null, { key: key(1), was: old });
+  assert.equal(moved.state().homes, standing);
+  for (const it of moved.town.items.values()) if (!it.fixed) assert.equal(/이사 온/.test(moved.select(it.id).story), it.design.sort === 'house');
   was.buildings[0] = null;
   was.buildings[1].design.kind = 'toString';
   was.buildings[2].design.look = { wall: 'constructor' };

@@ -29,6 +29,7 @@ button:disabled { cursor: default; }
 .line > span { flex: 1; min-width: 0; } .line b { color: var(--rust); }
 .line i { flex: none; width: 16px; height: 16px; background: 0 0 / 100% 100%; }
 .cargo { background-image: var(--cargo) !important; } .resident { background-image: var(--resident) !important; } .house { background-image: var(--house) !important; }
+.small { margin: 0; padding-top: 4px; font-size: 11px; white-space: pre-line; } .small:empty { display: none; }
 #undetected { margin: 0; padding-top: 4px; font-size: 11px; color: var(--rust); }
 #news { margin: 0; padding: 4px 0; min-height: 26px; color: var(--leaf); font-weight: 600; }
 

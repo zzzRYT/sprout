@@ -134,6 +134,8 @@ function show() {
   $('breaks').textContent = notes.breaks + '번';
   $('site').textContent = site ? site.name + ' 짓는 중' : '다음 건물을 기다리고 있어요';
   $('part').textContent = site ? site.part + '%' : '';
+  $('why').textContent = site ? [site.why, `이대로면 ${site.left}쯤 뒤에 완성돼요`].filter(Boolean).join('\n') : '';
+  $('next').textContent = notes.next && `다음 집은 ${notes.next}`;
   $('built').textContent = notes.built + '채';
   $('buildings').textContent = notes.buildings + '채';
   $('people').textContent = notes.people + '명';
@@ -147,7 +149,7 @@ function show() {
   $('edit').setAttribute('aria-pressed', editing);
   const free = !!chosen && !chosen.fixed;
   $('hint').textContent = notes.message || (!chosen ? '바꿀 건물을 고르세요. 다른 곳을 끌면 마을을 둘러볼 수 있어요.' : chosen.fixed ? `${chosen.name}은 마을의 한가운데라 그대로 있어요.`
-    : `${chosen.sort ? chosen.sort + ' · ' : ''}${chosen.name} · 끌어서 옮기거나 다른 모습을 골라 보세요.`);
+    : `${chosen.sort ? chosen.sort + ' · ' : ''}${chosen.name} · ${chosen.story}\n끌어서 옮기거나 다른 모습을 골라 보세요.`);
   $('turn-building').hidden = $('remove').hidden = !free;
   $('remove').disabled = free && chosen.building;
   $('undo').disabled = !notes.undo;
@@ -281,7 +283,7 @@ worker.onmessage = ({ data }) => ({
     pointing = false;
     if (fingers.size) return;
     view.style.cursor = notes.editing && d.name ? d.chosen ? 'grab' : 'pointer' : '';
-    view.title = notes.editing ? '' : d.name;
+    view.title = notes.editing ? '' : [d.name, d.story].filter(Boolean).join('\n');
   },
 })[data.type](data);
 worker.onerror = event => { stopped = true; card('마을을 그리지 못했어요', `새로 고쳐도 같으면 브라우저를 업데이트해 주세요. (${event.message})`, ['새로 고침', () => location.reload()]); };

@@ -52,11 +52,18 @@ public final class Village {
         public let text: String
         /// The building that is finished.
         public let id: Int?
+        /// What it was built for.
+        public let why: String?
     }
 
     public struct Status: Decodable, Equatable {
         public struct Site: Decodable, Equatable {
             public let id: Int, name: String, part: Double
+            /// How much more work it takes at today's pace, and what it is built for.
+            public let left: String, why: String
+        }
+        public struct Last: Decodable, Equatable {
+            public let id: Int, name: String, why: String
         }
         public struct Today: Decodable, Equatable {
             public let away: Double, built: Int, ripe: Double
@@ -65,7 +72,14 @@ public final class Village {
         }
         public let done: Int, homes: Int, big: Int, people: Int, rings: Int, undo: Int
         public let site: Site?
+        /// The building that was finished last.
+        public let last: Last?
+        /// The next house as things are; empty before anything was done.
+        public let next: String
         public let today: Today
+        private let turns: [String: Double]
+        /// How far a habit is on the way to deciding what comes next; 1 is the one that would now.
+        public func turn(of habit: Habit) -> Double { turns[habit.rawValue] ?? 0 }
     }
 
     public struct Building: Decodable, Equatable {
@@ -75,6 +89,8 @@ public final class Village {
         /// The square never changes.
         public let fixed: Bool
         public let building: Bool
+        /// Why it was built and what went into it.
+        public let story: String
         /// Its middle on the ground.
         public let x: Double, y: Double
     }

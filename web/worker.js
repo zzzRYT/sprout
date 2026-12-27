@@ -32,12 +32,12 @@
     since = now;
     // A computer that slept in between was not worked at.
     if (!town || !town.done || !(present() || idle) || !(elapsed > 0 && elapsed < 90)) return;
-    announce(town.record({ habits: Village.usual(elapsed), idle, now, day: day(now) }));
+    announce(town.record({ habits: Village.usual(elapsed), guess: true, idle, now, day: day(now) }));
     save();
   }
   self.setInterval(() => live(), 30000);
 
-  const announce = list => { if (list.length) news = list.map(n => n.text).join(' · '); };
+  const announce = list => { if (list.length) news = list.map(n => n.text).join(' · ') + (list.length === 1 && list[0].why ? ` ${list[0].why}` : ''); };
 
   // ---- what the page keeps and shows
 
@@ -52,7 +52,7 @@
     const at = wall(), state = town.state(day(at));
     const notes = {
       first: !state.done && !state.site ? 'none' : at < building ? 'building' : 'done', news, detecting: !!detector, buildings: state.homes + state.big, people: state.people,
-      site: state.site && { name: state.site.name, part: Math.floor(state.site.part * 100) }, seconds: state.today.habits.working || 0, breaks: state.today.habits.resting || 0,
+      site: state.site && { name: state.site.name, part: Math.floor(state.site.part * 100), left: state.site.left, why: state.site.why }, next: state.next, seconds: state.today.habits.working || 0, breaks: state.today.habits.resting || 0,
       built: state.today.built, editing, chosen, message, undo: state.undo > 0,
     };
     const text = JSON.stringify(notes);
@@ -191,7 +191,7 @@
     },
     /// Taken away by a second finger or by the system: nothing is let go anywhere.
     lost() { held = plan = null; },
-    over({ x, y }) { const id = view.pick(x, y), it = id ? town.select(id) : null; self.postMessage({ type: 'pointed', name: it ? it.name : '', chosen: !!it && !!chosen && it.id === chosen.id }); },
+    over({ x, y }) { const id = view.pick(x, y), it = id ? town.select(id) : null; self.postMessage({ type: 'pointed', name: it ? it.name : '', story: it ? it.story : '', chosen: !!it && !!chosen && it.id === chosen.id }); },
 
     /// `spent` is what the page took to show the last frame. The buffer comes back to be filled again.
     frame({ pw, ph, reduce, spent, buffer }) {

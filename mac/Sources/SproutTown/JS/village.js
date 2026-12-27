@@ -1,6 +1,6 @@
 /* Village: the rules. A day at the computer builds the town by itself: every habit adds to the building that is going up,
- * a mixture of them adds the most, and what somebody does more than others decides what comes next. Nothing is collected,
- * asked for or paid. The Mac app and the browser version run this same file; both only tell it what was done and when. */
+ * a mixture of them adds the most, and the habit that has come together most decides what comes next. Every building keeps
+ * why it was built. Nothing is collected, asked for or paid. The Mac app and the browser version run this same file; both only tell it what was done and when. */
 (function (root) {
   'use strict';
   const P = root.PixelGen, Q = root.Quarters, { rng } = P;
@@ -8,19 +8,27 @@
   /* What a habit is worth and how much of it an ordinary day has. Work, typing, clicks and scrolling come in seconds,
    * the rest in times. A minute at the computer is worth 1. */
   const HABITS = {
-    working: { worth: 1 / 60, day: 19800, sort: 'sight', kind: 'cottage' },
-    typing: { worth: 2.5 / 60, day: 3600, sort: 'factory', kind: 'smithy' },
-    clicking: { worth: 3 / 60, day: 2160, sort: 'shops', kind: 'photo' },
-    scrolling: { worth: 3 / 60, day: 1800, sort: 'lake', kind: 'book' },
-    switching: { worth: 1, day: 90, sort: 'shops', kind: 'clock' },
-    copying: { worth: 2.5, day: 45, sort: 'market', kind: 'store' },
-    pasting: { worth: 2, day: 45, sort: 'bigmarket', kind: 'store' },
-    capturing: { worth: 12, day: 8, sort: 'sight', kind: 'photo' },
-    resting: { worth: 25, day: 4, sort: 'tree', kind: 'cottage' }
+    working: { title: '업무 시간', worth: 1 / 60, day: 19800, sort: 'sight', kind: 'cottage' },
+    typing: { title: '타자', worth: 2.5 / 60, day: 3600, sort: 'factory', kind: 'smithy' },
+    clicking: { title: '클릭', worth: 3 / 60, day: 2160, sort: 'shops', kind: 'photo' },
+    scrolling: { title: '스크롤', worth: 3 / 60, day: 1800, sort: 'lake', kind: 'book' },
+    switching: { title: '화면 전환', worth: 1, day: 90, sort: 'shops', kind: 'clock' },
+    copying: { title: '복사', worth: 2.5, day: 45, sort: 'market', kind: 'store' },
+    pasting: { title: '붙여넣기', worth: 2, day: 45, sort: 'bigmarket', kind: 'store' },
+    capturing: { title: '캡처', worth: 12, day: 8, sort: 'sight', kind: 'photo' },
+    resting: { title: '휴식', worth: 25, day: 4, sort: 'tree', kind: 'cottage' }
   };
-  const NAMES = Object.keys(HABITS), ordinary = NAMES.reduce((sum, h) => sum + HABITS[h].worth * HABITS[h].day, 0);
+  const TIMED = ['working', 'typing', 'clicking', 'scrolling'], NAMES = Object.keys(HABITS), ordinary = NAMES.reduce((sum, h) => sum + HABITS[h].worth * HABITS[h].day, 0);
   /// What is done in so many seconds of an ordinary day, for whoever can only tell that somebody was there.
   const usual = seconds => Object.fromEntries(NAMES.filter(h => h !== 'resting').map(h => [h, HABITS[h].day * seconds / HABITS.working.day]));
+  /// Seconds or times of a habit in words.
+  const amount = (h, n) => {
+    if (!TIMED.includes(h)) return `${Math.max(1, Math.round(n))}번`;
+    const m = Math.max(1, Math.round(n / 60)); return m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}`;
+  };
+  // Why a building is there when no habit decided it.
+  const CAUSE = { first: '마을에 아직 없던 곳이라서', room: '넓은 땅이 비어 있어서', time: '함께한 시간이 쌓여서', shot: '캡처한 화면을 닮은 집이에요', gift: '마을을 시작할 때 받은 첫 집이에요', moved: '예전 마을에서 이사 온 집이에요' };
+  const cause = ({ by, n }, now) => !by ? '' : has(HABITS, by) || by === 'first' || by === 'room' || by === 'time' ? `${CAUSE[by] || `${HABITS[by].title} ${amount(by, n)}이 쌓여서`} ${now ? '짓고 있어요' : '들어섰어요'}` : CAUSE[by];
   // A break is this long away, after this long at work since the last one.
   const PAUSE = 300, STRETCH = 1500, FULL_DAY = 28800;
   /* What a building takes: the first ones go up in minutes, and by the 25th a house is an hour or so of an ordinary day. */
@@ -44,6 +52,7 @@
   const number = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi, whole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
   const has = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
   const check = (ok, what) => { if (!ok) throw new Error('not a town: ' + what); };
+  const reason = w => check(w && (w.by === undefined || has(HABITS, w.by) || has(CAUSE, w.by)) && (w.n === undefined || number(w.n, 0, 1e9)) && Object.entries(w.mix || {}).every(([h, n]) => has(HABITS, h) && number(n, 0, 1e9)), 'reason');
   // Everything below comes out of a file: only what the drawing engine knows may pass.
   const DETAILS = ['code', 'document', 'table', 'chat', 'design', 'media'];
   function dress({ kind, size, look }) {
@@ -81,7 +90,10 @@
       check(s.v === 1 && /^[0-9a-f]{32}$/.test(s.key) && whole(s.rings, 0, 4) && whole(s.ids, 0, 1e6) && Array.isArray(s.items) && s.items.length < 2e4 && Array.isArray(s.blocks), 'shape');
       check(number(s.done, 0, 1e9) && (!s.site || number(s.site.got, 0, 1e9) && number(s.site.need, 1, 1e9)) && Object.values(s.taste).every(v => number(v, 0, 1e12)), 'numbers');
       check(Array.isArray(s.orders) && s.orders.length < 4, 'orders'); for (const o of s.orders) { check(whole(o.seed, 0, 4294967295), 'order'); dress(o); }
-    } else s = { v: 1, key, rings: 0, ids: 0, items: [], blocks: [], site: null, done: 0, shots: 0, orders: [], taste: {}, day: null, seen: null, stretch: 0, asked: 0 };
+      if (s.site) reason(s.site);
+      if (s.why) { for (const id in s.why) reason(s.why[id]); const ids = new Set(s.items.map(it => String(it.id))); for (const id in s.why) if (!ids.has(id)) delete s.why[id]; }
+      else { s.why = {}; s.taste = {}; } // from before the reasons, when a taste was kept for weeks
+    } else s = { v: 1, key, rings: 0, ids: 0, items: [], blocks: [], site: null, done: 0, shots: 0, orders: [], taste: {}, why: {}, day: null, seen: null, stretch: 0, asked: 0 };
     const seed = parseInt(s.key.slice(0, 8), 16) % 100000;
     // Puts everything back on the land, which may have grown since.
     function lay() {
@@ -94,33 +106,51 @@
     const keep = () => { s.items = [...T.items.values()].map(({ id, design, X, Y, k }) => ({ id, d: design, X, Y, k })); s.blocks = T.blocks.slice(); };
 
     // --- what comes next
-    const leaning = () => { const all = NAMES.reduce((sum, h) => sum + (s.taste[h] || 0), 0); return h => all < 60 ? 1 : Math.max(.2, Math.min(5, (s.taste[h] || 0) / all / (HABITS[h].worth * HABITS[h].day / ordinary))); };
-    const mean = (list, f) => list.length ? list.reduce((sum, v) => sum + f(v), 0) / list.length : 1;
+    /* `taste` is what came together of each habit since it last decided on a building. The one that is furthest, measured by
+     * how much an ordinary day has of it, decides on the next house and begins again. */
+    const due = h => (s.taste[h] || 0) / (HABITS[h].worth * HABITS[h].day), furthest = list => list.reduce((a, b) => due(b) > due(a) ? b : a);
+    const bring = sort => furthest(NAMES.filter(h => HABITS[h].sort === sort));
     /// `house` leaves the big things for later.
     function begin(house) {
-      const lean = leaning(), count = {}; for (const it of T.items.values()) if (!it.fixed) count[it.design.sort] = (count[it.design.sort] || 0) + 1;
-      const wish = house ? null : sort => mean(NAMES.filter(h => HABITS[h].sort === sort), lean) / (1 + (count[sort] || 0) * 3);
-      const style = q => house ? { kind: 'cottage' } : s.orders.length ? s.orders.shift() : { kind: q.wpick(kinds.map(kind => [kind, mean(NAMES.filter(h => HABITS[h].kind === kind), lean) * (kind === 'cottage' ? 3 : 1)])) };
+      const had = {}; for (const { design: d } of T.items.values()) had[d.sort] = (had[d.sort] || 0) + 1;
+      let by; const wish = house ? null : sort => due(bring(sort)) / (1 + (had[sort] || 0) * 3);
+      const style = () => { if (house) return { kind: 'cottage' }; if (s.orders.length) { by = 'shot'; return s.orders.shift(); } by = furthest(NAMES); return { kind: HABITS[by].kind }; };
       const id = s.ids + 1; let it = T.next(id, wish, style);
       if (!it && s.rings < 4) { keep(); s.rings++; lay(); said.push({ text: '빈 땅이 없어서 마을이 더 넓어졌어요', grown: true }); it = T.next(id, wish, style); }
       if (!it) return null; // shortcut: the land stops at four rings, about 5,200 buildings; add rings when anybody gets there
-      s.ids = id;
-      s.site = { id: it.id, got: 0, need: need(s.done, it.design.sort), mix: {} }; T.build(it, 0); return it;
+      s.ids = id; const { sort } = it.design;
+      // The great tree of a square counts, as it does for the choice.
+      if (sort !== 'house') by = !had[sort] ? 'first' : due(bring(sort)) > 0 ? bring(sort) : 'room';
+      s.site = { id: it.id, got: 0, need: need(s.done, sort), mix: {}, by }; T.build(it, 0);
+      if (has(HABITS, by)) { s.site.n = s.taste[by] / HABITS[by].worth; s.taste[by] = 0; }
+      return it;
+    }
+    /* Why the building going up is there and what went into it so far, in seconds and times. Where only the time is known,
+     * what is usual in it was a guess, so that only the time is told. */
+    function note() {
+      const { by, n, mix, guess } = s.site, told = NAMES.filter(h => mix[h] && (!guess || h === 'working' || h === 'resting')).map(h => [h, Math.round(mix[h] / HABITS[h].worth), mix[h]]);
+      const parts = told.filter(([h, n]) => n >= (TIMED.includes(h) ? 30 : 1)).sort((a, b) => b[2] - a[2]).slice(0, 4).map(([h, n]) => [h, n]);
+      return { by: guess && has(HABITS, by) && by !== 'resting' ? 'time' : by, ...(n === undefined ? {} : { n: Math.round(n) }), mix: Object.fromEntries(parts) };
+    }
+    /// The same in words.
+    function story(id) {
+      const now = !!s.site && s.site.id === id, w = now ? note() : s.why[id]; if (!w) return '이유를 적어 두기 전에 지은 건물이에요.';
+      const parts = Object.entries(w.mix || {}).map(([h, n]) => `${HABITS[h].title} ${amount(h, n)}`).join(' · ');
+      return [cause(w, now), parts && `${now ? '지금까지' : '짓는 데'} ${parts}이 들었어요`].filter(Boolean).map(line => line + '.').join('\n');
     }
     let said = [];
     function finish() {
-      const it = T.items.get(s.site.id); T.build(it, 1); s.site = null; s.done++; if (s.day) s.day.built++;
-      for (const h in s.taste) s.taste[h] *= .97;
+      const it = T.items.get(s.site.id), why = s.why[it.id] = note(); T.build(it, 1); s.site = null; s.done++; if (s.day) s.day.built++;
       if (undone.length && undone[undone.length - 1].id === it.id) undone.pop();
-      said.push({ text: `${nameOf(it.design)} 완성!`, id: it.id });
+      said.push({ text: `${nameOf(it.design)} 완성!`, id: it.id, why: cause(why) });
     }
     // Past half of what a building takes, one habit alone counts half, so that a mixture is worth the most.
-    function gain(habit, amount) {
-      let left = amount * HABITS[habit].worth; s.taste[habit] = (s.taste[habit] || 0) + left;
+    function gain(habit, n, guess) {
+      let left = n * HABITS[habit].worth; s.taste[habit] = (s.taste[habit] || 0) + left;
       while (left > 1e-9 && (s.site || begin())) {
         const site = s.site, own = site.mix[habit] || 0, full = Math.min(left, Math.max(0, site.need / 2 - own)), want = site.need - site.got;
         const use = full >= want ? want : Math.min(left, full + (want - full) * 2), adds = use <= full ? use : full + (use - full) / 2;
-        site.mix[habit] = own + use; site.got += adds; left -= use;
+        site.mix[habit] = own + use; site.got += adds; left -= use; if (guess) site.guess = true;
         if (site.got >= site.need - 1e-6) finish(); else T.build(T.items.get(site.id), site.got / site.need);
       }
     }
@@ -131,8 +161,9 @@
       seed, key: s.key,
       get site() { return s.site && T.items.get(s.site.id); }, get done() { return s.done; },
       /* What was done since the last time: `habits` as { typing: seconds, copying: times, … }, `idle` the seconds since the last
-       * touch, `away` seconds nobody was there. `now` is in seconds and `day` a number that changes at midnight. */
-      record({ habits = {}, away = 0, idle = 0, now, day }) {
+       * touch, `away` seconds nobody was there. `now` is in seconds and `day` a number that changes at midnight. `guess` says that
+       * only the time is known and the rest of `habits` is what is usual in it. */
+      record({ habits = {}, guess = false, away = 0, idle = 0, now, day }) {
         const d = today(day), work = habits.working || 0;
         if (work > 0) {
           const began = now - Math.max(work, idle);
@@ -140,7 +171,7 @@
           s.seen = now - idle; s.stretch += work;
         }
         d.away += away;
-        for (const h of NAMES) if (h !== 'resting' && number(habits[h], 1e-9, 1e6)) { d.habits[h] = (d.habits[h] || 0) + habits[h]; gain(h, habits[h]); }
+        for (const h of NAMES) if (h !== 'resting' && number(habits[h], 1e-9, 1e6)) { d.habits[h] = (d.habits[h] || 0) + habits[h]; gain(h, habits[h], guess); }
         return news();
       },
       /* A capture gives the building going up its looks, or the next one when that is too far along. Answers with where its
@@ -149,7 +180,7 @@
         const shot = ++s.shots, style = { kind: look.kind, size: look.size, look: look.look, seed: rng((seed * 31 + shot * 7919) >>> 0).int(1, 1e6), shot };
         if (!s.site) begin(true);
         const it = V.site, now = !!it && it.design.sort === 'house' && !it.design.shot && s.site.got < s.site.need / 2;
-        if (now) reshape(it, style); else { s.orders.push(style); s.orders = s.orders.slice(-3); }
+        if (now) { reshape(it, style); s.site.by = 'shot'; delete s.site.n; } else { s.orders.push(style); s.orders = s.orders.slice(-3); }
         return { shot, id: s.site ? s.site.id : 0, now, name: nameOf({ sort: 'house', ...style }) };
       },
       settle(shot, { kind, size, look }) {
@@ -166,10 +197,10 @@
         return all;
       },
       /// The first house of a new town is there for the asking.
-      gift() { if (s.done || s.site) return []; begin(true); finish(); return news(); },
+      gift() { if (s.done || s.site) return []; begin(true); s.site.by = 'gift'; finish(); return news(); },
 
       // --- editing. Every change can be taken back, latest first, as long as its ground is still free.
-      select(id) { const it = T.items.get(id); return it ? { id, name: nameOf(it.design), sort: it.design.sort === 'house' ? '' : SORT[it.design.sort], fixed: it.fixed, building: !!s.site && s.site.id === id, x: it.X + it.W / 2, y: it.Y + it.D / 2 } : null; },
+      select(id) { const it = T.items.get(id); return it ? { id, name: nameOf(it.design), sort: it.design.sort === 'house' ? '' : SORT[it.design.sort], fixed: it.fixed, building: !!s.site && s.site.id === id, story: it.fixed ? '' : story(id), x: it.X + it.W / 2, y: it.Y + it.D / 2 } : null; },
       /// Four other looks for a building.
       offers(id) {
         const it = T.items.get(id); if (!it || it.fixed) return [];
@@ -199,8 +230,19 @@
 
       // --- what others may know and keep
       state(day) {
-        const it = V.site, d = s.day && (day === undefined || s.day.day === day) ? s.day : { away: 0, built: 0, habits: {} }; let homes = 0, big = 0; for (const b of T.items.values()) if (b.part === 1 && !b.fixed) b.design.sort === 'house' ? homes++ : big++;
-        return { done: s.done, homes, big, people: homes * 2, rings: s.rings, site: it ? { id: it.id, name: nameOf(it.design), part: s.site.got / s.site.need } : null, today: { ...d, ripe: Math.min(1, (d.habits.working || 0) / FULL_DAY) }, undo: undone.length };
+        const it = V.site, d = s.day && (day === undefined || s.day.day === day) ? s.day : { away: 0, built: 0, habits: {} };
+        let homes = 0, big = 0, last = null; for (const b of T.items.values()) if (b.part === 1 && !b.fixed) { b.design.sort === 'house' ? homes++ : big++; if (s.why[b.id] && s.why[b.id].mix && (!last || b.id > last.id)) last = b; }
+        // At today's pace, once there is one.
+        const work = d.habits.working || 0, pace = work < 1800 ? ordinary / HABITS.working.day : NAMES.reduce((sum, h) => sum + HABITS[h].worth * (d.habits[h] || 0), 0) / work;
+        const lead = furthest(NAMES), most = due(lead), kind = HOUSE[HABITS[lead].kind];
+        return {
+          done: s.done, homes, big, people: homes * 2, rings: s.rings, undo: undone.length, today: { ...d, ripe: Math.min(1, work / FULL_DAY) },
+          site: it ? { id: it.id, name: nameOf(it.design), part: s.site.got / s.site.need, left: amount('working', (s.site.need - s.site.got) / pace), why: cause(note(), true) } : null,
+          last: last && { id: last.id, name: nameOf(last.design), why: cause(s.why[last.id]) },
+          // What the next house will be as things are, and how far each habit is on the way to deciding it.
+          next: s.orders.length ? '캡처한 화면을 닮은 집' : !most ? '' : s.site && s.site.guess ? kind : `${kind} · ${HABITS[lead].title} 차례`,
+          turns: Object.fromEntries(NAMES.map(h => [h, most ? due(h) / most : 0]))
+        };
       },
       save() { keep(); return JSON.stringify(s); }
     };
@@ -215,7 +257,7 @@
       T.heart(++s.ids);
       if (was) { // the houses of the old town find new ground in the order they were built
         s.orders = former(was);
-        for (let n = 0; s.orders.length && n < 1000; n++) { if (!begin()) break; T.build(V.site, 1); s.site = null; s.done++; }
+        for (let n = 0; s.orders.length && n < 1000; n++) { const it = begin(); if (!it) break; T.build(it, 1); s.why[it.id] = { by: it.design.sort === 'house' ? 'moved' : s.site.by }; s.site = null; s.done++; }
         s.orders = []; said = [];
       }
       T.log.length = 0;
@@ -225,6 +267,6 @@
   const NEAR = Array.from({ length: 121 }, (_, i) => [i % 11 - 5, Math.floor(i / 11) - 5]).sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
 
   /// What somebody who does much of this sees more of, for the day's journal.
-  const leads = h => HABITS[h].kind === 'cottage' ? SORT[HABITS[h].sort] : `${SORT[HABITS[h].sort]} · ${HOUSE[HABITS[h].kind]}`;
+  const leads = h => `${SORT[HABITS[h].sort]} · ${HOUSE[HABITS[h].kind]}`;
   root.Village = { open, usual, HABITS, NAMES, leads, nameOf, need };
 })(this);

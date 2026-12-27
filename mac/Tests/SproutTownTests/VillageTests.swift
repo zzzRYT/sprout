@@ -33,7 +33,21 @@ final class VillageTests: XCTestCase {
             XCTAssertEqual(status.today.amount(of: habit), amount, habit.rawValue)
             XCTAssertGreaterThan(Double(status.done) + (status.site?.part ?? 0), 0, habit.rawValue)
             XCTAssertFalse(town.leads(habit).isEmpty)
+            // The rules call it by the same name, as the reason for the house that comes next or stands already.
+            XCTAssertTrue(([status.next, status.site?.why, status.last?.why].compactMap { $0 }).contains { $0.contains(habit.title) }, habit.rawValue)
         }
+    }
+
+    func testABuildingTellsWhyItWasBuiltAlsoAfterARelaunch() throws {
+        let town = Village(key: Village.exampleKey)
+        town.gift()
+        var news = [Village.News]()
+        while news.isEmpty { news = town.record([.typing: 60], at: morning) }
+        XCTAssertEqual(town.status(at: morning).turn(of: .copying), 0)
+        let id = try XCTUnwrap(news[0].id), last = try XCTUnwrap(town.status(at: morning).last), story = try XCTUnwrap(town.building(id)?.story)
+        XCTAssertEqual([last.id, news[0].why == last.why ? id : 0], [id, id])
+        XCTAssertTrue(story.hasPrefix(last.why) && story.contains("타자"), story)
+        XCTAssertEqual(try XCTUnwrap(Village(save: town.save)).building(id)?.story, story)
     }
 
     func testMidnightResetsOnlyTheDayAndABreakIsNoticed() {
