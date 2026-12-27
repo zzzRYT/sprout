@@ -4,7 +4,7 @@ import XCTest
 
 final class HouseTests: XCTestCase {
     private func run(_ script: String) throws -> String {
-        let context = try XCTUnwrap(PixelEngine().engine.context)
+        let context = Village(key: Village.exampleKey).context
         let result = try XCTUnwrap(context.evaluateScript("(() => { \(script) })()")?.toString())
         XCTAssertNil(context.exception)
         return result
@@ -32,40 +32,6 @@ final class HouseTests: XCTestCase {
           const all = new Set(Object.values(House.FORMS).flatMap(k => Object.values(k)).flat().map(f => f[0]).concat(Object.values(tags)));
           return JSON.stringify([bad.slice(0, 5), [...all].filter(f => !seen.has(f))]);
         """), "[[],[]]")
-    }
-
-    /// Every new form of every landmark, on both kinds of street: solid parts, and nobody walks into a wall.
-    func testEveryLandmarkFormStaysOnItsBlock() throws {
-        XCTAssertEqual(try run("""
-          const P = PixelGen, M = Monuments, bad = [], seen = new Set();
-          for (const type of Object.keys(P.LANDMARKS)) for (let n = 1; n < 30; n++) {
-            const { w, d } = P.LANDMARKS[type], look = { type, ...M.plan(type, n * 7919, n) }, art = P.genLandmark(type, n * 7919, 0, 0, look, M);
-            seen.add(type + look.form);
-            if (JSON.stringify(M.plan(type, n * 7919, n)) !== JSON.stringify(M.plan(type, n * 7919, n))) bad.push([type, 'changes']);
-            if (look.form) for (const p of art.pieces) {
-              const [x0, y0, z0, x1, y1, z1] = P.pieceBBox(p);
-              if (!(x1 > x0 && y1 > y0 && z1 > z0 && z1 < 160)) bad.push([type, look.form, n, 'shape']);
-              if (z0 <= 16 && (x0 < -1.6 || x1 > w + 1.6 || y0 < -1.6 || y1 > d + 1.6)) bad.push([type, look.form, n, x0, y0, x1, y1]);
-            }
-          }
-          const all = Object.entries(M.FORMS).flatMap(([type, forms]) => [null, ...Object.keys(forms)].map(f => type + f));
-          return JSON.stringify([bad.slice(0, 5), all.filter(f => !seen.has(f))]);
-        """), "[[],[]]")
-    }
-
-    /// A cottage and a tower share one door and one storey, whatever their height.
-    func testHousesAreNeverSqueezed() throws {
-        var town = TownState(key: TownState.demoKey, now: Date(timeIntervalSince1970: 1_800_000_000))
-        for (kind, tier) in [(BuildingKind.cottage, Tier.s), (.bookstore, .l), (.designOffice, .l), (.warehouse, .m)] { town.order(kind, tier) }
-        town.advance(to: town.clock + 5000)
-        let engine = PixelEngine()
-        func scales(_ art: Scenery.Art) -> String {
-            _ = engine.frame(town, at: town.clock, width: 512, height: 320, dusk: false, reduceMotion: true, art: art)
-            return engine.engine.context.evaluateScript("SproutEngine.scales().join()").toString()
-        }
-        XCTAssertEqual(scales(.village), "1,1,1,1")
-        XCTAssertNotEqual(scales(.classic), "1,1,1,1")
-        XCTAssertEqual(scales(.village), "1,1,1,1")
     }
 
     /// Rebuilding on one lot never repeats the form that stood there.

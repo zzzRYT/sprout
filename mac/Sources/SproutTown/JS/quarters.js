@@ -189,11 +189,12 @@
       return { d: { sort, form, seed: q.int(1, 9999) }, X: l.X + pick(roomX, fx), Y: l.Y + pick(roomY, fy), k, W, D };
     }
     /* The next building of the town, on the nearest ground that is free, or null when the land is full. `wish(sort)` weighs
-     * the big things, and `style(q)` gives a house its kind, its size and anything a capture decided. */
+     * the big things, or is null for a house and nothing else, and `style(q)` gives a house its kind, its size and anything
+     * a capture decided. */
     T.next = (id, wish = () => 1, style = () => ({})) => {
       for (const l of L.leaves) {
         if (l === middle || l.full) continue;
-        if (l.place && !l.built) { const c = choose(l, wish); T.open(l); if (room(c.X, c.Y, c.W, c.D)) return T.put(c.d, c.X, c.Y, c.k, id); }
+        if (l.place && !l.built) { if (!wish) continue; const c = choose(l, wish); T.open(l); if (room(c.X, c.Y, c.W, c.D)) return T.put(c.d, c.X, c.Y, c.k, id); }
         for (const side of l.sides) for (const n of side.list) {
           if (n.shut && n.shut.has(l.id)) continue;
           const q = rng((seed * 131 + n.x * 7919 + n.y * 104729 + l.id) >>> 0), size = l.score < 70 ? q.pick(['M', 'L', 'L']) : l.score < 130 ? q.pick(['S', 'M', 'L']) : q.pick(['S', 'S', 'M']), back = q.pick([0, 0, 0, 1]);

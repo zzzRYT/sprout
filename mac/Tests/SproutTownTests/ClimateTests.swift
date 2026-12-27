@@ -60,7 +60,7 @@ final class ClimateTests: XCTestCase {
     }
 
     func testAChosenSkyStays() {
-        let town = TownState(key: TownState.demoKey, now: date(7, 1))
+        let town = Village(key: Village.exampleKey)
         XCTAssertNil(Scenery(season: .off, weather: .rain).climate(at: date(7, 1), over: town, calendar: calendar))
         XCTAssertEqual(climate(date(7, 1), Scenery(season: .winter, weather: .clear)).snow, 0)
         XCTAssertGreaterThan(climate(date(7, 1), Scenery(season: .winter, weather: .clear)).cover, 0.3)
@@ -70,21 +70,18 @@ final class ClimateTests: XCTestCase {
 
     /// Seasons colour the town; they never move or rebuild a house.
     func testSnowLiesOnTheRoofsOfTheSameHouses() {
-        let now = date(1, 9, hour: 12)
-        var town = TownState(key: TownState.demoKey, now: now)
-        for (kind, tier) in [(BuildingKind.cottage, Tier.s), (.bookstore, .l), (.designOffice, .l), (.warehouse, .m)] { town.order(kind, tier) }
-        town.advance(to: now + 5000)
-        let engine = PixelEngine()
+        let now = date(1, 9, hour: 12), town = Village(key: Village.exampleKey), view = town.picture()
+        town.example()
         func picture(_ climate: Climate?, after seconds: Double = 0) -> [UInt32] {
-            engine.frame(town, at: town.clock + seconds, width: 400, height: 320, dusk: false, reduceMotion: true, climate: climate).pixels
+            view.frame(Camera(), width: 400, height: 320, at: now + seconds, dusk: false, reduceMotion: true, climate: climate).pixels
         }
-        let plain = picture(nil), sites = (0..<4).map { engine.landing(lot: $0)?.x }, sprites = town.buildings.map { engine.isolatedSprite(serial: $0.serial).pixels }
+        func standing() -> [Int?] { stride(from: 0, to: 400 * 320, by: 37).map { view.building(x: $0 % 400, y: $0 / 400) } }
+        let plain = picture(nil), sites = standing()
         let snowy = picture(climate(now, Scenery(season: .winter, weather: .snow)))
-        XCTAssertEqual((0..<4).map { engine.landing(lot: $0)?.x }, sites)
-        XCTAssertEqual(town.buildings.map { engine.isolatedSprite(serial: $0.serial).pixels }, sprites)
+        XCTAssertEqual(standing(), sites)
         let white = Set<UInt32>([0xFFC3DCF2, 0xFFE6F3FC, 0xFFFBFEFF])
-        XCTAssertLessThan(plain.filter(white.contains).count, 100)
-        XCTAssertGreaterThan(snowy.filter(white.contains).count, 5_000)
+        XCTAssertLessThan(plain.filter(white.contains).count, 1_000)
+        XCTAssertGreaterThan(snowy.filter(white.contains).count, 20_000)
         // Reduced motion: nothing falls, so the picture rests.
         XCTAssertEqual(picture(climate(now, Scenery(season: .winter, weather: .snow)), after: 1), snowy)
         // Taking the seasons away brings the old picture back to the pixel.

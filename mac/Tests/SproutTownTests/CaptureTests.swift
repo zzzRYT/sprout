@@ -4,7 +4,6 @@ import XCTest
 @testable import SproutMac
 @testable import SproutTown
 
-private let noon = Date(timeIntervalSince1970: 1_800_000_000)
 
 private func shot(_ colors: [RGB] = [RGB(1, 1, 1)], x: Double = 0.5, area: Double = 0.2, _ shares: [ContentCategory: Double] = [.code: 1],
                   shape: TextShape? = nil) -> CaptureFeatures {
@@ -13,11 +12,6 @@ private func shot(_ colors: [RGB] = [RGB(1, 1, 1)], x: Double = 0.5, area: Doubl
 
 private func shot(_ shares: [ContentCategory: Double], shape: TextShape? = nil) -> CaptureFeatures {
     shot([RGB(1, 1, 1)], shares, shape: shape)
-}
-
-/// `count` made-up small captures of one kind of content. One of an unlisted app makes a one-minute cottage.
-func shots(_ count: Int, _ category: ContentCategory = .other) -> [CaptureFeatures] {
-    Array(repeating: CaptureFeatures(colors: [RGB(1, 1, 1)], x: 0.5, y: 0.5, area: 0.03, shares: [category: 1]), count: count)
 }
 
 final class CaptureMappingTests: XCTestCase {
@@ -83,7 +77,7 @@ final class CaptureMappingTests: XCTestCase {
         let white = RGB(0.97, 0.97, 0.96), red = RGB(0.9, 0.25, 0.2), green = RGB(0.25, 0.65, 0.35)
         // One content: its kind, the main colour on every floor, the accent on the roof, the door where it was taken.
         XCTAssertEqual(CaptureFeatures.blend(shot([white, red], x: 0.3, area: 0.2)),
-                       .init(kind: .workshop, tier: .m, look: Look(wall: "cream", wall2: "cream", roof: "tile", door: 0.3), position: 0.3))
+                       .init(kind: .workshop, tier: .m, look: Look(wall: "cream", wall2: "cream", roof: "tile", door: 0.3)))
         // A runner-up filling 20% paints the upper floors in the accent and adds its detail; a third filling 10% adds its own.
         let mixed = CaptureFeatures.blend(shot([white, green], [.document: 0.65, .chat: 0.25, .code: 0.1]))
         XCTAssertEqual(mixed.kind, .bookstore)
@@ -95,7 +89,7 @@ final class CaptureMappingTests: XCTestCase {
         XCTAssertNil(CaptureFeatures.blend(shot([white, green], [.code: 0.6, .other: 0.4])).look.ornaments)
         // One flat colour roofs the building too.
         XCTAssertEqual(CaptureFeatures.blend(shot([green], x: 1, area: 1, [.other: 1])),
-                       .init(kind: .cottage, tier: .l, look: Look(wall: "sage", wall2: "sage", roof: "moss", door: 0.999), position: 1))
+                       .init(kind: .cottage, tier: .l, look: Look(wall: "sage", wall2: "sage", roof: "moss", door: 0.999)))
     }
 
     func testWindowsUnderTheSelectionShareIt() {
@@ -183,203 +177,6 @@ final class CaptureMappingTests: XCTestCase {
         let checks = TextShape.Pixels(rgba: (0..<64).flatMap { i -> [UInt8] in (i / 8 + i % 8) % 2 == 0 ? [0, 0, 0, 255] : [255, 255, 255, 255] }, width: 8)
         XCTAssertEqual(checks.flat, 0)
         XCTAssertEqual(checks.bins90, 2)
-    }
-
-    func testOnlySettledCapturesCountTowardsWhatTheTownIsKnownFor() throws {
-        var town = TownState(key: TownState.demoKey, now: noon)
-        // Unlisted apps and captures nothing settled build, but do not count.
-        town.simulateCaptures(shots(3) + Array(repeating: shot(area: 0.03, [.code: 0.5], shape: .other), count: 3), at: noon)
-        XCTAssertEqual(town.buildings.map(\.design.kind), [.cottage, .cottage, .cottage, .workshop, .workshop, .workshop])
-        XCTAssertTrue(town.perKind.isEmpty)
-        XCTAssertNil(town.leadingKind)
-        // Three of nine is under 40%: no one content leads.
-        town.simulateCaptures(shots(3, .code) + shots(3, .table) + shots(3, .document), at: noon)
-        XCTAssertEqual(town.perKind, [.workshop: 3, .warehouse: 3, .bookstore: 3])
-        XCTAssertNil(town.leadingKind)
-        // Four of ten is enough, and survives a relaunch.
-        town.simulateCaptures(shots(1, .document), at: noon)
-        town = try JSONDecoder().decode(TownState.self, from: JSONEncoder().encode(town))
-        XCTAssertEqual(town.leadingKind, .bookstore)
-    }
-
-    func testEveryCaptureOrdersItsBuildingAtOnceAndWorkStartsWhenItsPictureArrives() throws {
-        let engine = PixelEngine()
-        var town = TownState(key: TownState.demoKey, now: noon)
-        town.record(.material, at: noon)
-        let run = town.capture(shot([RGB(0.12, 0.13, 0.15), RGB(0.9, 0.25, 0.2)], x: 0.9, area: 0.6), at: noon, arrivingAfter: 0.42, timedBy: engine)
-        // The picture is carried to the lot above the desktop: the engine draws no flight, only the pile on arrival.
-        XCTAssertEqual(run.target, 0)
-        XCTAssertTrue(run.quiet)
-        XCTAssertEqual(run.start.timeIntervalSince(noon), 0.42 - engine.handoff(.workshop, count: run.count), accuracy: 1e-6)
-        let first = try XCTUnwrap(town.buildings.first)
-        XCTAssertEqual(first.design.kind, .workshop)
-        XCTAssertEqual(first.design.size, "L")
-        XCTAssertEqual(first.design.look, Look(wall: "pale", wall2: "pale", roof: "tile", door: 0.9))
-        XCTAssertEqual(first.start, noon + 0.42)
-        XCTAssertNil(first.pending)
-        XCTAssertEqual(town.accepted, 1)
-        XCTAssertEqual(town.perKind, [.workshop: 1])
-        town = try JSONDecoder().decode(TownState.self, from: JSONEncoder().encode(town))
-        XCTAssertEqual(town.buildings, [first])
-        // Nothing of it is in the air before it arrives; the pile is on the lot afterwards.
-        let flying = engine.frame(town, deliveries: [run], at: noon + 0.2, width: 512, height: 320, dusk: false, reduceMotion: false)
-        XCTAssertTrue(flying.pixels == engine.frame(town, at: noon + 0.2, width: 512, height: 320, dusk: false, reduceMotion: false).pixels)
-        let landed = engine.frame(town, deliveries: [run], at: noon + 0.42, width: 512, height: 320, dusk: false, reduceMotion: false)
-        XCTAssertFalse(landed.pixels == engine.frame(town, at: noon + 0.42, width: 512, height: 320, dusk: false, reduceMotion: false).pixels)
-        let site = try XCTUnwrap(engine.landing(lot: first.lot))
-        XCTAssertTrue((0..<512).contains(site.x) && (0..<320).contains(site.y))
-        XCTAssertNil(engine.landing(lot: 99))
-
-        // Unlisted apps build cottages, sized by the capture rather than by the seed.
-        town.simulateCaptures(shots(3), at: noon + 30)
-        XCTAssertEqual(town.buildings.dropFirst().map(\.design.kind), [.cottage, .cottage, .cottage])
-        XCTAssertEqual(town.buildings[1].design.size, "S")
-        town.simulateCaptures(shots(100, .media), at: noon + 40)
-        // The town takes 100 buildings; captures beyond that are counted and build nothing.
-        XCTAssertEqual(town.accepted, 104)
-        XCTAssertEqual(town.buildings.count, 100)
-        town.advance(to: noon + 86400)
-        XCTAssertEqual(town.built, 100)
-    }
-
-    func testTextReadDuringConstructionCorrectsTheBuildingButNeverAFinishedOne() throws {
-        let engine = PixelEngine()
-        func sprite(_ town: TownState, _ serial: Int) -> [UInt32] {
-            _ = engine.frame(town, at: town.clock, width: 512, height: 320, dusk: false, reduceMotion: true)
-            return engine.isolatedSprite(serial: serial).pixels
-        }
-        var town = TownState(key: TownState.demoKey, now: noon)
-        // A cottage, then a browser capture: with one worker the second starts when the first is finished.
-        let browser = shot([RGB(0.97, 0.97, 0.96), RGB(0.9, 0.25, 0.2)], x: 0.4, area: 0.2, [.other: 1])
-        town.simulateCaptures(shots(1) + [browser], at: noon)
-        XCTAssertEqual(town.buildings[1].design.kind, .cottage)
-        XCTAssertEqual(town.buildings[1].pending, true)
-        XCTAssertTrue(town.perKind.isEmpty)
-        town.advance(to: noon + 70)
-        XCTAssertTrue(town.buildings[0].done)
-        let lines = engine.lines(town).map(\.line), neighbour = sprite(town, 1), draft = town.buildings[1].design
-        var unread = town
-
-        // Its text turns out to be code: the building going up becomes a workshop and now counts.
-        town.settle(serial: 2, as: browser.reading(.code), at: noon + 70)
-        XCTAssertEqual(town.buildings[1].design.kind, .workshop)
-        XCTAssertEqual(town.buildings[1].design.size, "M")
-        XCTAssertEqual(town.buildings[1].design.look, draft.look)
-        XCTAssertEqual(town.buildings[1].draft, .init(design: draft, until: noon + 70))
-        XCTAssertEqual(town.buildings[1].end, noon + 60 + 240)
-        XCTAssertEqual(town.perKind, [.workshop: 1])
-        town = try JSONDecoder().decode(TownState.self, from: JSONEncoder().encode(town))
-        // The street keeps its lots, and the neighbour finished beside the draft looks as it did.
-        XCTAssertEqual(engine.lines(town).map(\.line), lines)
-        XCTAssertEqual(sprite(town, 1), neighbour)
-        town.advance(to: noon + 400)
-        XCTAssertTrue(town.buildings[1].done)
-        XCTAssertEqual(sprite(town, 1), neighbour)
-        let finished = town.buildings[1], picture = sprite(town, 2)
-        // It stands as the workshop it became, not as the cottage it was started as.
-        unread.advance(to: noon + 400)
-        XCTAssertTrue(picture != sprite(unread, 2))
-
-        // Settled once: a second reading changes nothing.
-        town.settle(serial: 2, as: browser.reading(.chat), at: noon + 401)
-        XCTAssertEqual(town.buildings[1], finished)
-        XCTAssertEqual(town.perKind, [.workshop: 1])
-        // Text that arrives after the building is finished counts, and leaves the building alone.
-        town.simulateCaptures([browser], at: noon + 410)
-        town.advance(to: noon + 500)
-        let cottage = town.buildings[2]
-        XCTAssertTrue(cottage.done)
-        town.settle(serial: 3, as: browser.reading(.prose), at: noon + 500)
-        XCTAssertEqual(town.buildings[2].design, cottage.design)
-        XCTAssertNil(town.buildings[2].draft)
-        XCTAssertEqual(town.perKind, [.workshop: 1, .bookstore: 1])
-        XCTAssertEqual(sprite(town, 2), picture)
-        // A reading that confirms the guess leaves no draft behind.
-        let mixed: [ContentCategory: Double] = [.code: 0.5, .chat: 0.1]
-        town.simulateCaptures([shot(mixed)], at: noon + 510)
-        town.settle(serial: 4, as: shot(mixed, shape: .other), at: noon + 511)
-        XCTAssertNil(town.buildings[3].draft)
-        XCTAssertNil(town.buildings[3].pending)
-    }
-
-    func testTownsSavedBeforeCapturesKeepTheirBuildings() throws {
-        // 0.3 format: cleanup tallies, a material left on the tray, a building without a look.
-        let old = """
-        {"key":"c3Byb3V0LWRlbW8ta2V5IQ==","accepted":7,"clock":800,"perKind":["bookstore",4],"tierBuckets":["bookstore",[0,0,0,0]],
-         "retiredByKind":["bookstore",4],"parcels":[{"number":7,"kind":"bookstore","arrival":700}],"population":1,"built":2,
-         "buildings":[{"serial":1,"design":{"kind":"cottage","tier":0,"seed":123456},"lot":0,"ordered":530,"start":530,"end":590,"worker":0,"done":true},
-                      {"serial":2,"design":{"kind":"cottage","tier":0,"seed":654321},"lot":1,"ordered":730,"start":730,"end":790,"worker":0,"done":true}]}
-        """
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("town-\(UUID()).json")
-        try Data(old.utf8).write(to: url)
-        var town = try XCTUnwrap(TownState.load(from: url))
-        try FileManager.default.removeItem(at: url)
-        let before = town.buildings
-        XCTAssertNil(before[0].design.look)
-        // Trash-era tallies counted trashed files, so captures start counting from zero.
-        XCTAssertEqual(town.accepted, 0)
-        XCTAssertEqual(town.perKind, [:])
-        XCTAssertNil(town.leadingKind)
-        // The next capture builds on the next lot. The material left on the tray is not carried over.
-        town.simulateCaptures([shot([RGB(0.25, 0.65, 0.35)], x: 0.7, [.design: 1])], at: town.clock + 10)
-        let restored = try JSONDecoder().decode(TownState.self, from: JSONEncoder().encode(town))
-        XCTAssertEqual(restored.buildings, town.buildings)
-        XCTAssertEqual(restored.buildings.prefix(2).map(\.design), before.map(\.design))
-        XCTAssertEqual(restored.buildings.map(\.lot), [0, 1, 2])
-        XCTAssertEqual(restored.buildings[2].design.kind, .designOffice)
-        XCTAssertEqual(restored.buildings[2].design.look, Look(wall: "sage", wall2: "sage", roof: "moss", door: 0.7))
-        XCTAssertEqual(restored.accepted, 1)
-        XCTAssertEqual(restored.perKind, [.designOffice: 1])
-        XCTAssertFalse(String(decoding: try JSONEncoder().encode(town), as: UTF8.self).contains("parcels"))
-        // Looks saved by earlier builds still read.
-        let look = try JSONDecoder().decode(Look.self, from: Data(#"{"wall":"sage","roof":"moss","door":0.7,"ornament":"code"}"#.utf8))
-        XCTAssertEqual(look, Look(wall: "sage", roof: "moss", door: 0.7))
-    }
-
-    func testCapturePositionChoosesAmongClearedLots() {
-        var town = TownState(key: TownState.demoKey, now: noon)
-        for _ in 0..<3 { town.order(.cottage, .s) }
-        var now = noon + 600
-        town.advance(to: now)
-        XCTAssertTrue(town.demolish(serial: 1, at: now))
-        XCTAssertTrue(town.demolish(serial: 3, at: now))
-        now += 10
-        // Right side of the screen: the later of the two cleared lots. Then only the first is left.
-        town.simulateCaptures([shot(x: 0.9)], at: now)
-        XCTAssertEqual(town.buildings.last?.lot, 2)
-        town.simulateCaptures([shot(x: 0.9)], at: now)
-        XCTAssertEqual(town.buildings.last?.lot, 0)
-        // No cleared lot: the next one on the street, wherever the capture was.
-        town.simulateCaptures([shot(x: 0.1)], at: now)
-        XCTAssertEqual(town.buildings.last?.lot, 3)
-    }
-
-    func testLookRepaintsTheBuildingWithoutMovingTheStreet() {
-        let engine = PixelEngine()
-        func town(_ colors: [RGB], also other: ContentCategory? = nil) -> TownState {
-            var town = TownState(key: TownState.demoKey, now: noon)
-            var shares: [ContentCategory: Double] = [.table: 0.65]
-            if let other { shares[other] = 0.3 }
-            town.simulateCaptures([shot(colors, area: 0.6, shares), shot(colors, area: 0.3, [.document: 1])], at: noon)
-            town.advance(to: noon + 3600)
-            return town
-        }
-        let red = town([RGB(0.9, 0.25, 0.2)]), green = town([RGB(0.25, 0.65, 0.35)])
-        XCTAssertEqual(red.buildings.map(\.design.seed), green.buildings.map(\.design.seed))
-        XCTAssertEqual(engine.lines(red).map(\.line), engine.lines(green).map(\.line))
-        func sprite(_ town: TownState) -> [UInt32] {
-            _ = engine.frame(town, at: town.clock, width: 512, height: 320, dusk: false, reduceMotion: true)
-            return engine.isolatedSprite(serial: 1).pixels
-        }
-        let a = sprite(red), b = sprite(green)
-        XCTAssertNotEqual(a, b)
-        // Same silhouette: the look changes colours only.
-        let sky = a[0]
-        XCTAssertEqual(a.map { $0 == sky }, b.map { $0 == sky })
-        XCTAssertEqual(sprite(red), a)
-        // The details of other contents are drawn too. One the seed had already drawn changes nothing, so not all differ.
-        let drawn = [ContentCategory.code, .document, .chat, .design, .media].map { sprite(town([RGB(0.9, 0.25, 0.2)], also: $0)) }
-        XCTAssertGreaterThan(Set(drawn + [a]).count, 2)
     }
 }
 

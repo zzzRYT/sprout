@@ -71,11 +71,11 @@
     // --- what comes next
     const leaning = () => { const all = NAMES.reduce((sum, h) => sum + (s.taste[h] || 0), 0); return h => all < 60 ? 1 : Math.max(.2, Math.min(5, (s.taste[h] || 0) / all / (HABITS[h].worth * HABITS[h].day / ordinary))); };
     const mean = (list, f) => list.length ? list.reduce((sum, v) => sum + f(v), 0) / list.length : 1;
-    function begin() {
+    function begin(first) {
       const lean = leaning(), count = {}; for (const it of T.items.values()) if (!it.fixed) count[it.design.sort] = (count[it.design.sort] || 0) + 1;
       const wish = sort => mean(NAMES.filter(h => HABITS[h].sort === sort), lean) / (1 + (count[sort] || 0) * 3);
-      const style = q => s.orders.length ? s.orders.shift() : { kind: q.wpick(kinds.map(kind => [kind, mean(NAMES.filter(h => HABITS[h].kind === kind), lean) * (kind === 'cottage' ? 3 : 1)])) };
-      let it = T.next(++s.ids, wish, style);
+      const style = q => first ? { kind: 'cottage' } : s.orders.length ? s.orders.shift() : { kind: q.wpick(kinds.map(kind => [kind, mean(NAMES.filter(h => HABITS[h].kind === kind), lean) * (kind === 'cottage' ? 3 : 1)])) };
+      let it = T.next(++s.ids, first ? null : wish, style);
       if (!it && s.rings < 4) { keep(); s.rings++; lay(); said.push({ text: '빈 땅이 없어서 마을이 더 넓어졌어요', grown: true }); it = T.next(s.ids, wish, style); }
       if (!it) return null; // shortcut: the land stops at four rings, about 3,000 buildings; add rings when anybody gets there
       s.site = { id: it.id, got: 0, need: need(s.done, it.design.sort), mix: {} }; T.build(it, 0); return it;
@@ -139,7 +139,7 @@
         return all;
       },
       /// The first house of a new town is there for the asking.
-      gift() { if (s.done || s.site) return []; begin(); finish(); return news(); },
+      gift() { if (s.done || s.site) return []; begin(true); finish(); return news(); },
 
       // --- editing. Every change can be taken back, latest first, as long as its ground is still free.
       select(id) { const it = T.items.get(id); return it ? { id, name: nameOf(it.design), sort: it.design.sort === 'house' ? '' : SORT[it.design.sort], fixed: it.fixed, building: !!s.site && s.site.id === id, x: it.X + it.W / 2, y: it.Y + it.D / 2 } : null; },
