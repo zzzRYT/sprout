@@ -183,6 +183,25 @@ final class LaneTests: XCTestCase {
         XCTAssertNotNil(PixelEngine.lanePlan(lots: LanePlan.lots, monuments: []))
         XCTAssertNil(PixelEngine.lanePlan(lots: LanePlan.lots + 1, monuments: []))
     }
+    /// Houses rebuilt on old lots push the numbers of later ones past the last lane, which has room for them all the same.
+    func testRebuiltLotsNeverPushALaterHouseOffTheLanes() throws {
+        var town = TownState(key: TownState.demoKey, now: Date(timeIntervalSince1970: 1_800_000_000))
+        func build(_ count: Int) {
+            for _ in 0..<count { town.order(.cottage, .s) }
+            town.advance(to: town.clock + 1_000_000)
+        }
+        build(40)
+        for serial in 1...30 { town.demolish(serial: serial, at: town.clock) }
+        town.advance(to: town.clock + 100)
+        let before = try XCTUnwrap(town.lanePlan(.valley)).slots
+        build(90)
+        let slots = try XCTUnwrap(town.lanePlan(.valley)).slots
+        XCTAssertGreaterThan(town.buildings.last!.serial, LanePlan.lots)
+        XCTAssertEqual(Array(slots.prefix(before.count)), before, "no house moves")
+        XCTAssertEqual(Set(slots).count, slots.count)
+        XCTAssertTrue(slots.allSatisfy { 0..<LanePlan.lots ~= $0 })
+        _ = PixelEngine().frame(town, at: town.clock, width: 748, height: 484, dusk: false, reduceMotion: true)
+    }
 }
 
 final class JournalTests: XCTestCase {
