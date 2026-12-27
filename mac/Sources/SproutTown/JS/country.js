@@ -151,10 +151,15 @@
     const bend = 2 * (gate - mid) * -1 + 34, stray = [[2 * (far - mid) - 14, far + mid - 14], [bend, track(bend)], [pen.X - 26, pen.s + 25], [283 - inset, 96]];
     sc.spots = { log: ground(...stray[0]), cart: ground(...stray[1]), sheep: ground(...stray[2]), kitten: [(near + far) / 2, mid + 2.4, 5.6] };
     sc.camp = ground(...stray[3]);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const X = x - ox, s = y - oy, i = y * W + x; if (mask[i]) continue;
-      if (Math.hypot((X - hay[0][0]) / 26, (s - 97) / 13) < 1 || Math.hypot((X - span[0]) / 30, (s - span[1] - 8) / 18) < 1 || stray.some(([a, b], k) => Math.hypot((X - a) / (k > 2 ? 27 : 17), (s - b - (k > 2 ? 4 : 7)) / (k > 2 ? 16 : 13)) < 1) || Math.abs(X - pen.X) < 44 && s > pen.s && s < pen.s + 32 - Math.abs(X - pen.X) * .5) mask[i] = CLEAR;
-    }
+    const clear = (X0, s0, a, b, inside) => {
+      for (let y = Math.max(0, Math.floor(s0 - b + oy)); y <= Math.min(H - 1, s0 + b + oy); y++) for (let x = Math.max(0, Math.floor(X0 - a + ox)); x <= Math.min(W - 1, X0 + a + ox); x++)
+        if (!mask[y * W + x] && inside(x - ox, y - oy)) mask[y * W + x] = CLEAR;
+    };
+    const round = (X0, s0, a, b) => clear(X0, s0, a, b, (X, s) => Math.hypot((X - X0) / a, (s - s0) / b) < 1);
+    round(hay[0][0], 97, 26, 13);
+    round(span[0], span[1] + 8, 30, 18);
+    stray.forEach(([X, s], k) => { if (k > 2) round(X, s + 4, 27, 16); else round(X, s + 7, 17, 13); });
+    clear(pen.X, pen.s + 16, 44, 16, (X, s) => Math.abs(X - pen.X) < 44 && s > pen.s && s < pen.s + 32 - Math.abs(X - pen.X) * .5);
     const inPen = (x, y, m = 0) => Math.abs(x - px0) < pen.a + m && Math.abs(y - py0) < pen.b + m;
 
     // Woods and meadows.

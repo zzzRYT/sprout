@@ -184,7 +184,7 @@ final class TownModel: ObservableObject {
         return true
     }
 
-    private static let timing = PixelEngine()
+    private static let timing = PixelEngine.planner
 
     func reset() {
         objectWillChange.send()
@@ -223,6 +223,7 @@ final class TownView: NSView {
     private let engine = PixelEngine()
     private let content = CALayer()
     private let frames = FrameClock()
+    private var pace = Pace()
     private var coverageTimer: Timer?
     private let desktop: Bool
     private var tracking: NSTrackingArea?
@@ -444,12 +445,13 @@ final class TownView: NSView {
             if let end = building.end { return now.timeIntervalSince(end) < 1 }
             return false
         }
-        if ProcessInfo.processInfo.isLowPowerModeEnabled { return busy ? 30 : 20 }
-        return busy ? 60 : 30
+        let wanted = ProcessInfo.processInfo.isLowPowerModeEnabled ? (busy ? 30 : 20) : busy ? 60 : 30
+        return min(wanted, pace.limit)
     }
 
     func renderFrame(at presentation: Date? = nil) {
         guard let window, bounds.width >= 1, bounds.height >= 1 else { return }
+        let began = CACurrentMediaTime()
         let backing = window.backingScaleFactor
         let pw = Int(bounds.width * backing), ph = Int(bounds.height * backing)
         let model = town()
@@ -472,6 +474,7 @@ final class TownView: NSView {
         CATransaction.commit()
         board?.isHidden = desktop && !model.askingOnDesktop
         setAccessibilityLabel(model.state.land.title + " · " + model.summary)
+        pace.add(CACurrentMediaTime() - began)
         if frames.rate != 0 && frames.rate != frameRate { reschedule() }
     }
 

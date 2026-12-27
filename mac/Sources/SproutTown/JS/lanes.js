@@ -162,7 +162,12 @@
         [[x,y],[x+48,y],[x+48,y+24],[x,y+24]]);
     }
     paths.push([98.5,116,43,5.5],[109,121.5,22,20]);
-    const road=(x,y,m=0)=>paths.some(([a,b,w,h])=>x>=a-m&&y>=b-m&&x<a+w+m&&y<b+h+m);
+    // Asked for every pixel of ground, so it walks one flat list.
+    const strips=Float64Array.from(paths.flat());
+    const road=(x,y,m=0)=>{
+      for(let k=0;k<strips.length;k+=4) if(x>=strips[k]-m&&y>=strips[k+1]-m&&x<strips[k]+strips[k+2]+m&&y<strips[k+1]+strips[k+3]+m) return true;
+      return false;
+    };
     sc.ground=(x,y)=>{
       if(x+y<24) return -1;
       if(road(x,y)) return S.cobble(x,y);
