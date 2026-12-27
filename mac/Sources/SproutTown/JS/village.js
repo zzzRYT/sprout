@@ -118,11 +118,12 @@
       },
       /* A capture gives the building going up its looks, or the next one when that is too far along. Answers with where its
        * picture should land and a number to correct it by once its text has been read. */
-      capture(look, when) {
+      capture(look) {
         const shot = ++s.shots, style = { kind: look.kind, size: look.size, look: look.look, seed: rng((seed * 31 + shot * 7919) >>> 0).int(1, 1e6), shot };
         if (!s.site) begin();
-        const it = V.site; if (it && it.design.sort === 'house' && !it.design.shot && s.site.got < s.site.need / 2) reshape(it, style); else { s.orders.push(style); s.orders = s.orders.slice(-3); }
-        const id = s.site ? s.site.id : 0; return { shot, id, news: V.record({ ...when, habits: { capturing: 1 } }) };
+        const it = V.site, now = !!it && it.design.sort === 'house' && !it.design.shot && s.site.got < s.site.need / 2;
+        if (now) reshape(it, style); else { s.orders.push(style); s.orders = s.orders.slice(-3); }
+        return { shot, id: s.site ? s.site.id : 0, now, name: nameOf({ sort: 'house', ...style }) };
       },
       settle(shot, { kind, size, look }) {
         const it = V.site, k = s.orders.findIndex(o => o.shot === shot);
@@ -130,8 +131,15 @@
         if (!it || it.design.shot !== shot) return false;
         reshape(it, { kind, size, look }); return true;
       },
+      /* A whole ordinary day at once, for the example town: eleven half hours and what is usually done in them, with a break
+       * after every third. Its clock is its own. */
+      example() {
+        const day = s.day ? s.day.day + 1 : 0, all = []; let now = (s.seen || 0) + 50000;
+        for (let h = 0; h < 11; h++) { now += 1800 + (h % 3 === 2 ? 600 : 0); all.push(...V.record({ habits: Object.fromEntries(NAMES.filter(n => n !== 'resting').map(n => [n, HABITS[n].day / 11])), now, day })); }
+        return all;
+      },
       /// The first house of a new town is there for the asking.
-      gift() { if (s.done || s.site) return []; begin(); s.site.need = 1; gain('working', 60); return news(); },
+      gift() { if (s.done || s.site) return []; begin(); finish(); return news(); },
 
       // --- editing. Every change can be taken back, latest first, as long as its ground is still free.
       select(id) { const it = T.items.get(id); return it ? { id, name: nameOf(it.design), sort: it.design.sort === 'house' ? '' : SORT[it.design.sort], fixed: it.fixed, building: !!s.site && s.site.id === id } : null; },
@@ -163,8 +171,8 @@
       },
 
       // --- what others may know and keep
-      state() {
-        const it = V.site, d = s.day || { away: 0, built: 0, habits: {} }; let homes = 0, big = 0; for (const b of T.items.values()) if (b.part === 1 && !b.fixed) b.design.sort === 'house' ? homes++ : big++;
+      state(day) {
+        const it = V.site, d = s.day && (day === undefined || s.day.day === day) ? s.day : { away: 0, built: 0, habits: {} }; let homes = 0, big = 0; for (const b of T.items.values()) if (b.part === 1 && !b.fixed) b.design.sort === 'house' ? homes++ : big++;
         return { done: s.done, homes, big, people: homes * 2, rings: s.rings, site: it ? { id: it.id, name: nameOf(it.design), part: s.site.got / s.site.need } : null, today: { ...d, ripe: Math.min(1, (d.habits.working || 0) / FULL_DAY) }, undo: undone.length };
       },
       save() { keep(); return JSON.stringify(s); }
@@ -189,5 +197,7 @@
   }
   const NEAR = Array.from({ length: 121 }, (_, i) => [i % 11 - 5, Math.floor(i / 11) - 5]).sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
 
-  root.Village = { open, HABITS, NAMES, nameOf, need };
+  /// What somebody who does much of this sees more of, for the day's journal.
+  const leads = h => HABITS[h].kind === 'cottage' ? SORT[HABITS[h].sort] : `${SORT[HABITS[h].sort]} · ${HOUSE[HABITS[h].kind]}`;
+  root.Village = { open, HABITS, NAMES, leads, nameOf, need };
 })(this);

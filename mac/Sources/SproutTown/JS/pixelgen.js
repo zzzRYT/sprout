@@ -1371,7 +1371,7 @@
 
   const LIGHT = [-1, 1, 3.2]; // toward the light: screen-left, from above
 
-  // Where a piece stands this frame, its box on the canvas, and how far its picture and its shadow reach together:
+  // Where a piece stands this frame, its box on the canvas (counted from the scene's origin, so scrolling changes nothing), and how far its picture and its shadow reach together:
   // a point z above the ground shades the points down to 1.25z right of it. Only a moving piece is worked out again.
   function place(pc, scene) {
     if (pc.at === scene && !pc.anim) return;
@@ -1382,7 +1382,7 @@
     if (t) bb = [t.ax + (bb[0] - t.ax) * t.sx + (t.dx || 0), t.ay + (bb[1] - t.ay) * t.sy + (t.dy || 0), t.az + (t.dz || 0) + (bb[2] - t.az) * t.sz, t.ax + (bb[3] - t.ax) * t.sx + (t.dx || 0), t.ay + (bb[4] - t.ay) * t.sy + (t.dy || 0), t.az + (t.dz || 0) + (bb[5] - t.az) * t.sz];
     pc.transform = t;
     pc.wbb = bb;
-    const s = pc.sb = projectBox(bb, scene.ox, scene.oy);
+    const s = pc.sb = projectBox(bb, 0, 0);
     pc.reach = [s[0], s[1], s[2] + 1.25 * Math.max(0, bb[5]), s[3] + Math.max(0, bb[2])];
   }
 
@@ -1401,17 +1401,19 @@
       for (let ty = Math.max(0, y0 / TS | 0); ty <= Math.min(TH - 1, y1 / TS | 0); ty++)
         for (let tx = Math.max(0, x0 / TS | 0); tx <= Math.min(TW - 1, x1 / TS | 0); tx++) visit(ty * TW + tx);
     };
-    for (const pc of scene.pieces) {
+    // The region as the pieces count it. A large scene may know which of them can matter there.
+    const qx0 = rx0 - ox, qy0 = ry0 - oy, qx1 = rx1 - ox, qy1 = ry1 - oy;
+    for (const pc of scene.within ? scene.within(qx0, qy0, qx1, qy1) : scene.pieces) {
       if (pc.hidden) continue;
       place(pc, scene);
       const far = pc.reach, s = pc.sb, bb = pc.wbb;
-      if (far[2] < rx0 || far[0] > rx1 || far[3] < ry0 || far[1] > ry1) continue;
+      if (far[2] < qx0 || far[0] > qx1 || far[3] < qy0 || far[1] > qy1) continue;
       if (all[pc._i] !== pc) { pc._i = all.length; all.push(pc); }
       pcs.push(pc);
       // The tiles of ground its shadow can fall on. All others are in the sun without asking.
       if (!pc.ghost && !pc.noShadow) tiles(2 * (bb[0] - bb[4]) + ox - 2, bb[0] + bb[1] + oy - 2, 2 * (bb[3] - bb[1]) + 1.25 * bb[5] + ox + 2, bb[3] + bb[4] + oy + 2, k => { shady[k] = 1; });
-      if (s[2] < rx0 || s[0] > rx1 || s[3] < ry0 || s[1] > ry1) continue;
-      tiles(s[0], s[1], s[2], s[3], k => { const a = bins.get(k); if (a) a.push(pc); else bins.set(k, [pc]); });
+      if (s[2] < qx0 || s[0] > qx1 || s[3] < qy0 || s[1] > qy1) continue;
+      tiles(s[0] + ox, s[1] + oy, s[2] + ox, s[3] + oy, k => { const a = bins.get(k); if (a) a.push(pc); else bins.set(k, [pc]); });
     }
     // world xy grid for shadow rays (solid pieces only)
     const G = 4, gx0 = -300, gy0 = -300, grid = new Map();
@@ -1469,7 +1471,7 @@
         let best = null, bt = -1e9, bf = -1, bo = null, gt = -1e9;
         for (let j = 0; j < bin.length; j++) {
           const pc = bin[j], sb = pc.sb;
-          if (px < sb[0] || px > sb[2] || py < sb[1] || py > sb[3]) continue;
+          if (px - ox < sb[0] || px - ox > sb[2] || py - oy < sb[1] || py - oy > sb[3]) continue;
           const a = pc.transform;
           let h;
           // animRay written out: every small house is scaled, and an array per piece and pixel is most of the bake.

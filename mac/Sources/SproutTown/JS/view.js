@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const P = root.PixelGen, S = root.Scenes, W = root.Weather, { C, ihash, quarter, unturn } = P;
-  const TALL = 124, SIDE = 26, SHADOW = 125, POP = S.POP, DUST = .6;
+  const TALL = 124, SIDE = 26, SHADOW = 125, POP = S.POP, DUST = .6, PART = 6144;
   const clamp = v => v < 0 ? 0 : v > 1 ? 1 : v, same = () => Uint8Array.from({ length: P.RGB.length }, (_, i) => i);
   // Young crops, and what they are when ripe; the water that glitters.
   const RIPE = same(), CROP = new Uint8Array(P.RGB.length), WATER = new Uint8Array(P.RGB.length);
@@ -17,12 +17,23 @@
   const stand = (s, q, dark) => { const [x, y] = quarter(s.x, s.y, q); return { ...s, x, y, ...(s.turned ? s.turned(q + (s.spin | 0) & 3) : {}), ...(dark && s.dusk ? { map: { ...s.map, ...s.dusk }, lit: 1 } : {}) }; };
   const moves = s => s.frames || s.type === 'jet' || s.type === 'steam';
   const dressed = (s, sc) => s.type === 'person' ? { ...s, ...root.Folk.person(s.who, s.x, s.y, { pose: s.pose, left: s.left, back: s.back, weather: sc.weather || {} }), z: s.z, upright: false } : sc.climate ? W.sprite(sc, s) : s;
-  // Shadows under trees, as a mask over the picture.
-  function shadows(sc, list, q) {
-    sc.shade = sc.shade && sc.shade.length === sc.w * sc.h ? sc.shade.fill(0) : new Uint8Array(sc.w * sc.h);
-    for (const [x, y, rw] of list) {
-      const [a, b] = quarter(x, y, q), sx = Math.round(2 * (a - b) + sc.ox + rw * .7), sy = Math.round(a + b + sc.oy), rh = Math.max(1.2, rw * .4); if (sx + rw < 0 || sx - rw > sc.w || sy + rh < 0 || sy - rh > sc.h) continue;
-      for (let j = -Math.ceil(rh); j <= rh; j++) for (let i = -Math.ceil(rw); i <= rw; i++) if ((i / rw) ** 2 + (j / rh) ** 2 <= 1) { const X = sx + i, Y = sy + j; if (X >= 0 && Y >= 0 && X < sc.w && Y < sc.h) sc.shade[Y * sc.w + X] = 1; }
+  // Leaves are worked out once and then only painted.
+  function kept(s) {
+    if (s.type !== 'tree' || !s.draw) return s;
+    let dots = null;
+    return { ...s, draw: (sx, sy, put) => {
+      if (!dots) { const seen = new Map(); s.draw(sx, sy, (x, y, c) => { seen.set((y - sy) * 4096 + x - sx, c); }); dots = new Int32Array(seen.size * 3); let n = 0; for (const [k, c] of seen) { const y = Math.round(k / 4096); dots[n++] = k - y * 4096; dots[n++] = y; dots[n++] = c; } }
+      for (let n = 0; n < dots.length; n += 3) put(sx + dots[n], sy + dots[n + 1], dots[n + 2]);
+    } };
+  }
+  // Shadows under trees, as a mask over the part of the picture that is being drawn: middles and half sizes, from its origin.
+  const cast = ([x, y, rw], q) => { const [a, b] = quarter(x, y, q); return [2 * (a - b) + rw * .7, a + b, rw, Math.max(1.2, rw * .4)]; };
+  function shadows(sc, list, [x0, y0, x1, y1]) {
+    if (!sc.shade || sc.shade.length !== sc.w * sc.h) sc.shade = new Uint8Array(sc.w * sc.h);
+    for (let y = y0; y < y1; y++) sc.shade.fill(0, y * sc.w + x0, y * sc.w + x1);
+    for (const [cx, cy, rw, rh] of list) {
+      const sx = Math.round(cx) + sc.ox, sy = Math.round(cy) + sc.oy; if (sx + rw < x0 || sx - rw > x1 || sy + rh < y0 || sy - rh > y1) continue;
+      for (let j = -Math.ceil(rh); j <= rh; j++) for (let i = -Math.ceil(rw); i <= rw; i++) if ((i / rw) ** 2 + (j / rh) ** 2 <= 1) { const X = sx + i, Y = sy + j; if (X >= x0 && Y >= y0 && X < x1 && Y < y1) sc.shade[Y * sc.w + X] = 1; }
     }
   }
   const byDepth = (a, b) => a.x + a.y - b.x - b.y;
@@ -49,101 +60,121 @@
   const around = list => { const b = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9]; for (const p of list) { const q = p.bb || (p.bb = P.pieceBBox(p)); for (let i = 0; i < 3; i++) { b[i] = Math.min(b[i], q[i]); b[i + 3] = Math.max(b[i + 3], q[i + 3]); } } return b; };
 
   // ================================================================== one view
+  const LAYERS = ['out', 'depth', 'pid', 'bid', 'cls', 'emit', 'ghost', 'up', 'dim', 'final'];
   function View(village) {
-    let pic = null, next = null, seen = null, strolled = null, stillRest = false, out = null;
-    const V = { get village() { return village; }, set village(v) { village = v; pic = next = null; } };
+    let pic = null, next = null, seen = null, strolled = null, out = null, top = null; // `top`: the newest building this view knows
+    const V = {};
 
-    // A picture is the town from one corner at one size: everything a change of either makes useless.
+    // A picture is the town from one corner, by day or by night: only a change of those needs a whole new one.
+    const newest = T => { let id = 0; for (const k of T.items.keys()) if (k > id) id = k; return id; };
     function begin(o, key) {
-      const sc = new P.Scene(o.w, o.h, 0, 0), T = village.town;
-      sc.turn = o.cam.q; sc.time = o.dusk ? 'dusk' : 'day';
-      const p = { key, T, sc, q: o.cam.q, scale: o.scale, rr: null, bodies: new Map(), log: T.log.length, todo: [[0, 0, o.w, o.h]], still: null, water: null, eaves: null, dress: '', band: null };
-      sc.ground = (x, y, px, py) => T.ground(x, y, px - sc.ox, py - sc.oy);
-      aim(p, o.cam); sky(p, o); furnish(p); return p;
+      if (top === null) top = newest(village.town);
+      const sc = new P.Scene(o.w, o.h, 0, 0), T = village.town, p = { key, T, sc, q: o.cam.q, bodies: new Map(), boxes: new Map(), log: T.log.length, todo: [], movers: [], loose: null, list: null, worn: new Map(), still: null, water: null, eaves: null, dress: '', band: null, moved: -1 };
+      sc.turn = o.cam.q; sc.time = o.dusk ? 'dusk' : 'day'; sc.ground = (x, y, px, py) => T.ground(x, y, px - sc.ox, py - sc.oy);
+      sc.within = (x0, y0, x1, y1) => { const some = []; for (const b of p.bodies.values()) { const r = b.box; if (r[2] >= x0 && r[0] <= x1 && r[3] >= y0 && r[1] <= y1) for (const x of b.pieces) some.push(x); } return some; };
+      [sc.ox, sc.oy] = middle(p, o); p.rr = P.render(sc, { region: [0, 0, 0, 0] }); P.post(sc, p.rr, { region: [0, 0, 0, 0], sprites: false });
+      sky(p, o); furnish(p); wipe(p, [0, 0, o.w, o.h]); return p;
     }
-    const middle = (p, cam) => { const [a, b] = quarter(cam.x, cam.y, p.q); return [Math.round(p.sc.w / 2 - 2 * (a - b)), Math.round(p.sc.h / 2 - a - b) + 14]; };
-    const aim = (p, cam) => { [p.sc.ox, p.sc.oy] = middle(p, cam); };
-    // What a patch of ground can cover on the screen, with everything standing on it.
-    function reach(p, [x, y, w, d]) {
-      const c = [[0, 0], [w, 0], [0, d], [w, d]].map(([a, b]) => quarter(x + a, y + b, p.q)), X = c.map(([a, b]) => 2 * (a - b) + p.sc.ox), Y = c.map(([a, b]) => a + b + p.sc.oy);
-      return [Math.max(0, Math.floor(Math.min(...X)) - SIDE), Math.max(0, Math.floor(Math.min(...Y)) - TALL), Math.min(p.sc.w, Math.ceil(Math.max(...X)) + SHADOW), Math.min(p.sc.h, Math.ceil(Math.max(...Y)) + 12)];
+    const middle = (p, { w, h, cam }) => { const [a, b] = quarter(cam.x, cam.y, p.q); return [Math.round(w / 2 - 2 * (a - b)), Math.round(h / 2 - a - b) + 14]; };
+    // What a patch of ground can cover with everything standing on it, counted from the origin and as part of the picture.
+    function cover(p, [x, y, w, d]) {
+      const c = [[0, 0], [w, 0], [0, d], [w, d]].map(([a, b]) => quarter(x + a, y + b, p.q)), X = c.map(([a, b]) => 2 * (a - b)), Y = c.map(([a, b]) => a + b);
+      return [Math.floor(Math.min(...X)) - SIDE, Math.floor(Math.min(...Y)) - TALL, Math.ceil(Math.max(...X)) + SHADOW, Math.ceil(Math.max(...Y)) + 12];
     }
+    const shown = (p, r) => [Math.max(0, r[0] + p.sc.ox), Math.max(0, r[1] + p.sc.oy), Math.min(p.sc.w, r[2] + p.sc.ox), Math.min(p.sc.h, r[3] + p.sc.oy)], reach = (p, patch) => shown(p, cover(p, patch));
     const empty = r => r[0] >= r[2] || r[1] >= r[3];
 
     // --- the season and how ripe the fields are, painted over the finished picture
     function sky(p, o) {
       const { sc } = p, steps = W.steps(o.climate), ripe = Math.round((o.ripe || 0) * 24) / 24, key = JSON.stringify([steps, ripe]); if (p.dress === key) return;
-      p.dress = key; sc.climate = steps || null;
+      const first = p.dress === ''; p.dress = key; sc.climate = steps || null;
       const cover = steps ? steps.cover : 0, weather = steps && W.dress(sc, steps);
       sc.dress = (i, x, y, c, edge, rr) => {
         const k = CROP[c]; if (!k || rr.cls[i] !== 1) return weather ? weather(i, x, y, c, edge, rr) : c;
         const a = x - sc.ox, b = y - sc.oy; if (cover > .2 && (k < (cover > .65 ? 4 : 3) || ihash(a, b, 7) < cover * .55)) return C('snow', k > 4 ? 3 : k);
         return W.field(a + 40, b + 90) < ripe ? RIPE[c] : c;
       };
-      p.still = null; if (p.rr) p.band = 0;
+      p.list = null; p.worn.clear(); if (!first) p.band = 0;
     }
 
     // --- what stands where. Only what is in sight is made.
     function furnish(p) {
       const { sc, bodies, T } = p; let changed = !p.loose; const gone = new Set();
       for (const [id, b] of bodies) if (T.items.get(id) !== b.it) { for (const x of b.pieces) gone.add(x); bodies.delete(id); changed = true; }
-      if (gone.size) { sc.pieces = sc.pieces.filter(x => !gone.has(x)); if (p.rr) for (const x of gone) if (x._i !== undefined) p.rr.pcs[x._i] = null; }
+      if (gone.size) { for (const x of gone) if (x._i !== undefined) p.rr.pcs[x._i] = null; }
       for (const it of T.items.values()) {
-        if (bodies.has(it.id) || empty(reach(p, [it.X, it.Y, it.W, it.D]))) continue;
-        const body = T.body(it), b = { it, body, pieces: copy(body.pieces, p.q), shown: it.part, site: null }; bodies.set(it.id, b); sc.add(b.pieces); changed = true; if (it.part < 1) fence(p, b);
+        if (bodies.has(it.id)) continue;
+        let box = p.boxes.get(it); if (!box) p.boxes.set(it, box = cover(p, [it.X, it.Y, it.W, it.D])); if (empty(shown(p, box))) continue;
+        const body = T.body(it), b = { it, body, box, pieces: copy(body.pieces, p.q), shown: it.id > top ? 0 : it.part, site: null }; bodies.set(it.id, b); changed = true; if (b.shown < 1) fence(p, b); // one that began and ended since the last look still goes up before the eye
       }
       if (!changed) return;
-      p.loose = T.loose(); p.still = null; const shades = p.loose.shades.slice(), lights = p.loose.lights.slice(); p.movers = [];
+      p.loose ||= p.T.loose(); p.list = null; p.movers = []; const shades = p.loose.shades.slice(), lights = p.loose.lights.slice();
       for (const b of bodies.values()) if (!b.site) {
         shades.push(...b.body.shades); lights.push(...b.body.lights);
         for (const s of b.body.sprites) if (moves(s)) p.movers.push(stand(s, p.q));
         b.body.smoke.forEach((s, k) => { if (s.dark || ihash(b.it.id, 17, k) < (s.home ? .4 : .2)) p.movers.push(Object.assign(stand(s, p.q), { phase: ihash(b.it.id, k, 2) })); });
       }
-      sc.lights = lights.map(([x, y, z, r]) => [...quarter(x, y, p.q), z, r]); shadows(sc, shades, p.q);
+      sc.lights = lights.map(([x, y, z, r]) => [...quarter(x, y, p.q), z, r]); p.shades = shades.map(s => cast(s, p.q));
     }
+    // Everything that never moves, as it looks from here in this season.
+    function standing(p, o) {
+      if (p.list) return p.list;
+      const { sc } = p, all = p.loose.sprites.slice(); for (const b of p.bodies.values()) if (!b.site) for (const s of b.body.sprites) if (!moves(s)) all.push(s);
+      const list = all.map(s => { let as = p.worn.get(s); if (!as) p.worn.set(s, as = kept(dressed(stand(s, p.q, o.dusk), sc))); return as; }); if (sc.climate) list.push(...W.decor(sc, p.loose.sprites.filter(s => s.lamp).map(s => stand(s, p.q))));
+      p.still = null; return p.list = list.sort(byDepth);
+    }
+    const inSight = ({ ox, oy, w, h }, s, side, over, under) => { const x = 2 * (s.x - s.y) + ox, y = s.x + s.y - (s.z || 0) + oy; return x > -side && x < w + side && y > -over && y < h + under; };
 
-    // --- baking. A part of the town at a time, so nothing ever waits for all of it.
-    function bake(p, until) {
-      while (p.todo.length) {
-        const r = p.todo.pop(); if (empty(r)) continue;
-        if (r[3] - r[1] > 48) p.todo.push([r[0], r[1] + 40, r[2], r[3]]);
-        const part = [r[0], r[1], r[2], r[3] - r[1] > 48 ? r[1] + 40 : r[3]]; p.rr = P.render(p.sc, { rr: p.rr, region: part });
-        // An outline looks one pixel past the edge, and a puddle shows what stands up to 25 pixels above it.
-        P.post(p.sc, p.rr, { region: [part[0] - 1, part[1] - 1, part[2] + 1, part[3] + (p.sc.climate && p.sc.climate.wet ? 26 : 1)], sprites: false }); p.water = p.eaves = null;
-        if (Date.now() >= until) return false;
-      }
-      return true;
+    // --- baking, a little of the town at a time from the middle outwards, so nothing ever waits for all of it
+    function draw(p, r) {
+      shadows(p.sc, p.shades, r);
+      p.rr = P.render(p.sc, { rr: p.rr, region: r });
+      // An outline looks one pixel past the edge, and a puddle shows what stands up to 25 pixels above it.
+      P.post(p.sc, p.rr, { region: [r[0] - 1, r[1] - 1, r[2] + 1, r[3] + (p.sc.climate && p.sc.climate.wet ? 26 : 1)], sprites: false }); p.water = p.eaves = null;
+    }
+    function bake(p, until) { while (p.todo.length) { draw(p, p.todo.pop()); if (Date.now() >= until) break; } }
+    function want(p, rects) {
+      for (const [a, b, c, d] of rects) { const w = Math.max(192, Math.ceil(PART / (d - b))), h = Math.max(32, Math.ceil(PART / (c - a))); for (let y = b; y < d; y += h) for (let x = a; x < c; x += w) p.todo.push([x, y, Math.min(c, x + w), Math.min(d, y + h)]); }
+      const cx = p.sc.w / 2, cy = p.sc.h / 2, off = r => Math.hypot(((r[0] + r[2]) / 2 - cx) / 2, (r[1] + r[3]) / 2 - cy); p.todo.sort((a, b) => off(b) - off(a));
+    }
+    // Ground nobody has seen yet is plain grass until it is drawn.
+    function wipe(p, r) {
+      if (empty(r)) return;
+      const { rr, sc } = p, plain = sc.climate && sc.climate.cover > .5 ? C('snow', 3) : C('grass', 2), to = { out: plain, final: sc.time === 'dusk' ? P.NIGHT[plain] : plain, cls: 1, pid: -1, bid: -1, depth: -1e9 };
+      for (const k of LAYERS) for (let y = r[1]; y < r[3]; y++) rr[k].fill(to[k] || 0, y * sc.w + r[0], y * sc.w + r[2]);
+      want(p, [r]);
     }
     function changes(p) {
       const { log } = p.T; if (p.log === log.length) return;
-      const boxes = log.slice(p.log).map(b => reach(p, b)).filter(r => !empty(r)); p.log = log.length; furnish(p); if (!boxes.length) return;
+      const boxes = log.slice(p.log).map(b => reach(p, b)).filter(r => !empty(r)); p.log = log.length; p.loose = null; furnish(p); if (!boxes.length) return;
       const area = ([a, b, c, d]) => (c - a) * (d - b), one = boxes.reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
-      p.todo.push(...(area(one) < boxes.reduce((sum, b) => sum + area(b), 0) ? [one] : boxes));
+      want(p, area(one) < boxes.reduce((sum, b) => sum + area(b), 0) ? [one] : boxes);
     }
-    // Scrolling keeps what is already drawn.
-    function scroll(p, cam) {
-      const { sc, rr } = p, [ox, oy] = middle(p, cam), dx = ox - sc.ox, dy = oy - sc.oy, { w, h } = sc; if (!dx && !dy) return;
-      sc.ox = ox; sc.oy = oy; for (const x of sc.pieces) x.at = null; p.loose = null;
-      if (!rr || Math.abs(dx) > w * .7 || Math.abs(dy) > h * .7) p.todo = [[0, 0, w, h]];
-      else {
-        const by = dy * w + dx, to = Math.max(0, by), from = Math.max(0, -by), end = w * h - to; for (const k of ['out', 'depth', 'pid', 'bid', 'cls', 'emit', 'ghost', 'up', 'dim', 'final']) rr[k].copyWithin(to, from, end);
-        const lit = new Set(); for (const i of rr.windows) { const x = i % w + dx, y = Math.floor(i / w) + dy; if (x >= 0 && x < w && y >= 0 && y < h) lit.add(y * w + x); } rr.windows = lit;
-        p.todo = p.todo.map(([a, b, c, d]) => [Math.max(0, a + dx), Math.max(0, b + dy), Math.min(w, c + dx), Math.min(h, d + dy)]);
-        if (dx) p.todo.push(dx > 0 ? [0, 0, dx + 1, h] : [w + dx - 1, 0, w, h]);
-        if (dy) p.todo.push(dy > 0 ? [0, 0, w, dy + 1] : [0, h + dy - 1, w, h]);
-      }
-      furnish(p);
+    // Scrolling and zooming keep what is drawn: a pixel of the town is the same pixel, only elsewhere or larger.
+    function aim(p, o) {
+      const { sc, rr } = p, { w, h } = o, [ox, oy] = middle(p, o), dx = ox - sc.ox, dy = oy - sc.oy, was = [sc.w, sc.h], same = w === was[0] && h === was[1]; if (same && !dx && !dy) return;
+      sc.ox = ox; sc.oy = oy; sc.w = rr.W = w; sc.h = rr.H = h; p.still = null; p.moved = o.now;
+      const [a, b, c, d] = [Math.max(0, dx), Math.max(0, dy), Math.min(w, was[0] + dx), Math.min(h, was[1] + dy)], some = c - a > 8 && d - b > 8;
+      if (some && same) { const by = dy * w + dx; for (const k of LAYERS) rr[k].copyWithin(Math.max(0, by), Math.max(0, -by), w * h - Math.max(0, by)); }
+      else for (const k of LAYERS) { const from = rr[k], to = rr[k] = new from.constructor(w * h); if (some) for (let y = b; y < d; y++) to.set(from.subarray((y - dy) * was[0] + a - dx, (y - dy) * was[0] + c - dx), y * w + a); }
+      const lit = new Set(); if (some) for (const i of rr.windows) { const x = i % was[0] + dx, y = Math.floor(i / was[0]) + dy; if (x >= a && x < c && y >= b && y < d) lit.add(y * w + x); } rr.windows = lit;
+      p.todo = some ? p.todo.map(r => [Math.max(a, r[0] + dx), Math.max(b, r[1] + dy), Math.min(c, r[2] + dx), Math.min(d, r[3] + dy)]).filter(r => !empty(r)) : [];
+      p.water = p.eaves = null; furnish(p);
+      if (!some) return wipe(p, [0, 0, w, h]);
+      wipe(p, [0, 0, w, b]); wipe(p, [0, d, w, h]); wipe(p, [0, b, a, d]); wipe(p, [c, b, w, d]);
+      // The old edge had no neighbour to draw its outline against.
+      if (b) want(p, [[a, b, c, b + 1]]); if (a) want(p, [[a, b, a + 1, d]]); if (c < w) want(p, [[c - 1, b, c, d]]);
     }
 
     // --- the building going up
     function fence(p, b) {
-      const groups = stages(b.pieces), n = Math.floor(b.shown * groups.length + 1e-6); b.site = { groups, n, top: around(b.pieces)[5], since: null, born: groups.map(() => -1e9) };
+      const groups = stages(b.pieces), n = Math.floor(b.shown * groups.length + 1e-6); b.site = { groups, n, born: groups.map(() => -1e9) };
       groups.forEach((g, i) => { for (const x of g) x.ghost = i >= n; });
     }
-    const settle = (p, x) => { x.drawn = x.hidden ? null : (P.place(x, p.sc), x.reach); };
+    const settle = (p, x) => { P.place(x, p.sc); x.drawn = x.reach; };
     /* Moves one building on. Its walls go up as fast as they are earned, but never faster than an eye can follow. */
     function raise(p, b, t, step, o, sprites) {
-      const { site, it } = b, { groups } = site, went = b.shown;
+      const { site, it } = b, { groups } = site;
       b.shown = o.reduce ? it.part : Math.min(it.part, b.shown + step / (it.design.sort === 'house' ? 7 : 12));
       const n = b.shown >= 1 ? groups.length : Math.min(groups.length - 1, Math.floor(b.shown * groups.length + 1e-6)), box = [1e9, 1e9, -1e9, -1e9];
       const grow = r => { if (r) { box[0] = Math.min(box[0], r[0]); box[1] = Math.min(box[1], r[1]); box[2] = Math.max(box[2], r[2]); box[3] = Math.max(box[3], r[3]); } };
@@ -161,9 +192,8 @@
           const f = age / DUST, ang = k / 10 * Math.PI * 2 + i; sprites.push({ type: 'puff', x: (a[0] + a[3]) / 2 + Math.cos(ang) * ((a[3] - a[0]) / 2 + .5 + f * 3), y: (a[1] + a[4]) / 2 + Math.sin(ang) * ((a[4] - a[1]) / 2 + .5 + f * 3), z: a[2] + 1 + f * 4, r: 1.6 + f * 2.2, a: f < .5 ? 1 : 1 - (f - .5) * 1.8, c: C('cream', 4), c2: C('path', 3), bias: 2 });
         }
       });
-      if (box[0] < box[2]) p.todo.push([Math.max(0, Math.floor(box[0] - 4)), Math.max(0, Math.floor(box[1] - 4)), Math.min(p.sc.w, Math.ceil(box[2] + 4)), Math.min(p.sc.h, Math.ceil(box[3] + 4))]);
-      if (b.shown >= 1 && t - site.born[groups.length - 1] >= POP && !groups.some(g => g[0].anim)) { b.site = null; b.done = went < 1 || site.since !== null ? t : null; p.loose = null; return; }
-      if (site.since === null) site.since = t;
+      const r = shown(p, [Math.floor(box[0] - 4), Math.floor(box[1] - 4), Math.ceil(box[2] + 4), Math.ceil(box[3] + 4)]); if (!empty(r)) draw(p, r);
+      if (b.shown >= 1 && t - site.born[groups.length - 1] >= POP && !groups.some(g => g[0].anim)) { b.site = null; b.done = t; p.loose = null; return; }
       // The builders work while the user does, and sit down when nobody is there.
       const T = p.T, crew = it.design.sort === 'house' ? 1 : 3, [fx, fy] = T.front(it), [dx, dy] = [[0, 1], [-1, 0], [0, -1], [1, 0]][it.k], [vx, vy] = quarter(dx, dy, p.q);
       for (let k = 0; k < crew; k++) {
@@ -218,43 +248,36 @@
     const spot = (p, px, py) => { const a = (px + .5 - p.sc.ox) / 2, b = py + .5 - p.sc.oy; return unturn((a + b) / 2, (b - a) / 2, p.q); };
 
     // --- one frame
-    /* `o`: w, h and scale of the picture wanted; cam { q, x, y }, the corner it is seen from and the ground in its middle;
-     * now in seconds; dusk, reduce, resting, busy; climate and ripe; select an id, plan a lot to show; budget in ms. */
+    /* `o`: w and h of the picture wanted; cam { q, x, y }, the corner it is seen from and the ground in its middle; now in
+     * seconds; dusk, reduce, resting, busy; climate and ripe; select an id, plan a lot to show; budget in ms, or none for a
+     * picture that has to be finished at once. */
     V.frame = o => {
-      const started = Date.now(), t = o.now, step = seen === null ? 0 : Math.max(0, Math.min(.25, t - seen)), key = [o.w, o.h, o.scale, o.cam.q, !!o.dusk].join();
+      const until = o.budget ? Date.now() + o.budget : Infinity, t = o.now, step = seen === null ? 0 : Math.max(0, Math.min(.25, t - seen)), key = o.cam.q + (o.dusk ? 'n' : 'd');
       seen = t; if (strolled === null) strolled = t; if (!o.resting && !o.reduce) strolled += step;
       const climate = o.climate, weather = climate ? { umbrella: climate.rain > .15, scarf: climate.cover > .3 || (climate.mix > .5 ? climate.to : climate.from) === 'winter' } : {};
-      if (next && (next.key !== key || next.T !== village.town)) next = null;
-      if (pic && pic.key === key && pic.T === village.town) next = null;
-      else if (!next) { next = begin(o, key); if (!pic || pic.T !== village.town) { bake(next, Infinity); pic = next; next = null; } }
-      if (next) {
-        sky(next, o); changes(next); if (bake(next, started + (o.budget || 12))) { pic = next; next = null; }
-      }
-      const p = pic, { sc } = p, buildsNow = [];
-      if (!next) { scroll(p, o.cam); sky(p, o); }
-      if (JSON.stringify(sc.weather) !== JSON.stringify(weather)) { sc.weather = weather; p.still = null; }
-      changes(p); if (p.loose === null) furnish(p);
+      const right = p => p && p.key === key && p.T === village.town;
+      if (right(pic)) next = null;
+      else { if (!right(next)) next = begin(o, key); aim(next, o); sky(next, o); changes(next); if (pic) bake(next, until); if (!pic || !next.todo.length) { pic = next; next = null; } }
+      const p = pic, { sc } = p; let rising = false;
+      aim(p, o); sky(p, o); changes(p);
+      if (JSON.stringify(sc.weather) !== JSON.stringify(weather)) { sc.weather = weather; p.list = null; p.worn.clear(); }
       sc.frame = Math.floor(t * 8); sc.sprites = [];
-      for (const b of p.bodies.values()) { if (b.site) { raise(p, b, t, step, o, sc.sprites); buildsNow.push(b); } else if (b.done) sparkle(p, b, t, sc.sprites); }
-      if (p.loose === null) furnish(p);
-      // What a hand moves or a hammer raises must keep up; everything else may take a few frames.
-      const whole = bake(p, next ? started : started + (o.budget || 12));
-      if (p.band !== null) { const tall = step === 0 || o.reduce ? sc.h : Math.ceil(sc.h / 16), y = p.band; P.post(sc, p.rr, { region: [0, y, sc.w, y + tall], sprites: false }); p.band = y + tall < sc.h ? y + tall : null; }
-      if (!p.still) {
-        const all = p.loose.sprites.slice(); for (const b of p.bodies.values()) if (!b.site) for (const s of b.body.sprites) if (!moves(s)) all.push(s);
-        const list = []; for (const s of all) { const [x, y] = quarter(s.x, s.y, p.q), sx = 2 * (x - y) + sc.ox, sy = x + y - (s.z || 0) + sc.oy; if (sx > -60 && sx < sc.w + 60 && sy > -4 && sy < sc.h + 130) list.push(dressed(stand(s, p.q, o.dusk), sc)); }
-        if (sc.climate) list.push(...W.decor(sc, p.loose.sprites.filter(s => s.lamp).map(s => stand(s, p.q))));
-        p.still = P.fixedPixels(sc, p.rr, list.sort(byDepth));
-      }
-      for (const s of p.movers) { const sx = 2 * (s.x - s.y) + sc.ox, sy = s.x + s.y - s.z + sc.oy; if (sx > -30 && sx < sc.w + 30 && sy > -20 && sy < sc.h + 60) live(sc.sprites, s, o.reduce ? 3 : t, o.dusk); }
+      for (const b of p.bodies.values()) if (b.site) { raise(p, b, t, step, o, sc.sprites); rising ||= !!b.site && (b.shown < b.it.part || t - Math.max(...b.site.born) < DUST); } else if (b.done) { sparkle(p, b, t, sc.sprites); rising = true; }
+      if (!p.loose) furnish(p);
+      if (!next) bake(p, until);
+      if (p.band !== null) { const tall = until === Infinity || o.reduce ? sc.h : Math.ceil(sc.h / 16), y = p.band; P.post(sc, p.rr, { region: [0, y, sc.w, y + tall], sprites: false }); p.band = y + tall < sc.h ? y + tall : null; }
+      // While the picture moves its trees and lamps are drawn one by one; once it rests, as one list of pixels.
+      const list = standing(p, o), near = s => inSight(sc, s, 60, 4, 130), gliding = t - p.moved < .3 && !o.reduce; if (!gliding) p.still ||= P.fixedPixels(sc, p.rr, list.filter(near)); else for (const s of list) if (near(s)) sc.sprites.push(s);
+      for (const s of p.movers) if (inSight(sc, s, 30, 20, 60)) live(sc.sprites, s, o.reduce ? 3 : t, o.dusk);
       stroll(p, strolled, !!o.resting, sc.sprites); sc.sprites.sort(byDepth);
       const buf = out && out.length === sc.w * sc.h ? out : out = new Uint8Array(sc.w * sc.h); buf.set(p.rr.final);
-      if (!o.reduce) glitter(p, buf, t);
-      P.paintFixed(p.still, p.rr, buf); P.overlay(sc, p.rr, buf);
-      if (climate) { if (climate.rain > .04) p.eaves ??= p.rr.eaves = W.eaves(p.rr); W.paint(sc, p.rr, buf, climate, t, o.reduce); }
+      if (!o.reduce && !gliding) glitter(p, buf, t);
+      if (!gliding) P.paintFixed(p.still, p.rr, buf); P.overlay(sc, p.rr, buf);
+      if (climate) { if (gliding) p.rr.eaves = []; else if (climate.rain > .04) p.eaves ||= p.rr.eaves = W.eaves(p.rr); W.paint(sc, p.rr, buf, climate, t, o.reduce); }
       if (o.select) outline(p, buf, o.select);
       if (o.plan) ground(p, buf, o.plan, o.plan.free ? 'glow' : 'red', true);
-      V.width = sc.w; V.height = sc.h; V.scale = p.scale; V.baking = !!next || !whole || p.band !== null; V.building = buildsNow.some(b => b.shown < b.it.part || t - Math.max(...b.site ? b.site.born : [-1e9]) < DUST);
+      if (p.log !== p.known) { p.known = p.log; top = newest(village.town); }
+      V.width = sc.w; V.height = sc.h; V.baking = !!next || p.todo.length > 0 || p.band !== null; V.rising = rising;
       return buf;
     };
     // Ripples on the lakes, and by night a fire here and there behind the windows.
@@ -266,7 +289,7 @@
       if (!night) return;
       const now = t % 19;
       for (const i of rr.windows) {
-        const x = i % sc.w, y = Math.floor(i / sc.w); if (rr.emit[i] === 3) { buf[i] = C('glow', ihash(x, y, Math.floor(t * 7)) < .3 ? 3 : 2); continue; }
+        const x = i % sc.w - sc.ox, y = Math.floor(i / sc.w) - sc.oy; if (rr.emit[i] === 3) { buf[i] = C('glow', ihash(x, y, Math.floor(t * 7)) < .3 ? 3 : 2); continue; }
         let cycle = now + 19 * ihash(rr.bid[i], (x >> 2) + 7 * (y >> 3)); if (cycle >= 19) cycle -= 19; if (cycle < 1.5) buf[i] = C('glow', cycle < .4 ? 1 : cycle < 1.15 ? 2 : 3);
       }
     }
@@ -290,16 +313,28 @@
   /* How much of the screen the whole town takes from corner `q`, measured both ways from the square and rounded up, so the
    * picture steps back now and then instead of with every house. */
   function extent(T, q) {
-    let x = 0, y = 0; for (const it of T.items.values()) for (const [a, b] of [[0, 0], [it.W, 0], [0, it.D], [it.W, it.D]]) { const [u, v] = quarter(it.X + a, it.Y + b, q); x = Math.max(x, Math.abs(2 * (u - v))); y = Math.max(y, Math.abs(u + v)); }
-    const up = v => Math.ceil(v / 40) * 40; return [2 * up(x + 16), 2 * up(y + 20)];
+    const kept = T.extent; if (kept && kept.log === T.log.length && kept.q === q) return kept.size;
+    let x = 234, y = 172; for (const it of T.items.values()) for (const [a, b] of [[0, 0], [it.W, 0], [0, it.D], [it.W, it.D]]) { const [u, v] = quarter(it.X + a, it.Y + b, q); x = Math.max(x, Math.abs(2 * (u - v))); y = Math.max(y, Math.abs(u + v)); }
+    const up = v => 2 * Math.ceil(v / 40) * 40, size = [up(x + 6), up(y + 20)]; T.extent = { log: T.log.length, q, size }; return size;
   }
+  /* The picture for a screen of `pw` by `ph` pixels: how many of them, a whole number, one pixel of the town takes. All of
+   * the town fits, unless it has grown so large that a slow computer could not keep up; `near` is steps closer or further. */
+  function fit(village, q, pw, ph, near = 0) {
+    const [w, h] = extent(village.town, q), least = Math.max(1, Math.ceil(Math.sqrt(pw * ph / LARGEST))), whole = Math.max(least, Math.floor(Math.min(pw / w, ph / h))), scale = Math.max(least, Math.min(Math.max(whole, Math.floor(pw / 240)), whole + near));
+    return { scale, w: Math.ceil(pw / scale), h: Math.ceil(ph / scale), near: scale - whole };
+  }
+  const LARGEST = 1.2e6;
   /// One design by itself on a lawn, for choosing between them.
-  function sample(d, w, h, q, up) {
-    const it = root.Quarters.make(d), sc = new P.Scene(w, h, 0, 0), [mx, my] = quarter(it.w / 2, it.d / 2, q), { lawn } = root.Places.ground;
-    sc.ox = Math.round(w / 2 - 2 * (mx - my)); sc.oy = Math.round(h / 2 - mx - my) + up; sc.turn = q; sc.weather = {}; sc.ground = (x, y, px, py) => { const c = it.ground ? it.ground(x, y, px, py) : -1; return c < 0 ? lawn(x, y) : c; };
-    sc.add(P.backs(it.pieces).map(p => P.turn(p, q))); sc.sprites = []; for (const s of it.sprites) { const e = stand(s, q); if (moves(s)) live(sc.sprites, e, 3, false); else sc.sprites.push(dressed(e, sc)); }
-    sc.sprites.sort(byDepth); shadows(sc, it.shades, q); return P.post(sc, P.render(sc));
+  function sample(d, q = 0) {
+    const it = root.Quarters.make(d), pieces = P.backs(it.pieces).map(p => P.turn(p, q)), b = [1e9, 1e9, -1e9, -1e9], stands = it.sprites.map(s => stand(s, q)), { lawn } = root.Places.ground;
+    for (const p of pieces) { const [x0, y0, x1, y1] = P.projectBox(P.pieceBBox(p), 0, 0); b[0] = Math.min(b[0], x0); b[1] = Math.min(b[1], y0); b[2] = Math.max(b[2], x1); b[3] = Math.max(b[3], y1); }
+    // A tree has hardly any solids: its crown is a picture.
+    for (const s of stands) if (s.type === 'tree') { const x = 2 * (s.x - s.y), y = s.x + s.y; b[0] = Math.min(b[0], x - 34); b[1] = Math.min(b[1], y - 76); b[2] = Math.max(b[2], x + 34); b[3] = Math.max(b[3], y + 6); }
+    const sc = new P.Scene(Math.ceil(b[2] - b[0]) + 16, Math.ceil(b[3] - b[1]) + 14, 0, 0); sc.ox = Math.round(8 - b[0]); sc.oy = Math.round(8 - b[1]); sc.turn = q; sc.weather = {};
+    sc.ground = (x, y, px, py) => { const c = it.ground ? it.ground(x, y, px - sc.ox, py - sc.oy) : -1; return c < 0 ? lawn(x, y) : c; };
+    sc.add(pieces); sc.sprites = []; for (const s of stands) if (moves(s)) live(sc.sprites, s, 3, false); else sc.sprites.push(dressed(s, sc));
+    sc.sprites.sort(byDepth); shadows(sc, it.shades.map(s => cast(s, q)), [0, 0, sc.w, sc.h]); return { w: sc.w, h: sc.h, pixels: P.post(sc, P.render(sc)) };
   }
 
-  root.Sprout = { View, extent, sample, open: root.Village.open, palette: () => P.RGB };
+  root.Sprout = { View, fit, sample, open: root.Village.open, palette: () => P.RGB };
 })(this);
