@@ -1,0 +1,205 @@
+import AppKit
+import SproutTown
+
+/// Holds one saved town. Every screen that shows it shares it.
+@MainActor
+final class TownModel: ObservableObject {
+    private(set) var village: Village
+    @Published private(set) var status: Village.Status
+    @Published private(set) var latestNews: String?
+    @Published var resting = false
+    @Published var scenery = Scenery(season: .off)
+    @Published var journalOpen = false { didSet { journalToggled?(journalOpen) } }
+    var journalToggled: ((Bool) -> Void)?
+    /// Whether today's activity reaches this town, and whether what the hands do is part of it.
+    @Published var tracked = false
+    @Published var tracksHands = false
+    var notify: ((String) -> Void)?
+
+    private let url: URL
+    private let make: () -> Village
+    private var day: Int
+
+    init(url: URL, make: @escaping () -> Village) {
+        self.url = url
+        self.make = make
+        village = Village.load(from: url) ?? make()
+        day = Village.day(Date())
+        status = village.status(at: Date())
+        save()
+    }
+
+    /// What was done since the last time, seconds or times by habit.
+    func record(_ habits: [Habit: Double], away: TimeInterval = 0, idle: TimeInterval = 0, at now: Date = Date()) {
+        announce(village.record(habits, away: away, idle: idle, at: now), at: now)
+    }
+
+    /// A new day starts its own tally.
+    func tick(_ now: Date) {
+        let today = Village.day(now)
+        guard today != day else { return }
+        day = today
+        status = village.status(at: now)
+    }
+
+    /// The first house, a present.
+    func gift() { announce(village.gift(), at: Date(), quietly: true) }
+
+    /// A made-up day for the example town.
+    func example() { announce(village.example(), at: Date()) }
+
+    /// Only the derived features of a capture arrive here.
+    func capture(_ shot: CaptureFeatures) -> Village.Landing? {
+        let landing = village.capture(CaptureFeatures.blend(shot))
+        changed()
+        return landing
+    }
+
+    /// The text of a capture has been read. Returns whether its house changed with that.
+    func settle(shot serial: Int, as shot: CaptureFeatures) -> Bool {
+        guard village.settle(shot: serial, as: CaptureFeatures.blend(shot)) else { return false }
+        changed()
+        return true
+    }
+
+    /// One change made by hand; false when it could not be made.
+    func edit(_ change: (Village) -> Bool) -> Bool {
+        guard change(village) else { return false }
+        changed()
+        return true
+    }
+
+    func reset() {
+        village = make()
+        latestNews = nil
+        changed()
+    }
+
+    private func announce(_ news: [Village.News], at now: Date, quietly: Bool = false) {
+        changed(at: now)
+        guard !news.isEmpty, !quietly else { return }
+        // After a long gap there may be several; the last says enough.
+        latestNews = news.count > 2 ? "그동안 건물 \(news.filter { $0.id != nil }.count)채가 지어졌어요" : news.map(\.text).joined(separator: " · ")
+        latestNews.map { notify?($0) }
+    }
+
+    private func changed(at now: Date = Date()) {
+        status = village.status(at: now)
+        save()
+    }
+
+    private func save() {
+        do { try village.save(to: url) } catch { NSLog("Sprout: could not save town: \(error)") }
+    }
+
+    var summary: String {
+        "건물 \(status.homes + status.big)채 · 주민 \(status.people)명" + (status.site.map { " · \($0.name) 짓는 중 \(Int($0.part * 100))%" } ?? "")
+    }
+}
+
+/// What one screen shows of a town, and what is being changed there. Its picture and its panels all follow this.
+@MainActor
+final class TownScreen: ObservableObject {
+    let town: TownModel
+    @Published private(set) var camera: Camera
+    /// Set while buildings can be changed; called when the user is done.
+    @Published private(set) var exit: (() -> Void)?
+    @Published private(set) var selected: Village.Building?
+    @Published private(set) var offers: [Village.Offer] = []
+    @Published private(set) var message: String?
+    /// Where the chosen building would stand if it were let go now.
+    @Published private(set) var plan: Village.Spot?
+    /// When the picture was last moved by hand.
+    private(set) var touched = Date.distantPast
+    private let memory: String?
+
+    /// `memory` is the name the view is remembered by between launches.
+    init(town: TownModel, memory: String? = nil) {
+        self.town = town
+        self.memory = memory.map { "camera." + $0 }
+        camera = self.memory.flatMap { UserDefaults.standard.data(forKey: $0) }.flatMap { try? JSONDecoder().decode(Camera.self, from: $0) } ?? Camera()
+    }
+
+    var editing: Bool { exit != nil }
+
+    // MARK: looking around
+
+    func look(_ change: (inout Camera) -> Void) {
+        var next = camera
+        change(&next)
+        // The land ends somewhere.
+        next.x = min(700, max(-700, next.x))
+        next.y = min(700, max(-700, next.y))
+        touched = Date()
+        guard next != camera else { return }
+        camera = next
+        if let memory { UserDefaults.standard.set(try? JSONEncoder().encode(next), forKey: memory) }
+    }
+
+    /// Moves the ground by this many pixels of the picture.
+    func pan(right: Double, down: Double) {
+        look {
+            let step = $0.ground(right: right, down: down)
+            $0.x -= step.x
+            $0.y -= step.y
+        }
+    }
+
+    func turn(by quarters: Int) { look { $0.turn = ($0.turn + quarters) & 3 } }
+    func wholeTown() { look { $0 = Camera(turn: $0.turn) } }
+
+    // MARK: changing the town
+
+    func edit(until exit: (() -> Void)?) {
+        self.exit = exit
+        select(nil)
+    }
+
+    func select(_ id: Int?) {
+        plan = nil
+        message = nil
+        selected = id.flatMap(town.village.building)
+        moreOffers()
+    }
+
+    func moreOffers() {
+        offers = selected.map { town.village.offers(for: $0.id, turn: camera.turn) } ?? []
+    }
+
+    func reshape(_ offer: Village.Offer) {
+        change("그 모습은 이 땅에 맞지 않아요.") { $1.reshape($0, as: offer) }
+    }
+
+    func turnBuilding() { change("여기서는 돌릴 자리가 없어요. 넓은 곳으로 옮긴 뒤 돌려 보세요.") { $1.turn($0) } }
+
+    func remove() {
+        guard let selected, town.edit({ $0.remove(selected.id) }) else { return message = "짓고 있는 건물은 허물 수 없어요." }
+        select(nil)
+        message = "\(selected.name) 자리를 비웠어요. 되돌리기로 다시 세울 수 있어요."
+    }
+
+    func undo() {
+        guard town.edit({ $0.undo() }) else { return message = "그 자리에 다른 건물이 있어서 되돌릴 수 없어요." }
+        select(nil)
+    }
+
+    /// The chosen building follows the hand: its middle would be here.
+    func carry(x: Double, y: Double) {
+        guard let selected, !selected.fixed else { return }
+        plan = town.village.spot(for: selected.id, x: x, y: y)
+    }
+
+    func drop() {
+        guard let plan else { return }
+        self.plan = nil
+        guard plan.free else { return message = "그 자리에는 놓을 수 없어요. 빈 땅으로 끌어 주세요." }
+        change("그 자리에는 놓을 수 없어요.") { $1.move($0, to: plan) }
+    }
+
+    private func change(_ failure: String, _ make: (Int, Village) -> Bool) {
+        guard let id = selected?.id else { return }
+        let done = town.edit { make(id, $0) }
+        selected = town.village.building(id)
+        message = done ? nil : failure
+    }
+}

@@ -142,7 +142,7 @@
       gift() { if (s.done || s.site) return []; begin(); finish(); return news(); },
 
       // --- editing. Every change can be taken back, latest first, as long as its ground is still free.
-      select(id) { const it = T.items.get(id); return it ? { id, name: nameOf(it.design), sort: it.design.sort === 'house' ? '' : SORT[it.design.sort], fixed: it.fixed, building: !!s.site && s.site.id === id } : null; },
+      select(id) { const it = T.items.get(id); return it ? { id, name: nameOf(it.design), sort: it.design.sort === 'house' ? '' : SORT[it.design.sort], fixed: it.fixed, building: !!s.site && s.site.id === id, x: it.X + it.W / 2, y: it.Y + it.D / 2 } : null; },
       /// Four other looks for a building.
       offers(id) {
         const it = T.items.get(id); if (!it || it.fixed) return [];

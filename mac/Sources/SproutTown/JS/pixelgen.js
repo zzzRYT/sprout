@@ -1579,8 +1579,8 @@
   // Steep roofs shed it sooner.
   function lie(pc, f, z) {
     const nz = pc.P[f * 4 + 2];
-    if (nz <= 0) return 0;
     const k = Math.hypot(pc.P[f * 4], pc.P[f * 4 + 1]);
+    if (nz <= 0 || k > nz * 8) return 0; // a chimney that narrows is still a wall
     if (k < 1e-6) return 255;
     const bb = pc.wbb, t = (bb[5] - z) / Math.max(1, bb[5] - bb[2]);
     return 1 + Math.round(199 * Math.max(0, Math.min(1, t * (0.7 + 0.12 * k / nz))));

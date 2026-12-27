@@ -107,7 +107,7 @@ public enum ContentCategory: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// The rule-based category (macOS 13) and whether the evidence is good enough to count towards the town's identity.
+    /// The rule-based category (macOS 13) and whether the evidence is good enough to settle it.
     /// `shares` is how much of the capture each category's windows fill. A category filling 60% settles it,
     /// except `other` (browsers, unlisted apps), which says nothing about what was on screen: there, and where
     /// windows mix, the shape of the text decides. Without a telling shape the largest share stays, uncounted
@@ -204,14 +204,14 @@ public struct CaptureFeatures: Equatable, Sendable {
 
     public var awaitsText: Bool {
         switch source {
-        case .rules: return shape == nil && !countsForIdentity
+        case .rules: return shape == nil && !isSettled
         case .image: return firm && CaptureTag.supports(category)
         case .tagged: return false
         }
     }
 
-    /// Whether this capture counts towards what the town is known for.
-    public var countsForIdentity: Bool { category != .other && firm }
+    /// Whether it is clear what this capture showed.
+    public var isSettled: Bool { category != .other && firm }
 
     public var tier: Tier { area < 0.10 ? .s : area < 0.45 ? .m : .l }
 
@@ -220,13 +220,11 @@ public struct CaptureFeatures: Equatable, Sendable {
         public let kind: BuildingKind
         public let tier: Tier
         public let look: Look
-        /// 0...1, left to right: which cleared lot is rebuilt when there are several.
-        public let position: Double
     }
 
     /// The one place that decides how a capture becomes a building.
     /// Kind: its category. Size: its share of the screen. Ground-floor wall: its main colour. Roof: its accent.
-    /// Door and lot: its horizontal position. The other contents in it leave a mark by how much they fill:
+    /// Door: its horizontal position. The other contents in it leave a mark by how much they fill:
     /// a runner-up filling 20% paints the upper floors in the accent and adds its detail, a third filling 10%
     /// adds its detail too.
     public static func blend(_ shot: CaptureFeatures) -> Blueprint {
@@ -239,8 +237,7 @@ public struct CaptureFeatures: Equatable, Sendable {
         return Blueprint(kind: shot.category.kind, tier: shot.tier,
                          look: Look(wall: main.wall, wall2: second == nil ? main.wall : accent.wall, roof: accent.roof,
                                     door: min(0.999, shot.x), ornaments: ornaments.isEmpty ? nil : ornaments,
-                                    tag: shot.tag.flatMap { $0.routesToBuilding() ? $0 : nil }),
-                         position: shot.x)
+                                    tag: shot.tag.flatMap { $0.routesToBuilding() ? $0 : nil }))
     }
 
     /// The most common colour and the strongest accent of a small RGBA8 thumbnail (4 bytes per pixel).
@@ -265,32 +262,5 @@ public struct CaptureFeatures: Equatable, Sendable {
         let accent = ranked.dropFirst().filter { $0.n * 100 >= total && $0.color.saturation >= 0.25 && $0.color.roof != main.color.roof }
             .max { Double($0.n) * $0.color.saturation < Double($1.n) * $1.color.saturation }
         return [main.color] + [accent ?? ranked.dropFirst().first].compactMap { $0?.color }
-    }
-}
-
-public extension TownState {
-    /// One capture orders one building at once. Its picture takes `seconds` of town time to reach the lot
-    /// above the desktop; the materials are there when it arrives, and the work may begin.
-    mutating func capture(_ shot: CaptureFeatures, at now: Date, arrivingAfter seconds: TimeInterval, timedBy engine: PixelEngine) -> Delivery {
-        let index = buildings.count, count = 3
-        var handoff = seconds
-        take([shot], at: now) {
-            handoff = engine.handoff($0, count: count)
-            return seconds
-        }
-        // The engine's own run would hand over this long after its start.
-        return Delivery(start: clock.addingTimeInterval(seconds - handoff), count: count, target: buildings.count > index ? index : nil, quiet: true)
-    }
-
-    /// Synthetic shots bring their own supplies, leaving the user's balance untouched.
-    mutating func simulateCaptures(_ shots: [CaptureFeatures], at now: Date) {
-        let balance = materials
-        stock = shots.count
-        capture(shots, at: now)
-        stock = balance
-    }
-
-    mutating func capture(_ shots: [CaptureFeatures], at now: Date) {
-        take(shots, at: now) { _ in 0 }
     }
 }

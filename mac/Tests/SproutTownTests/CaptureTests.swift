@@ -136,7 +136,7 @@ final class CaptureMappingTests: XCTestCase {
         XCTAssertEqual(settle([.code: 0.46, .other: 0.43], .other), "code false")
         XCTAssertEqual(settle([.code: 0.3, .document: 0.3], nil), "code false")
         XCTAssertEqual(settle([:], .blank), "other false")
-        XCTAssertFalse(shot([.other: 1], shape: .other).countsForIdentity)
+        XCTAssertFalse(shot([.other: 1], shape: .other).isSettled)
 
         // Only a capture the windows left open has its text read.
         XCTAssertFalse(shot([.code: 1]).awaitsText)
