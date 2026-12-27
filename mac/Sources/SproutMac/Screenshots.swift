@@ -198,11 +198,13 @@ enum Screenshots {
         }
 
         func shoot(_ name: String, _ state: TownState, open: Bool = false, dusk: Bool = false, editing: Bool = false,
-                   everyone: Bool = false, resting: Bool = false, size: CGSize = CGSize(width: 1512, height: 982)) throws {
+                   everyone: Bool = false, resting: Bool = false, scenery: Scenery = Scenery(season: .off),
+                   size: CGSize = CGSize(width: 1512, height: 982)) throws {
             let model = TownModel(url: store.appendingPathComponent(name + ".json")) { state }
             model.journalOpen = open
             model.showEveryone = everyone
             model.resting = resting
+            model.scenery = scenery
             model.tracked = true
             let now = dusk ? noon + 8 * 3600 : noon
             let view = TownView(desktop: true, recordingClock: { now }, town: { model })
@@ -227,6 +229,15 @@ enum Screenshots {
         try shoot("landmarks-dusk", grown, dusk: true)
         try shoot("resting", grown, resting: true)
         try shoot("everyone", grown, everyone: true)
+        for (season, weather) in [(Scenery.Season.spring, Scenery.Weather.clear), (.summer, .rain), (.autumn, .clear), (.winter, .snow)] {
+            try shoot("season-\(season.rawValue)", grown, scenery: Scenery(season: season, weather: weather))
+            try shoot("season-\(season.rawValue)-dusk", grown, dusk: true, scenery: Scenery(season: season, weather: weather))
+        }
+        var building = town(30, newcomers: 0, hours: 5)
+        building.capture(TownState.demoShots, at: noon - 40)
+        building.tick(at: noon)
+        try shoot("season-building", building, scenery: Scenery(season: .winter, weather: .snow))
+        try shoot("classic", grown, scenery: Scenery(art: .classic, season: .off))
         try shoot("editing", grown, open: true, editing: true, size: CGSize(width: 1280, height: 800))
         try shoot("window", grown, size: CGSize(width: 940, height: 595))
         try shoot("wide", grown, size: CGSize(width: 1920, height: 720))

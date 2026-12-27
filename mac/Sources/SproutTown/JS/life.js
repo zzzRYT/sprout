@@ -3,8 +3,8 @@
  * then only moving silhouettes and visible windows change between scene bakes. */
 (function (root, make) {
   if (typeof module === 'object' && module.exports) module.exports = make(require('./pixelgen.js'));
-  else root.TownLife = make(root.PixelGen);
-})(this, function (P) {
+  else root.TownLife = make(root.PixelGen, () => root.Folk);
+})(this, function (P, folk) {
   'use strict';
   const { C, ihash, bayer } = P;
   const wrap = (x, size) => (x % size + size) % size;
@@ -82,7 +82,9 @@
       const i = y * w + x;
       if (!rr.cls[i] && !rr.ghost[i]) buf[i] = col;
     };
-    sc.clouds.forEach(([cx, cy, radius], n) => {
+    const grey = !!sc.climate && sc.climate.cloud >= .5;
+    const banks = grey ? sc.clouds.concat(sc.clouds.map(([x, y, r]) => [x + w * .21, y * 1.35 + 4, Math.round(r * 1.35)])) : sc.clouds;
+    banks.forEach(([cx, cy, radius], n) => {
       // Keep the banks spread out even after the app has run for days.
       const x = Math.round(wrap(cx + 36 + t * 1.6 + 18 * wave(t, 23 + n * 8, n), w + 72) - 36);
       const y = Math.round(cy);
@@ -94,10 +96,10 @@
         if (!top) continue;
         for (let j = 0; j < top; j++) {
           const shade = j < Math.min(top - 1, 2 + (dx > radius * .24 ? 2 : 0));
-          dot(x + dx, y - j, dark ? C('dusk', shade ? 2 : 4) : C('pale', shade ? 3 : 4));
+          dot(x + dx, y - j, grey ? C('storm', (dark ? 0 : 3) + (shade ? 0 : 1)) : dark ? C('dusk', shade ? 2 : 4) : C('pale', shade ? 3 : 4));
         }
       }
-      for (let dx = -radius; dx < -radius * .42; dx++) dot(x + dx, y + 2, C(dark ? 'dusk' : 'pale', dark ? 3 : 4));
+      for (let dx = -radius; dx < -radius * .42; dx++) dot(x + dx, y + 2, grey ? C('storm', dark ? 1 : 4) : C(dark ? 'dusk' : 'pale', dark ? 3 : 4));
     });
     for (const [x, y] of towers) {
       const rows = pennant[Math.floor(t * 5 + x) % 4];
@@ -107,7 +109,7 @@
       });
     }
     const birds = [['k...k', '.k.k.', '..k..'], ['.....', 'kk.kk', '..k..'], ['.....', '..k..', 'kk.kk']];
-    for (let n = 0; n < 2; n++) {
+    if (!grey) for (let n = 0; n < 2; n++) {
       const lead = wrap(t * (n ? 13 : 17) + w * (.2 + n * .62), w + 160) - 60;
       for (let j = 0; j < (n ? 2 : 3); j++) {
         const x = Math.round(n ? w - lead + j * 12 : lead - j * 12);
@@ -167,18 +169,7 @@
     [[50,98],[106,98],[106,104],[69,104],[69,96],[50,96]],
     [[78,124],[78,103],[98,103],[98,74],[95,74],[95,100],[66,100],[66,124]]
   ];
-  const coats = [
-    ['blue',2,'red'], ['leaf',3,'wood'], ['red',3,'ochre'],
-    ['sage',3,'blue'], ['ochre',3,'green'], ['rose',2,'slate']
-  ];
-  const stride = [
-    ['..hhh..','.hhhhh.','.khssk.','..sss..','..bbb..','.sbbbs.','..bbb..','..ppp..','..p.p..','..f.f..'],
-    ['..hhh..','.hhhhh.','.khssk.','..sss..','..bbb..','.sbbb..','..bbbs.','..ppp..','.p...p.','ff...ff'],
-    ['..hhh..','.hhhhh.','.khssk.','..sss..','..bbb..','..bbbs.','.sbbb..','..ppp..','...p...','..ff...'],
-    ['..hhh..','.hhhhh.','.khssk.','..sss..','..bbb..','..bbbs.','.sbbb..','..ppp..','.p..p..','.ff.ff.']
-  ];
-  const left = stride.map(rows => rows.map(row => row.split('').reverse().join('')));
-  function walk(sc, seed, t, population, busy, square = false) {
+  function walk(sc, seed, t, population, busy, weather, square = false) {
     const paths = square ? squareStreets : streets;
     const sprites = [];
     for (let id = 0; id < population; id++) {
@@ -203,16 +194,12 @@
         const u = travel / (1-ramp), phase = u * duration * pace * 1.25;
         const frame = t === 1 ? 0 : Math.floor(phase) % 4;
         const x = leg.x + dx * u, y = leg.y + dy * u;
-        const [coat, shade, hat] = coats[id % coats.length];
-        const map = { ...P.SPRC, b: [coat, shade], h: [hat, 2] };
-        sprites.push({ type: 'grid', x, y, z: t === 1 ? 0 : .38*(1-Math.cos(phase*Math.PI)), ax: 3, rows: (dx < dy ? left : stride)[frame],
-          map, bias: 2, lit: 1 });
+        sprites.push(folk().person(id, x, y, { pose: frame, back: dx + dy < 0, left: dx < dy, weather }));
         break;
       }
     }
     sprites.sort((a, b) => a.x + a.y - b.x - b.y);
     for (const s of sprites) {
-      sc.sprites.push({ type: 'grid', x: s.x, y: s.y, z: 0, rows: ['.kkkkk.'], ax: 3, bias: 1 });
       sc.sprites.push(s);
     }
   }

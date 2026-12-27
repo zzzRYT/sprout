@@ -141,7 +141,7 @@ final class WallpaperController {
         for (i, screen) in NSScreen.screens.enumerated() {
             // macOS caches the desktop picture by URL, so the replacement needs a new file name to show up.
             let url = dir.appendingPathComponent("town-\(i)-\(stamp).png")
-            try writePNG(town.state, everyone: town.showEveryone, resting: town.resting,
+            try writePNG(town.state, everyone: town.showEveryone, resting: town.resting, scenery: town.scenery,
                          width: Int(screen.frame.width * screen.backingScaleFactor),
                          height: Int(screen.frame.height * screen.backingScaleFactor), to: url)
             try NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
@@ -160,12 +160,12 @@ final class WallpaperController {
         }
     }
 
-    static func writePNG(_ state: TownState, everyone: Bool = false, resting: Bool = false,
+    static func writePNG(_ state: TownState, everyone: Bool = false, resting: Bool = false, scenery: Scenery = Scenery(season: .off),
                          width pw: Int, height ph: Int, to url: URL) throws {
         let fit = PixelEngine.fit(state, physicalWidth: pw, physicalHeight: ph)
         let now = Date()
         let frame = PixelEngine().frame(state, at: state.gameTime(at: now), width: fit.width, height: fit.height, dusk: PixelEngine.isDusk(now), reduceMotion: true,
-                                        everyone: everyone, resting: resting)
+                                        everyone: everyone, resting: resting, art: scenery.art, climate: scenery.climate(at: now, over: state))
         guard let small = TownView.cgImage(frame),
               let ctx = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)

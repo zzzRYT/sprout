@@ -90,7 +90,7 @@ public final class PixelEngine {
     public init() {
         let context = JSContext()!
         context.exceptionHandler = { _, error in NSLog("Sprout engine: \(error?.toString() ?? "unknown error")") }
-        for name in ["pixelgen", "scenes", "life", "flight", "collapse", "landmark", "territory", "lanes", "engine"] {
+        for name in ["pixelgen", "house", "folk", "scenes", "life", "flight", "collapse", "monuments", "landmark", "territory", "weather", "country", "lanes", "engine"] {
             let url = Bundle.module.url(forResource: name, withExtension: "js", subdirectory: "JS")!
             context.evaluateScript(try! String(contentsOf: url), withSourceURL: url)
         }
@@ -143,7 +143,8 @@ public final class PixelEngine {
 
     public func frame(_ town: TownState, deliveries: [Delivery] = [], at now: Date, width: Int, height: Int,
                       dusk: Bool, reduceMotion: Bool, highlight: Int? = nil,
-                      speed: TownSpeed? = nil, everyone: Bool = false, resting: Bool = false, replay: (start: Date, speed: Double)? = nil) -> PixelImage {
+                      speed: TownSpeed? = nil, everyone: Bool = false, resting: Bool = false, art: Scenery.Art = .village, climate: Climate? = nil,
+                      replay: (start: Date, speed: Double)? = nil) -> PixelImage {
         let t = replay == nil ? max(now, town.clock) : now
         var input: [String: Any] = [
             "W": width, "H": height, "time": dusk ? "dusk" : "day", "now": t.timeIntervalSince1970, "reduce": reduceMotion,
@@ -154,6 +155,7 @@ public final class PixelEngine {
             "materials": town.journal?.materials ?? 0, "switches": town.journal?.switches ?? 0,
             "collapseDuration": Rules.collapseDuration,
             "land": town.land.rawValue,
+            "classic": art == .classic, "climate": climate?.input ?? NSNull(),
             "clearing": town.projects.map { project in
                 min(1, max(0, t.timeIntervalSince(project.start) / project.end.timeIntervalSince(project.start)))
             },

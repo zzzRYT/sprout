@@ -133,7 +133,7 @@
     function townFrame(w,t,speed){
       sc.sprites=st.slice();sc.frame=Math.floor(w*8);
       for(const obj of built)S.smokeSprites(sc,obj.b,w*.5,time==='dusk');
-      Life.walk(sc,seed,w,7,new Set(),true);
+      Life.walk(sc,seed,w,7,new Set(),undefined,true);
       S.siteFrame(site,t,speed,sc);
       if(t>=site.end){ S.signSprite(sc,b); S.smokeSprites(sc,b,w*.5,time==='dusk'); }
       const key=t<0?'hidden':it.pieces.some(p=>p.anim)?'t'+t:site.steps.filter(s=>site.stepT[s]<=t).join('.');

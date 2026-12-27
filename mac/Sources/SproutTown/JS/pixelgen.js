@@ -44,10 +44,33 @@
     crop: ['376d42','528e3e','84b641','a5ce54','d5e780','436539','abb86a'],
     harvest: ['a15b2c','cc8635','eaae40','ffcf58','fff099','785333','f0c273'],
   };
+  // Added with the seasons. They come after the ramps above, whose colours keep their own night and haze (BASE).
+  const SEASON_RAMPS = {
+    thatch: ['5a3a2e', '8f5e34', 'bf8a45', 'dcb160', 'f3dd96'],
+    copper: ['1d3b4a', '2c5f66', '3f8a83', '6fb8a0', 'b4dcc0'],
+    plum: ['3a1f3d', '5f2e55', '8a4470', 'b5668a', 'dd9cae'],
+    shingle: ['33262e', '574249', '7d6460', 'a38a78', 'c9b59b'],
+    azure: ['33507a', '5b82a8', '86add0', 'b5d2e6', 'e9f3f4'],
+    mint: ['2e5f5a', '5c917f', '8dbfa2', 'c0e0bf', 'eef6de'],
+    lilac: ['4d3d66', '7d6796', 'a894bd', 'd0c1dc', 'f2e9f2'],
+    redbrick: ['4a2230', '7a3436', 'a34d3f', 'c46d51', 'df9a73'],
+    snow: ['6f8fbd', '9dbce0', 'c3dcf2', 'e6f3fc', 'fbfeff'],
+    maple: ['6b2a2c', 'a8392b', 'd9652b', 'f0a03c', 'f8d56b'],
+    blossom: ['9a4a6d', 'd1708f', 'f09fb6', 'ffc9d5', 'fff0f2'],
+    spring: ['2f7a45', '4fa14c', '78bd52', 'a0d562', 'dcf0a0'],
+    straw: ['6a5f38', '8a8040', 'a99a4c', 'c6b360', 'e4d48c'],
+    frost: ['4f6a5e', '6d8672', '8ba088', 'abb99f', 'd2dac6'],
+    storm: ['3f4d68', '596a88', '7686a1', '96a4b6', 'b9c4cd'],
+    puddle: ['3a5678', '557ba1', '83abca', 'c2deec'],
+    sandstone: ['4a3338', '80604f', 'ab8a65', 'd3b581', 'f0dfae'],
+    limestone: ['4c4a63', '7f7f9c', 'a9adc2', 'd5dadf', 'f7f6ee'],
+  };
   const HEX = [], IDX = {};
   function addHex(h) { if (!(h in IDX)) { IDX[h] = HEX.length; HEX.push(h); } return IDX[h]; }
   const RAMP = {};
   for (const k in RAMPS) RAMP[k] = RAMPS[k].map(addHex);
+  const BASE = HEX.length;
+  for (const k in SEASON_RAMPS) RAMP[k] = SEASON_RAMPS[k].map(addHex);
   const RGB = HEX.map(h => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]);
   function C(ramp, i) { const r = RAMP[ramp]; return r[i < 0 ? 0 : i >= r.length ? r.length - 1 : i]; }
   const luma = c => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
@@ -62,11 +85,12 @@
     door: { r: 'wood', l: 3, d: 2 }, brick: { r: 'rose', l: 2, d: 1 },
     glassRoof: { r: 'slate', l: 4, d: 3 }, gold: { r: 'gold', l: 2, d: 1 }, ink: { r: 'ink', l: 1, d: 0 },
   };
+  for (const r of ['thatch', 'copper', 'plum', 'shingle', 'azure', 'mint', 'lilac', 'redbrick', 'sandstone', 'limestone']) MAT[r] = { r, l: 3, d: 2 };
 
   // nearest palette colour helpers (for night / haze remaps)
-  function nearest(rgb, exclude) {
+  function nearest(rgb, exclude, count = RGB.length) {
     let best = 0, bd = 1e9;
-    for (let i = 0; i < RGB.length; i++) {
+    for (let i = 0; i < count; i++) {
       if (exclude && exclude.has(i)) continue;
       const c = RGB[i], dr = c[0] - rgb[0], dg = c[1] - rgb[1], db = c[2] - rgb[2];
       const d = 3 * dr * dr + 4 * dg * dg + 2 * db * db;
@@ -81,15 +105,25 @@
   (function buildMaps() {
     const glowSet = new Set(RAMP.glow.slice(1));
     const navy = RGB[IDX['262b44']];
-    for (let i = 0; i < HEX.length; i++) NIGHT[i] = nearest(mix(mix(RGB[i], [0, 0, 0], 0.24), navy, 0.32), glowSet);
+    const count = i => i < BASE ? BASE : HEX.length;
+    // Snow and water stay blue in any light, straw and dry grass stay warm.
+    const only = (...names) => { const kept = new Set(names.flatMap(k => RAMP[k])); return HEX.map((_, i) => i).filter(i => !kept.has(i)); };
+    const within = new Map();
+    for (const k of ['snow', 'puddle', 'storm']) for (const c of RAMP[k]) if (c >= BASE) within.set(c, only('snow', 'storm', 'slate', 'ink', 'puddle'));
+    for (const k of ['thatch', 'straw', 'maple']) for (const c of RAMP[k]) if (c >= BASE) within.set(c, only(...(k === 'thatch' ? [] : ['straw']), 'thatch', 'maple', 'ochre', 'wood', 'cream', 'tile2'));
+    for (const c of RAMP.sandstone) within.set(c, only('sandstone', 'thatch', 'shingle', 'ochre', 'cream', 'rose', 'wood', 'stone'));
+    const near = (i, rgb, not) => nearest(rgb, within.has(i) ? new Set(within.get(i)) : not, count(i));
+    // Night is applied after the haze, so far snow has to stay one of the season's own blues.
+    const far = (i, rgb, not) => within.has(i) && within.get(i).includes(C('thatch', 1)) ? nearest(rgb, new Set(HEX.map((_, j) => j).filter(j => j < BASE || !['snow', 'storm', 'puddle'].some(k => RAMP[k].includes(j))))) : near(i, rgb, not);
+    for (let i = 0; i < HEX.length; i++) NIGHT[i] = near(i, mix(mix(RGB[i], [0, 0, 0], 0.24), navy, 0.32), glowSet);
     const sat = c => { const mx = Math.max(...c), mn = Math.min(...c); return mx ? (mx - mn) / mx : 0; };
     const keep = f => new Set(RGB.map((c, i) => i).filter(i => !f(RGB[i])));
     const S1 = keep(c => sat(c) < 0.5 && luma(c) > 70), S2 = keep(c => sat(c) < 0.36 && luma(c) > 100);
     const S1n = keep(c => sat(c) < 0.6), S2n = keep(c => sat(c) < 0.45 && luma(c) < 120);
     const hz = RGB[IDX['c0cbdc']], hzN = RGB[IDX['3a4466']];
     for (let i = 0; i < HEX.length; i++) {
-      HAZE1[i] = nearest(mix(RGB[i], hz, 0.22), S1); HAZE2[i] = nearest(mix(RGB[i], hz, 0.42), S2);
-      HAZE1N[i] = nearest(mix(RGB[i], hzN, 0.25), S1n); HAZE2N[i] = nearest(mix(RGB[i], hzN, 0.45), S2n);
+      HAZE1[i] = near(i, mix(RGB[i], hz, 0.22), S1); HAZE2[i] = near(i, mix(RGB[i], hz, 0.42), S2);
+      HAZE1N[i] = far(i, mix(RGB[i], hzN, 0.25), S1n); HAZE2N[i] = far(i, mix(RGB[i], hzN, 0.45), S2n);
     }
   })();
 
@@ -1341,9 +1375,9 @@
   function render(scene, opt = {}) {
     const W = scene.w, H = scene.h, ox = scene.ox, oy = scene.oy;
     let rr = opt.rr;
-    if (!rr) rr = { out: new Uint8Array(W * H), depth: new Float32Array(W * H), pid: new Int32Array(W * H), bid: new Int32Array(W * H), cls: new Uint8Array(W * H), emit: new Uint8Array(W * H), ghost: new Uint8Array(W * H), W, H };
+    if (!rr) rr = { out: new Uint8Array(W * H), depth: new Float32Array(W * H), pid: new Int32Array(W * H), bid: new Int32Array(W * H), cls: new Uint8Array(W * H), emit: new Uint8Array(W * H), ghost: new Uint8Array(W * H), up: new Uint8Array(W * H), dim: new Uint8Array(W * H), W, H };
     const [rx0, ry0, rx1, ry1] = opt.region || [0, 0, W, H];
-    const { out, depth, pid, bid, cls, emit, ghost } = rr;
+    const { out, depth, pid, bid, cls, emit, ghost, up, dim } = rr;
     const pcs = scene.pieces.filter(p => !p.hidden);
     rr.pcs = pcs;
     const TS = 16, TW = Math.ceil(W / TS), TH = Math.ceil(H / TS), bins = new Map();
@@ -1358,7 +1392,7 @@
       }
       if (pc.transform) { const a = pc.transform; bb = [a.ax + (bb[0] - a.ax) * a.sx + (a.dx || 0), a.ay + (bb[1] - a.ay) * a.sy + (a.dy || 0), a.az + (a.dz || 0) + (bb[2] - a.az) * a.sz, a.ax + (bb[3] - a.ax) * a.sx + (a.dx || 0), a.ay + (bb[4] - a.ay) * a.sy + (a.dy || 0), a.az + (a.dz || 0) + (bb[5] - a.az) * a.sz]; }
       pc.wbb = bb;
-      const s = projectBox(bb, ox, oy);
+      const s = pc.sb = projectBox(bb, ox, oy);
       if (s[2] < rx0 || s[0] > rx1 || s[3] < ry0 || s[1] > ry1) return;
       for (let ty = Math.max(0, s[1] / TS | 0); ty <= Math.min(TH - 1, s[3] / TS | 0); ty++)
         for (let tx = Math.max(0, s[0] / TS | 0); tx <= Math.min(TW - 1, s[2] / TS | 0); tx++) { const k = ty * TW + tx; let a = bins.get(k); if (!a) bins.set(k, a = []); a.push(pc); }
@@ -1379,6 +1413,10 @@
     });
     let stamp = 1; const seen = new Int32Array(pcs.length);
     const L = LIGHT;
+    // Whether the shadow ray meets a box at all, asked before the planes of the solid in it.
+    function hits(bb, x, y, z) {
+      return Math.max(0, x - bb[3], bb[1] - y, (bb[2] - z) / L[2]) <= Math.min(x - bb[0], bb[4] - y, (bb[5] - z) / L[2]) + 1e-6;
+    }
     function shadowed(px, py, pz) {
       stamp++;
       px += L[0] * 0.04; py += L[1] * 0.04; pz += L[2] * 0.04;
@@ -1397,6 +1435,7 @@
         for (const pc of a) {
           if (seen[pc._i] === stamp) continue; seen[pc._i] = stamp;
           let ok;
+          if (!hits(pc.wbb, px, py, pz)) continue;
           if (pc.transform) { const r = animRay(pc, [px, py, pz], L); ok = blocks(pc, r[0], r[1], r[2], r[3], r[4], r[5]); }
           else ok = blocks(pc, px, py, pz, L[0], L[1], L[2]);
           if (ok) return true;
@@ -1413,7 +1452,8 @@
         const bin = bins.get((py / TS | 0) * TW + (px / TS | 0)) || [];
         let best = null, bt = -1e9, bf = -1, bo = null, gt = -1e9;
         for (let j = 0; j < bin.length; j++) {
-          const pc = bin[j];
+          const pc = bin[j], sb = pc.sb;
+          if (px < sb[0] || px > sb[2] || py < sb[1] || py > sb[3]) continue;
           const a = pc.transform;
           let h;
           // animRay written out: every small house is scaled, and an array per piece and pixel is most of the bake.
@@ -1440,21 +1480,33 @@
           let sh = false;
           if (fc !== 'R' && !opt.noShadow) sh = shadowed(wx, wy, wz);
           const c = shade(best, surf, fid, fc, lx, ly, hz, sh, px, py);
-          out[i] = c.col; emit[i] = c.em;
+          out[i] = c.col; emit[i] = c.em; dim[i] = sh || fc === 'R' ? 1 : 0;
+          up[i] = surf && surf.bare ? 0 : lie(best, bf, wz); // no snow holds on a mill's or a kiln's sloping wall
           depth[i] = wx + wy + wz; pid[i] = best._i; bid[i] = best.b ? best.b.uid | 0 : -1; cls[i] = 2;
         } else {
           const t = (sy - sx / 2) / 2; // ground z = 0
           const gxw = o0 + t, gyw = t;
           const gcol = groundFn(gxw, gyw, px, py, scene);
           pid[i] = -1; bid[i] = -1;
+          up[i] = 0; dim[i] = 0;
           if (gcol < 0) { cls[i] = 0; out[i] = 0; depth[i] = -1e9; continue; }
-          const sh = !opt.noShadow && shadowed(gxw, gyw, 0.0);
-          out[i] = sh ? groundShadow(gcol) : gcol;
+          const sh = scene.shade && scene.shade[i] || !opt.noShadow && shadowed(gxw, gyw, 0.0);
+          out[i] = sh ? groundShadow(gcol) : gcol; dim[i] = sh ? 1 : 0;
           depth[i] = gxw + gyw; cls[i] = 1;
         }
       }
     }
     return rr;
+  }
+  // How willingly snow lies here: 0 on a wall, 255 on a level top, and on a roof 1 at the ridge up to 200 at the eaves.
+  // Steep roofs shed it sooner.
+  function lie(pc, f, z) {
+    const nz = pc.P[f * 4 + 2];
+    if (nz <= 0) return 0;
+    const k = Math.hypot(pc.P[f * 4], pc.P[f * 4 + 1]);
+    if (k < 1e-6) return 255;
+    const bb = pc.wbb, t = (bb[5] - z) / Math.max(1, bb[5] - bb[2]);
+    return 1 + Math.round(199 * Math.max(0, Math.min(1, t * (0.7 + 0.12 * k / nz))));
   }
   // shadow colour for a ground colour: one step down its own ramp (hard edge, single colour)
   const DOWN = new Uint8Array(HEX.length);
@@ -1517,6 +1569,16 @@
       R.col = C(m.r, i); return R;
     }
     if (surf.t === 'raw') { R.col = surf.col; return R; }
+    if (surf.t === 'tube') {
+      // Round walls and cones: vertical bands across the screen width, lit from the left.
+      const a = (x - y - surf.cx + surf.cy) * (pc.swap ? -1 : 1), half = Math.max(0.3, surf.r(z) * Math.SQRT2);
+      const f = (a / half + 1) / 2, m = MAT[surf.mat];
+      let i = f < 0.14 ? m.l : f < 0.42 ? m.l + 1 : f < 0.66 ? m.l : f < 0.86 ? m.d : m.d - 1;
+      if (sh && i > m.d) i = m.d;
+      const mark = surf.paint && surf.paint(Math.floor(2 * a), Math.floor(z + 1e-6), f);
+      if (Array.isArray(mark)) { R.col = C(mark[0], mark[1] - (f > 0.66 || sh ? 1 : 0)); R.em = mark[2] | 0; } else R.col = C(m.r, i + (mark | 0));
+      return R;
+    }
     R.col = C('wood', 1); return R;
   }
   const SH = { col: 0, em: 0 };
@@ -1538,21 +1600,24 @@
         if (!ghost[i] && (emit[i] === 1 || emit[i] === 3)) rr.windows.add(i);
         else if (opt.region) rr.windows.delete(i);
       }
+      let edge = false;
       if (cls[i] === 0) c = scene.backdrop ? scene.backdrop[i] : skyCol(scene, px, py);
       else if (cls[i] === 2) {
         // selective outline: silhouette against sky, and the top edge over a much farther building
         const b = rr.pcs[pid[i]] && rr.pcs[pid[i]].b;
+        if (b && b.glaze) c = glaze(rr, i, c, night);
         if (!(b && (b.lod | 0) >= 2)) {
           const up = py > 0 ? i - W : -1;
-          let edge = (up >= 0 && cls[up] === 0) || (px > 0 && cls[i - 1] === 0) || (px < W - 1 && cls[i + 1] === 0);
+          edge = (up >= 0 && cls[up] === 0) || (px > 0 && cls[i - 1] === 0) || (px < W - 1 && cls[i + 1] === 0);
           if (!edge && up >= 0 && cls[up] === 2 && bid[up] !== bid[i] && depth[i] - depth[up] > 6) edge = true;
           if (edge) c = outlineOf(c);
         }
       }
-      F[i] = finish(scene, rr, i, px, py, c, cls[i] === 2 ? emit[i] : 0, night);
+      if (scene.dress) c = scene.dress(i, px, py, c, edge, rr);
+      F[i] = c > 255 ? c & 255 : finish(scene, rr, i, px, py, c, cls[i] === 2 ? emit[i] : 0, night);
       if (ghost[i]) {
         const edge = (px > 0 && !ghost[i - 1]) || (px < W - 1 && !ghost[i + 1]) || (py > 0 && !ghost[i - W]) || (py < H - 1 && !ghost[i + W]);
-        F[i] = edge ? C('pale', 4) : ghostCol(scene, px, py, F[i], rr, i);
+        F[i] = edge ? ghostInk(scene) : ghostCol(scene, px, py, F[i], rr, i);
       }
     }
     if (night) for (const l of scene.lights) lightPool(scene, rr, l, [rx0, ry0, rx1, ry1]);
@@ -1579,6 +1644,16 @@
       if (cls[i] !== 2 || depth[i] <= limit[k]) target[i] = col[k];
     }
   }
+  // Landmarks were drawn with plain dark windows. This gives them the panes and sills of the houses around them.
+  function glaze({ emit, pid, dim, W }, i, c, night) {
+    const pane = j => j >= 0 && emit[j] === 1 && pid[j] === pid[i];
+    if (emit[i] === 1) {
+      if (night || c !== C('ink', 1) && c !== C('ink', 2) || !pane(i + W)) return c;
+      const high = !pane(i - W) ? 0 : !pane(i - 2 * W) ? 1 : 2, left = !pane(i - 1);
+      return high === 0 || high === 1 && left ? C(left ? 'sky' : 'slate', dim[i] ? 1 : 2) : high === 1 || high === 2 && left && !pane(i - 3 * W) ? C('slate', dim[i] ? 1 : 2) : c;
+    }
+    return emit[i] === 0 && pane(i - W) && pane(i - 2 * W) && pane(i - 3 * W) ? C('stone', dim[i] ? 3 : 4) : c;
+  }
   // haze + night for one pixel (also used for sprites so they sit in the same light)
   function finish(scene, rr, i, px, py, c, em, night) {
     if (rr.cls[i] !== 0 && scene.haze) {
@@ -1591,12 +1666,14 @@
       const on = b ? ihash(b.uid | 0, (px >> 2) + (py >> 3) * 7, 3) < 0.62 : true;
       return on ? (ihash(px, py, 1) < 0.15 ? C('glow', 3) : C('glow', 2)) : C('ink', 1);
     }
+    if (em === 7) return c; // stained glass keeps its colours over the light behind it
     if (em === 3) return ihash(px, py, (scene.frame | 0)) < 0.3 ? C('glow', 3) : C('glow', 2);
     return NIGHT[c];
   }
+  const ghostInk = scene => scene.climate && scene.climate.cover > .3 ? C('puddle', 1) : C('pale', 4); // chalk is lost on snow
   function ghostCol(scene, px, py, c, rr, i) {
     // blueprint preview of parts not yet built: sparse dither over what is behind
-    return (px % 4 === 0 && py % 2 === 0) || ((px + 2 * py) % 8 === 0) ? C('pale', 4) : c;
+    return (px % 4 === 0 && py % 2 === 0) || ((px + 2 * py) % 8 === 0) ? ghostInk(scene) : c;
   }
   function outlineOf(c) { // darkest step of the colour's own ramp (never black)
     for (const k of ['tile', 'tile2', 'slate', 'stone', 'wood', 'cream', 'rose', 'pale', 'sage', 'ochre', 'oxblood', 'moss']) {
@@ -1617,7 +1694,7 @@
     }
   }
   const UP = new Uint8Array(HEX.length);
-  (function () { for (let i = 0; i < HEX.length; i++) UP[i] = nearest(mix(RGB[i], [255, 190, 90], 0.35)); })();
+  (function () { for (let i = 0; i < HEX.length; i++) UP[i] = nearest(mix(RGB[i], [255, 190, 90], 0.35), null, BASE); })();
   function lift(c, n) { let x = c; for (let i = 0; i < n; i++) x = UP[x]; return x; }
 
   function skyCol(scene, px, py) {
@@ -1654,12 +1731,6 @@
   // ---------------------------------------------------------------- sprites
   // tiny original sprites encoded as strings; colour keys map to palette entries
   const SPR = {
-    worker: [ // 5x9, two walk frames + two hammer frames (rows top->bottom)
-      ['..h..', '.hhh.', '..s..', '.bbb.', 'sbbbs', '.bbb.', '.p.p.', '.p.p.', '.f.f.'],
-      ['..h..', '.hhh.', '..s..', '.bbb.', 'sbbbs', '.bbb.', '.pp..', 'p..p.', 'f...f'],
-      ['..h..', '.hhh.', '..s.m', '.bbbm', 'sbbbs', '.bbb.', '.p.p.', '.p.p.', '.f.f.'],
-      ['..h..', '.hhh.', '..s..', '.bbb.', 'sbbbsmm', '.bbb.', '.p.p.', '.p.p.', '.f.f.'],
-    ],
     lens: ['.ggg.', 'gkkkg', 'gkwkg', 'gkkkg', '.ggg.'],
     book: ['rrrr.', 'rwwr.', 'rwwr.', 'rrrr.', '.....'],
     crate: ['wwwww', 'wkwkw', 'wwwww', 'wkwkw', 'wwwww'],
@@ -1734,6 +1805,7 @@
     }
   }
   function drawTree(s, sx, sy, put) {
+    if (s.draw) return s.draw(sx, sy, put);
     const r = s.r, h = s.h, conifer = s.kind === 'fir';
     for (let y = 0; y < h; y++) { put(sx, sy - y, C('wood', 1)); put(sx + 1, sy - y, C('wood', 0)); }
     if (conifer) {
@@ -1785,14 +1857,15 @@
     castle:    { w: 44, d: 40 },
   };
 
-  function genLandmark(type, seed, X = 0, Y = 0) {
+  // `look` (monuments.js) sets another stone, other roofs and perhaps another form for the same type.
+  function genLandmark(type, seed, X = 0, Y = 0, look = null, more = null) {
     const r = rng((seed * 2654435761) ^ hashStr('landmark/' + type));
     const out = [], sprites = [], smoke = [];
     const uid = 5000 + (hashStr(type + seed) % 4000);
     const owner = { uid, lod: 0, seed, smoke };
     const wall = r.wpick(WALLS);
-    const roof = r.wpick([['tile', 5], ['tile2', 3], ['slate', 1.5]]);
-    const spireMat = roof === 'slate' ? 'tile' : 'slate';
+    const drawn = r.wpick([['tile', 5], ['tile2', 3], ['slate', 1.5]]), roof = look ? look.roof : drawn;
+    const spireMat = look ? look.spire : drawn === 'slate' ? 'tile' : 'slate';
     const tm = r.wpick([['wood', 6], ['oxblood', 3]]);
     const style = r.pick(['k', 'x', 'slash', 'mixed']);
 
@@ -2144,7 +2217,9 @@
       }
     }
 
-    make[type]();
+    if (look && look.form) more.build({ X, Y, r, side, roof, wall, spire: spireMat, flagCol, r2wall: () => r.wpick(WALLS), vol, piece, solid, panel, arch, row, rose, clock, merlons, rampart, pyramid, flag, banner, stepped }, look);
+    else make[type]();
+    if (look) more.restone(out, look.stone);
     // construction stage = storey band of the part, so every landmark rises bottom-up in at most 6 pops
     for (const pc of out) {
       const z0 = pieceBBox(pc)[2];
@@ -2157,6 +2232,6 @@
 
   return {
     LANDMARKS, genLandmark, RAMPS, RAMP, HEX, RGB, IDX, C, MAT, NIGHT, KINDS, SIZES, rng, hashStr, ihash, bayer,
-    genBuilding, adapt, buildPieces, heightOf, Scene, render, post, overlay, fixedPixels, paintFixed, signRows, makePiece: (pl, f, m) => new Piece(pl, f, m), projectBox, pieceBBox, text, SPR, SPRC, luma, LIGHT,
+    genBuilding, adapt, buildPieces, heightOf, Tex, boxPlanes, Scene, render, post, overlay, fixedPixels, paintFixed, signRows, TAGART: { icons, gear, cloth, crate, pile, till }, makePiece: (pl, f, m) => new Piece(pl, f, m), projectBox, pieceBBox, text, SPR, SPRC, luma, LIGHT,
   };
 });

@@ -60,6 +60,7 @@ final class TownModel: ObservableObject {
 
     @Published var resting = false
     @Published var showEveryone = false
+    @Published var scenery = Scenery(season: .off)
     @Published var journalOpen = false { didSet { journalToggled?(journalOpen) } }
     var journalToggled: ((Bool) -> Void)?
     /// Whether today's activity reaches this town, and whether the Trash can be counted.
@@ -381,7 +382,8 @@ final class TownView: NSView {
         let now = model.gameTime(at: presentation ?? wall)
         let frame = engine.frame(model.state, deliveries: model.deliveries, at: now, width: fit.width, height: fit.height,
                                  dusk: PixelEngine.isDusk(wall), reduceMotion: reduceMotion, highlight: editor?.highlight,
-                                 speed: model.effectiveSpeed, everyone: model.showEveryone, resting: model.resting)
+                                 speed: model.effectiveSpeed, everyone: model.showEveryone, resting: model.resting,
+                                 art: model.scenery.art, climate: model.scenery.climate(at: wall, over: model.state))
         canvasSize = CGSize(width: fit.width, height: fit.height)
         let w = fit.width * fit.scale, h = fit.height * fit.scale
         CATransaction.begin()

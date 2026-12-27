@@ -52,6 +52,20 @@ final class AppModel: ObservableObject {
             demo.showEveryone = showEveryone
         }
     }
+    /// The picture, season and weather of both towns. The town itself never changes with them.
+    @Published var scenery = Scenery(
+        art: Scenery.Art(rawValue: UserDefaults.standard.string(forKey: "townArt") ?? "") ?? .village,
+        season: Scenery.Season(rawValue: UserDefaults.standard.string(forKey: "townSeason") ?? "") ?? .calendar,
+        weather: Scenery.Weather(rawValue: UserDefaults.standard.string(forKey: "townWeather") ?? "") ?? .auto
+    ) {
+        didSet {
+            UserDefaults.standard.set(scenery.art.rawValue, forKey: "townArt")
+            UserDefaults.standard.set(scenery.season.rawValue, forKey: "townSeason")
+            UserDefaults.standard.set(scenery.weather.rawValue, forKey: "townWeather")
+            mine.scenery = scenery
+            demo.scenery = scenery
+        }
+    }
 
     private lazy var wallpaper = WallpaperController { [unowned self] in town(wallpaperTown) }
 
@@ -157,6 +171,8 @@ final class AppModel: ObservableObject {
         }
         mine.showEveryone = showEveryone
         demo.showEveryone = showEveryone
+        mine.scenery = scenery
+        demo.scenery = scenery
         for town in [mine, demo] {
             town.journalOpen = UserDefaults.standard.bool(forKey: "journalOpen")
             town.journalToggled = { UserDefaults.standard.set($0, forKey: "journalOpen") }
@@ -326,6 +342,18 @@ struct AppOptions: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
+        Menu("마을 모습") {
+            Picker("그림", selection: $model.scenery.art) {
+                ForEach(Scenery.Art.allCases, id: \.self) { Text($0.displayName) }
+            }
+            Picker("계절", selection: $model.scenery.season) {
+                ForEach(Scenery.Season.allCases, id: \.self) { Text($0.displayName) }
+            }
+            Picker("날씨", selection: $model.scenery.weather) {
+                ForEach(Scenery.Weather.allCases, id: \.self) { Text($0.displayName) }
+            }
+            .disabled(model.scenery.season == .off)
+        }
         Toggle("인구수만큼 주민 표시", isOn: $model.showEveryone)
         Button("지금 모습을 배경화면 이미지로 설정") { model.exportStill() }
         Toggle("로그인 시 시작", isOn: $model.launchAtLogin)

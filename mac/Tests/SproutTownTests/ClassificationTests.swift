@@ -111,21 +111,25 @@ final class ClassificationTests: XCTestCase {
             tagged.buildings[index].design = Design(key: plain.key, serial: b.serial, kind: b.design.kind, tier: b.design.tier,
                 look: Look(wall: look.wall, wall2: look.wall2, roof: look.roof, door: look.door, ornaments: look.ornaments, tag: tag))
         }
-        func render(_ engine: PixelEngine, _ town: TownState) -> [[UInt32]] {
-            _ = engine.frame(town, at: town.clock, width: 512, height: 320, dusk: false, reduceMotion: true)
-            return town.buildings.map { engine.isolatedSprite(serial: $0.serial).pixels }
+        for art in Scenery.Art.allCases {
+            let engine = PixelEngine()
+            func render(_ town: TownState) -> [[UInt32]] {
+                _ = engine.frame(town, at: town.clock, width: 512, height: 320, dusk: false, reduceMotion: true, art: art)
+                return town.buildings.map { engine.isolatedSprite(serial: $0.serial).pixels }
+            }
+            func door(_ lot: Int) -> String {
+                engine.engine.context.evaluateScript("SproutEngine.door(\(lot)).join()").toString()
+            }
+            let base = render(plain), doors = categories.indices.map(door)
+            let sprites = render(tagged)
+            // The tag arrives while materials are on the way: they still go to the same door.
+            XCTAssertEqual(categories.indices.map(door), doors)
+            for i in categories.indices {
+                XCTAssertNotNil(engine.landing(lot: i))
+                XCTAssertTrue(sprites[i] != base[i])
+            }
+            XCTAssertEqual(Set(sprites).count, 6)
         }
-        let engine = PixelEngine()
-        let base = render(engine, plain)
-        let positions = plain.buildings.map { engine.landing(lot: $0.lot) }
-        let sprites = render(engine, tagged)
-        for i in categories.indices {
-            XCTAssertNotNil(positions[i])
-            XCTAssertEqual(engine.landing(lot: i)?.x, positions[i]?.x)
-            XCTAssertEqual(engine.landing(lot: i)?.y, positions[i]?.y)
-            XCTAssertTrue(sprites[i] != base[i])
-        }
-        XCTAssertEqual(Set(sprites).count, 6)
     }
 
     /// Nothing at street level reaches the middle of the lane, where residents walk, or into the next house.

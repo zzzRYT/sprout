@@ -90,7 +90,7 @@
   }
 
   function crew(sc,x,y,t,progress) {
-    sc.sprites.push({type:'grid',x,y,z:1,rows:P.SPR.worker[2+(Math.floor(t*5)%2)],ax:2,bias:3,lit:1});
+    sc.sprites.push({...root.Folk.person(0,x,y,{pose:Math.floor(t*5)%2?'down':'up',weather:sc.weather}),bias:3});
     sc.sprites.push({type:'gauge',x,y,z:30,w:36,p:progress,ui:1});
   }
 
