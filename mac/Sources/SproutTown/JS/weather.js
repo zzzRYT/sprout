@@ -45,16 +45,6 @@
     autumn: swap([[C('grass', 0), C('straw', 0)], [C('grass', 1), C('straw', 1)], [C('grass', 2), C('straw', 2)], [C('grass', 3), C('straw', 3)], [C('grass', 4), C('straw', 4)]])
   };
   const LEAVES = { spring: swap(ramp('leaf', 'spring')), summer: same(), autumn: swap(ramp('leaf', 'maple')), winter: swap(ramp('leaf', 'frost')) };
-  const FAR = {
-    spring: swap([[C('sage', 1), C('spring', 1)]]), summer: same(), winter: same(),
-    autumn: swap([[C('sage', 1), C('ochre', 1)], [C('sage', 2), C('ochre', 2)]])
-  };
-  const WHITE = swap([[C('hill', 3), C('snow', 4)], [C('hill', 2), C('snow', 2)], [C('hill', 1), C('hill', 2)], [C('sage', 1), C('snow', 1)], [C('sage', 2), C('snow', 3)], [C('slate', 2), C('storm', 2)], [C('pale', 3), C('snow', 4)]]);
-  const CLOUDED = {
-    day: swap([0, 1, 2, 3].map(k => [C('sky', k), C('storm', k + 1)])),
-    snow: swap([0, 1, 2].map(k => [C('sky', k), C('storm', k + 2)])),
-    dusk: swap([[C('dusk', 2), C('storm', 0)], [C('dusk', 3), C('storm', 0)], [C('dusk', 4), C('storm', 1)], [C('dusk', 5), C('storm', 1)], [C('pale', 4), C('dusk', 1)], [C('cream', 4), C('storm', 2)], [C('cream', 3), C('storm', 1)]])
-  };
   const WET = swap(RAMP.path.map((c, k) => [c, C('path', k - 1)])), WATER = toward([62, 104, 158], .5), MIST = toward([196, 222, 244], .5);
   // The dull light of a rainy day. Warm and grey things must not land on the icy blues.
   const icy = new Set([...RAMP.snow, ...RAMP.puddle, ...RAMP.azure, ...RAMP.lilac]), plain = every.filter(i => !icy.has(i));
@@ -71,12 +61,12 @@
   const round = (v, n) => Math.round(clamp(v) * n) / n;
   // The parts of the climate that are painted into the baked picture, in steps, so a slow thaw is a few repaints.
   function steps(c) {
-    return c && { from: c.from, to: c.to, mix: round(c.mix, 14), cover: round(c.cover, 16), wet: round(c.wet, 10), cloud: round(Math.max(c.rain, c.snow) * 1.6, 4), falling: c.snow > c.rain };
+    return c && { from: c.from, to: c.to, mix: round(c.mix, 14), cover: round(c.cover, 16), wet: round(c.wet, 10), cloud: round(Math.max(c.rain, c.snow) * 1.6, 4) };
   }
 
   // What is random about it belongs to the ground (gx, gy), so snow and puddles stay where they are while the picture scrolls.
   function dress(sc, s) {
-    const night = sc.time === 'dusk', W = sc.w, H = sc.h, cover = s.cover, wet = s.wet, cloud = CLOUDED[night ? 'dusk' : s.falling ? 'snow' : 'day'];
+    const night = sc.time === 'dusk', W = sc.w, H = sc.h, cover = s.cover, wet = s.wet;
     const turn = (x, y) => at(noise, x + 90, y + 30) < s.mix ? s.to : s.from;
     const lies = (rr, i, x, y) => { // x and y on the ground
       const v = rr.up[i]; if (!v || !cover) return false;
@@ -88,11 +78,7 @@
     return (i, sx, sy, c, edge, rr) => {
       const x = sx - sc.ox, y = sy - sc.oy;
       const kind = rr.cls[i];
-      if (kind === 0) {
-        c = FAR[s.mix > .5 ? s.to : s.from][c];
-        if (cover && at(grain, x, y) < cover * 1.3) c = WHITE[c];
-        return s.cloud && bayer(sx, sy) < s.cloud ? cloud[c] : c;
-      }
+      if (kind === 0) return c; // not drawn yet
       const dim = rr.dim[i];
       if (kind === 1) {
         if (grassy[c]) {
@@ -102,8 +88,8 @@
           }
           if (wet && puddle(x, y, .07)) return C('puddle', dim ? 0 : puddle(x, y - 1, .07) ? 1 : 0);
           let season = turn(x, y);
-          // Green lingers in patches under the turning trees, and far fields are too pale to show the spring.
-          if (season === 'autumn' && at(noise, x + 200, y + 150) * .75 + at(grain, x, y) * .25 < .3 || season === 'spring' && sc.haze && rr.depth[i] < sc.haze[0] - bayer(sx, sy) * 8) season = 'summer';
+          // Green lingers in patches under the turning trees.
+          if (season === 'autumn' && at(noise, x + 200, y + 150) * .75 + at(grain, x, y) * .25 < .3) season = 'summer';
           if (season === 'autumn' && !dim && ihash(x, y, 91) < .018) return C('maple', 2 + (ihash(x, y, 92) < .5 ? 1 : 0));
           if (season === 'spring' && !dim && ihash(x, y, 93) < .006) return C('blossom', 3);
           return GRASS[season][c];

@@ -3,8 +3,8 @@
  * moves is drawn, so a town of hundreds of buildings costs little more to watch than a small one. */
 (function (root) {
   'use strict';
-  const P = root.PixelGen, S = root.Scenes, W = root.Weather, { C, ihash, quarter, unturn } = P;
-  const TALL = 124, SIDE = 26, SHADOW = 125, POP = S.POP, DUST = .6, PART = 6144;
+  const P = root.PixelGen, W = root.Weather, { C, ihash, quarter, unturn } = P;
+  const TALL = 124, SIDE = 26, SHADOW = 125, POP = .35, DUST = .6, PART = 6144;
   const clamp = v => v < 0 ? 0 : v > 1 ? 1 : v, same = () => Uint8Array.from({ length: P.RGB.length }, (_, i) => i);
   // Young crops, and what they are when ripe; the water that glitters.
   const RIPE = same(), CROP = new Uint8Array(P.RGB.length), WATER = new Uint8Array(P.RGB.length);
@@ -51,6 +51,12 @@
   }
 
   // ================================================================== a building going up
+  // A part is put up with a squash and a stretch: 0 to 1.24, .88, 1.05 and 1.
+  function popScale(age) {
+    const K = [[0, 0], [.32, 1.24], [.56, .88], [.78, 1.05], [1, 1]];
+    for (let i = 1; i < K.length; i++) if (age <= K[i][0]) { const [t0, a] = K[i - 1], [t1, c] = K[i], f = (age - t0) / (t1 - t0); return a + (c - a) * f * f * (3 - 2 * f); }
+    return 1;
+  }
   /* Its parts in the order they are put up: storey by storey for a house, from the ground up for anything else. */
   function stages(pieces) {
     const steps = [...new Set(pieces.map(p => p.step))].sort((a, b) => a - b); if (steps.length > 3) return steps.map(s => pieces.filter(p => p.step === s));
@@ -185,7 +191,7 @@
         const a = around(g);
         if (pop || g[0].anim || g[0].ghost) for (const x of g) {
           if (x.drawn === undefined) settle(p, x);
-          grow(x.drawn); x.ghost = false; const sz = pop ? Math.max(.02, S.popScale(age / POP)) : 1, sxy = Math.max(.84, Math.min(1.18, 1 / Math.sqrt(Math.max(sz, .5))));
+          grow(x.drawn); x.ghost = false; const sz = pop ? Math.max(.02, popScale(age / POP)) : 1, sxy = Math.max(.84, Math.min(1.18, 1 / Math.sqrt(Math.max(sz, .5))));
           x.anim = pop ? { ax: (a[0] + a[3]) / 2, ay: (a[1] + a[4]) / 2, az: a[2], sx: sxy, sy: sxy, sz } : null; x.at = null; settle(p, x); grow(x.drawn);
         }
         if (age < DUST) for (let k = 0; k < 10; k++) { // a ring of dust round the foot of what has just landed

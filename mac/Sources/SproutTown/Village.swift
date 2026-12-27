@@ -103,7 +103,7 @@ public final class Village {
     }
 
     /// Every script, in the order they need each other. web/build.mjs reads this list too.
-    static let scripts = ["pixelgen", "house", "folk", "scenes", "weather", "places", "places1", "places2", "places3", "quarters", "village", "view"]
+    static let scripts = ["pixelgen", "house", "folk", "weather", "places", "places1", "places2", "places3", "quarters", "village", "view"]
 
     let context = JSContext()!
     private let sprout: JSValue

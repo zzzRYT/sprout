@@ -4,7 +4,12 @@
  * itself grows: new land is laid round the old as a ring of its own. */
 (function (root) {
   'use strict';
-  const P = root.PixelGen, { C, ihash, rng, quarter } = P, { lawn, flags } = root.Places.ground, cobble = root.Scenes.cobble;
+  const P = root.PixelGen, { C, ihash, rng, quarter } = P, { lawn, flags } = root.Places.ground;
+  // Blocks staggered on the world grid. A half-cell here would alias with the 2:1 projection and read as bars on the screen.
+  function cobble(x, y) {
+    const row = Math.floor(y), u = x + (row & 1) * .75, block = Math.floor(u / 1.5), h = ihash(block, row, 23);
+    return C('path', u - block * 1.5 < .22 || y - row < .16 ? 2 : h < .14 ? 4 : 3);
+  }
   // The land reaches from -LAND to LAND both ways, and RING further with every ring round it. EDGE is the street at its rim.
   const LAND = 336, RING = 100, EDGE = 332, FAR = 99;
   const mix = (a, b, t) => a + (b - a) * t, ease = t => t * t * (3 - 2 * t);

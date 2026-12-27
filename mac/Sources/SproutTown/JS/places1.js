@@ -1,7 +1,7 @@
 /* Great trees, lakes and markets. */
 (function (root) {
   'use strict';
-  const P = root.PixelGen, S = root.Scenes, { C, ihash } = P, { MAKE, NAMES } = root.Places, { windows, door, band, timber, SALE, CLOTHS, WALLS, ROOFS, TEX, range, TAU, UP, h2, pane } = root.Places.tools;
+  const P = root.PixelGen, { C, ihash } = P, { MAKE, NAMES } = root.Places, { windows, door, band, timber, SALE, CLOTHS, WALLS, ROOFS, TEX, range, TAU, UP, h2, pane } = root.Places.tools;
   const flags = (x, y, big = 2) => { const a = Math.floor(x / big), b = Math.floor(y / big), j = x - a * big < .3 || y - b * big < .3, h = ihash(a, b, 2); return C('path', j ? 1 : h < .16 ? 4 : h > .86 ? 2 : 3); };
   const lawn = (x, y) => { const h = h2(x, y, 9); return C('grass', h < .05 ? 3 : h > .985 ? 1 : 2); };
   const earth = (x, y) => { const h = h2(x * 1.4, y * 1.4, 4); return C('path', h < .2 ? 1 : h > .9 ? 3 : 2); };
