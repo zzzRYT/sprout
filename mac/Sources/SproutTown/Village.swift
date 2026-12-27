@@ -130,7 +130,7 @@ public final class Village {
     public convenience init(key: Data, old: OldTown? = nil) {
         self.init()
         let hex = key.map { String(format: "%02x", $0) }.joined()
-        core = sprout.invokeMethod("open", withArguments: [NSNull(), ["key": hex, "was": old.map { ["houses": $0.houses] as Any } ?? NSNull()] as [String: Any]])
+        core = sprout.invokeMethod("open", withArguments: [NSNull(), ["key": hex, "was": old?.text ?? NSNull()] as [String: Any]])
     }
 
     /// The town `save` holds, or nil when that is not one.
@@ -312,34 +312,15 @@ public final class TownPicture {
     }
 }
 
-/// What the new rules need of a town saved before them. Its file stays as it was.
-public struct OldTown: Decodable {
+/// A town saved before the quarters, whose houses move to a new one. Its file stays as it was.
+public struct OldTown {
     public let key: Data
-    let houses: [[String: Any]]
+    let text: String
 
     public init?(at url: URL) {
-        guard let data = try? Data(contentsOf: url), let town = try? JSONDecoder().decode(OldTown.self, from: data), town.key.count == 16 else { return nil }
-        self = town
-    }
-
-    private struct Building: Decodable {
-        struct Design: Decodable {
-            let kind: BuildingKind, tier: Tier, seed: UInt32, look: Look?
-            /// Cottages from before captures were always ordered as S, so their size varies by seed instead.
-            var size: String { kind == .cottage && look == nil ? ["S", "S", "M", "M", "L"][Int(seed % 5)] : tier.label }
-        }
-        let design: Design, demolition: Date?
-    }
-
-    private enum Keys: CodingKey { case key, buildings }
-
-    /// Every house that was not torn down, whatever had been made of it since.
-    public init(from decoder: Decoder) throws {
-        let box = try decoder.container(keyedBy: Keys.self)
-        key = try box.decode(Data.self, forKey: .key)
-        houses = try box.decode([Building].self, forKey: .buildings).filter { $0.demolition == nil }.map { b in
-            ["kind": b.design.kind.art, "size": b.design.size, "seed": Int(b.design.seed), "look": b.design.look?.input ?? NSNull()] as [String: Any]
-        }
+        struct Owner: Decodable { let key: Data }
+        guard let data = try? Data(contentsOf: url), let owner = try? JSONDecoder().decode(Owner.self, from: data), owner.key.count == 16 else { return nil }
+        (key, text) = (owner.key, String(decoding: data, as: UTF8.self))
     }
 }
 
@@ -350,5 +331,5 @@ extension Look {
 }
 
 extension CaptureFeatures.Blueprint {
-    var input: Any { ["kind": kind.art, "size": tier.label, "look": look.input] as [String: Any] }
+    var input: Any { ["kind": kind.rawValue, "size": tier.label, "look": look.input] as [String: Any] }
 }

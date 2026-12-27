@@ -19,6 +19,8 @@
     resting: { worth: 25, day: 4, sort: 'tree', kind: 'cottage' }
   };
   const NAMES = Object.keys(HABITS), ordinary = NAMES.reduce((sum, h) => sum + HABITS[h].worth * HABITS[h].day, 0);
+  /// What is done in so many seconds of an ordinary day, for whoever can only tell that somebody was there.
+  const usual = seconds => Object.fromEntries(NAMES.filter(h => h !== 'resting').map(h => [h, HABITS[h].day * seconds / HABITS.working.day]));
   // A break is this long away, after this long at work since the last one.
   const PAUSE = 300, STRETCH = 1500, FULL_DAY = 28800;
   /* What a building takes: the first ones go up in minutes, and by the 25th a house is an hour or so of an ordinary day. */
@@ -42,20 +44,43 @@
   const number = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi, whole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
   const has = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
   const check = (ok, what) => { if (!ok) throw new Error('not a town: ' + what); };
-  function sound(d) { // a design the drawing engine knows
+  // Everything below comes out of a file: only what the drawing engine knows may pass.
+  const DETAILS = ['code', 'document', 'table', 'chat', 'design', 'media'];
+  function dress({ kind, size, look }) {
+    check((kind === undefined || kinds.includes(kind)) && (size === undefined || sizes.includes(size)), 'house'); if (!look) return;
+    check(has(P.MAT, look.wall) && has(P.MAT, look.wall2) && has(P.MAT, look.roof) && number(look.door, 0, 1) && (!look.tag || has(TAG, look.tag)), 'look');
+    check(Array.isArray(look.ornaments) && look.ornaments.length < 9 && look.ornaments.every(o => DETAILS.includes(o)), 'details');
+  }
+  function sound(d) {
     check(d && whole(d.seed, 0, 4294967295), 'seed');
-    if (d.sort === 'house') check(whole(d.w, 8, 20) && whole(d.d, 8, 20) && (d.kind === undefined || kinds.includes(d.kind)) && (d.size === undefined || sizes.includes(d.size)) && (!d.look || typeof d.look === 'object'), 'house');
+    if (d.sort === 'house') { check(whole(d.w, 8, 20) && whole(d.d, 8, 20), 'lot'); dress(d); }
     else if (d.sort !== 'heart') check(sorts.includes(d.sort) && has(root.Places.MAKE[d.sort].forms, d.form), 'form');
     return d;
   }
 
+  /* The houses of a town saved before the quarters, in the order they were built, whatever had been made of them since.
+   * Cottages from before captures were all ordered small, so their size varies by seed instead. */
+  const KIND = { cottage: 'cottage', photoStudio: 'photo', cinema: 'photo', bookstore: 'book', postOffice: 'book', warehouse: 'store', generalStore: 'store', workshop: 'smithy', designOffice: 'clock', recordShop: 'clock' };
+  function former(was) {
+    const { buildings } = typeof was === 'string' ? JSON.parse(was) : was;
+    return (Array.isArray(buildings) ? buildings.slice(0, 5000) : []).flatMap(b => {
+      try {
+        if (b.demolition != null) return [];
+        const d = b.design, l = d.look; check(has(KIND, d.kind) && whole(d.tier, 0, 2) && whole(d.seed, 0, 4294967295), 'building');
+        const look = l && { wall: l.wall, wall2: l.wall2 || l.wall, roof: l.roof, door: l.door, tag: l.tag || '', ornaments: l.ornaments || [] };
+        const style = { kind: KIND[d.kind], size: d.kind === 'cottage' && !look ? 'SSMML'[d.seed % 5] : sizes[d.tier], seed: d.seed, ...(look ? { look } : {}) }; dress(style); return [style];
+      } catch { return []; } // one that can't be read keeps nobody else from moving
+    });
+  }
+
   /* One town. `save` is what `save()` gave, or null for a new one; `key` is 32 hex digits that make it unlike any other.
-   * `was` is what stood in a town from before the quarters: { houses: [{ kind, size, seed, look }], big: n }. */
+   * `was` is a town saved before the quarters, whose houses move to this one. */
   function open(save, { key, was } = {}) {
     let s = save ? typeof save === 'string' ? JSON.parse(save) : save : null, T; const undone = [];
     if (s) {
       check(s.v === 1 && /^[0-9a-f]{32}$/.test(s.key) && whole(s.rings, 0, 4) && whole(s.ids, 0, 1e6) && Array.isArray(s.items) && s.items.length < 5000 && Array.isArray(s.blocks), 'shape');
       check(number(s.done, 0, 1e9) && (!s.site || number(s.site.got, 0, 1e9) && number(s.site.need, 1, 1e9)) && Object.values(s.taste).every(v => number(v, 0, 1e12)), 'numbers');
+      check(Array.isArray(s.orders) && s.orders.length < 4, 'orders'); for (const o of s.orders) { check(whole(o.seed, 0, 4294967295), 'order'); dress(o); }
     } else s = { v: 1, key, rings: 0, ids: 0, items: [], blocks: [], site: null, done: 0, shots: 0, orders: [], taste: {}, day: null, seen: null, stretch: 0, asked: 0 };
     const seed = parseInt(s.key.slice(0, 8), 16) % 100000;
     // Puts everything back on the land, which may have grown since.
@@ -71,11 +96,12 @@
     // --- what comes next
     const leaning = () => { const all = NAMES.reduce((sum, h) => sum + (s.taste[h] || 0), 0); return h => all < 60 ? 1 : Math.max(.2, Math.min(5, (s.taste[h] || 0) / all / (HABITS[h].worth * HABITS[h].day / ordinary))); };
     const mean = (list, f) => list.length ? list.reduce((sum, v) => sum + f(v), 0) / list.length : 1;
-    function begin(first) {
+    /// `house` leaves the big things for later.
+    function begin(house) {
       const lean = leaning(), count = {}; for (const it of T.items.values()) if (!it.fixed) count[it.design.sort] = (count[it.design.sort] || 0) + 1;
-      const wish = sort => mean(NAMES.filter(h => HABITS[h].sort === sort), lean) / (1 + (count[sort] || 0) * 3);
-      const style = q => first ? { kind: 'cottage' } : s.orders.length ? s.orders.shift() : { kind: q.wpick(kinds.map(kind => [kind, mean(NAMES.filter(h => HABITS[h].kind === kind), lean) * (kind === 'cottage' ? 3 : 1)])) };
-      let it = T.next(++s.ids, first ? null : wish, style);
+      const wish = house ? null : sort => mean(NAMES.filter(h => HABITS[h].sort === sort), lean) / (1 + (count[sort] || 0) * 3);
+      const style = q => house ? { kind: 'cottage' } : s.orders.length ? s.orders.shift() : { kind: q.wpick(kinds.map(kind => [kind, mean(NAMES.filter(h => HABITS[h].kind === kind), lean) * (kind === 'cottage' ? 3 : 1)])) };
+      let it = T.next(++s.ids, wish, style);
       if (!it && s.rings < 4) { keep(); s.rings++; lay(); said.push({ text: '빈 땅이 없어서 마을이 더 넓어졌어요', grown: true }); it = T.next(s.ids, wish, style); }
       if (!it) return null; // shortcut: the land stops at four rings, about 3,000 buildings; add rings when anybody gets there
       s.site = { id: it.id, got: 0, need: need(s.done, it.design.sort), mix: {} }; T.build(it, 0); return it;
@@ -120,7 +146,7 @@
        * picture should land and a number to correct it by once its text has been read. */
       capture(look) {
         const shot = ++s.shots, style = { kind: look.kind, size: look.size, look: look.look, seed: rng((seed * 31 + shot * 7919) >>> 0).int(1, 1e6), shot };
-        if (!s.site) begin();
+        if (!s.site) begin(true);
         const it = V.site, now = !!it && it.design.sort === 'house' && !it.design.shot && s.site.got < s.site.need / 2;
         if (now) reshape(it, style); else { s.orders.push(style); s.orders = s.orders.slice(-3); }
         return { shot, id: s.site ? s.site.id : 0, now, name: nameOf({ sort: 'house', ...style }) };
@@ -135,7 +161,7 @@
        * after every third. Its clock is its own. */
       example() {
         const day = s.day ? s.day.day + 1 : 0, all = []; let now = (s.seen || 0) + 50000;
-        for (let h = 0; h < 11; h++) { now += 1800 + (h % 3 === 2 ? 600 : 0); all.push(...V.record({ habits: Object.fromEntries(NAMES.filter(n => n !== 'resting').map(n => [n, HABITS[n].day / 11])), now, day })); }
+        for (let h = 0; h < 11; h++) { now += 1800 + (h % 3 === 2 ? 600 : 0); all.push(...V.record({ habits: usual(1800), now, day })); }
         return all;
       },
       /// The first house of a new town is there for the asking.
@@ -187,7 +213,7 @@
     if (!T.items.size) {
       T.heart(++s.ids);
       if (was) { // the houses of the old town find new ground in the order they were built
-        s.orders = was.houses.map(({ kind, size, seed, look }) => ({ kind, size, seed, ...(look ? { look } : {}) }));
+        s.orders = former(was);
         for (let n = 0; s.orders.length && n < 1000; n++) { if (!begin()) break; T.build(V.site, 1); s.site = null; s.done++; }
         s.orders = []; said = [];
       }
@@ -199,5 +225,5 @@
 
   /// What somebody who does much of this sees more of, for the day's journal.
   const leads = h => HABITS[h].kind === 'cottage' ? SORT[HABITS[h].sort] : `${SORT[HABITS[h].sort]} · ${HOUSE[HABITS[h].kind]}`;
-  root.Village = { open, HABITS, NAMES, leads, nameOf, need };
+  root.Village = { open, usual, HABITS, NAMES, leads, nameOf, need };
 })(this);

@@ -1,13 +1,16 @@
-/* One town, kept and drawn away from the page, so a slow computer never holds up a click. It only moves when the page asks
- * for a frame: a hidden page asks for none and costs nothing, and the town catches up with the clock on the next one. */
+/* One town, kept and drawn away from the page, so a slow computer never holds up a click. It only draws when the page asks
+ * for a frame: a hidden page asks for none and costs nothing. */
 (function (self) {
   'use strict';
-  const T = self.SproutTown, Engine = self.SproutEngine;
-  const wall = () => Date.now() / 1000 - T.EPOCH;
+  const { Village, Sprout, Sky, PixelGen } = self;
+  const wall = () => Date.now() / 1000;
+  /// Days since 1970 on this computer's own calendar.
+  const day = now => Math.floor(now / 86400 - new Date(now * 1000).getTimezoneOffset() / 1440);
   // Palette numbers to the bytes of a canvas: red first, whatever the computer's byte order.
-  const palette = new Uint32Array(new Uint8Array(Array.from({ length: 256 }, (_, i) => [...(Engine.palette()[i] || [0, 0, 0]), 255]).flat()).buffer);
+  const palette = new Uint32Array(new Uint8Array(Sprout.palette().flatMap(rgb => [...rgb, 255])).buffer);
 
-  let town = null, deliveries = [], look = {}, sky = null, editing = false, highlight = 0, news = '', reply = '', told = '', toldAt = 0;
+  let town = null, view = null, cam = { q: 0, x: 0, y: 0, near: 0 }, screen = { pw: 1, ph: 1 }, scale = 1;
+  let look = {}, sky = null, news = '', told = '', toldAt = 0, building = 0, touched = 0, kept = '';
 
   // How many frames a second this computer can afford: Pace.swift.
   const STEPS = [60, 30, 20, 15, 10];
@@ -17,104 +20,119 @@
     limit = STEPS.find(rate => cost * rate <= (rate > limit ? 0.15 : 0.2)) || STEPS.at(-1);
   }
 
-  function busy() {
-    const now = town.clock, last = T.monuments(town).at(-1);
-    return last && now < last.end + 1.2 || deliveries.some(d => now - d.start < 4) || town.buildings.some(b => b.start != null
-      && (b.demolition == null ? now < b.end + 1 : now < b.demolition + 1.2)) || T.monuments(town).some(m => m.demolition != null && now < m.demolition + 1.2);
-  }
+  // ---- growing
 
-  const milestones = () => JSON.stringify([town.built, T.scheduled(town), T.monuments(town).map(m => m.end <= town.clock),
-    town.helper && town.helper.wishes.concat(town.helper.favors).map(x => x.id)]);
-
-  function tick() {
-    const before = milestones(), works = T.monuments(town).length, done = T.monuments(town).filter(m => m.end <= town.clock).length, now = wall();
-    const newDay = town.journal ? T.record(town, now) : false;
-    T.tick(town, now);
-    for (let answer; (answer = T.grow(town, T.handoff));) say(answer);
-    deliveries = deliveries.filter(d => town.clock - d.start <= 10 || !town.buildings[d.target].done);
-    if (!newDay && milestones() === before) return;
-    const all = T.monuments(town), last = all.at(-1);
-    if (all.length !== works || all.filter(m => m.end <= town.clock).length !== done) {
-      news = last.end <= town.clock ? T.landmarkName(last) + ' 완공!' : `이웃 ${last.consumed.length}채를 합쳐 ${T.landmarkName(last)} 공사를 시작했어요.`;
-    }
-    save();
-  }
-
-  function say(answer) {
-    if (answer.building != null) deliveries.push({ start: town.clock, count: 3, target: answer.building });
-    reply = answer.text + (answer.materials ? `  자재 ${answer.materials > 0 ? '+' : '–'}${Math.abs(answer.materials)}` : '');
-  }
-
-  // The time the user spends beside the town is all that makes it grow here. With the browser's leave (IdleDetector: Edge and
-  // Chrome) that is the time at the computer, whatever window is in front; without it, the time the town is in sight.
+  // A browser sees no keys, clicks or copies, so the time beside the town counts as so much of an ordinary day. With the
+  // browser's leave (IdleDetector: Edge and Chrome) that is the time at the computer, whatever window is in front; without
+  // it, the time the town is in sight.
   let seen = true, detector = null, stopper = null, since = wall();
   const present = () => detector ? detector.userState === 'active' && detector.screenState === 'unlocked' : seen;
   function live(idle = 0) {
     const now = wall(), elapsed = now - since;
     since = now;
     // A computer that slept in between was not worked at.
-    if (!town || !town.built || !(present() || idle) || !(elapsed > 0 && elapsed < 90)) return;
-    T.work(town, elapsed, now, idle);
-    tick();
+    if (!town || !town.done || !(present() || idle) || !(elapsed > 0 && elapsed < 90)) return;
+    announce(town.record({ habits: Village.usual(elapsed), idle, now, day: day(now) }));
     save();
   }
   self.setInterval(() => live(), 30000);
 
+  const announce = list => { if (list.length) news = list.map(n => n.text).join(' · '); };
+
+  // ---- what the page keeps and shows
+
   function save() {
-    self.postMessage({ type: 'save', text: T.save(town) });
+    self.postMessage({ type: 'save', name: 'village', text: town.save() });
     tell(true);
   }
 
-  /// What the papers over the town say, whenever it changed.
   function tell(now) {
     if (!now && performance.now() - toldAt < 500) return;
     toldAt = performance.now();
-    const first = town.buildings[0], here = T.land(town), planned = T.scheduled(town);
-    const standing = town.buildings.slice(0, planned).filter(b => b.demolition == null && b.mergedInto == null && (b.region || 'valley') === here);
-    const cottages = standing.filter(b => b.done && b.design.kind === 'cottage').length, done = standing.filter(b => b.done).length;
+    const at = wall(), state = town.state(day(at));
     const notes = {
-      board: T.board(town), first: !first ? 'none' : first.done || town.built ? 'done' : 'building', reply, news, speed: T.speed(town),
-      population: town.population, homes: T.homes(town), shortage: T.shortage(town), seconds: town.journal?.seconds ?? 0, breaks: town.journal?.breaks ?? 0,
-      gathered: town.journal?.gathered ?? 0, detecting: !!detector,
-      occupied: T.occupied(town), limit: T.LIMIT, cottages, shops: done - cottages, works: standing.length - done, queued: town.buildings.length - planned,
-      landmarks: T.monuments(town).filter(m => m.land === here && m.demolition == null).map(m => T.landmarkName(m) + (m.end > town.clock ? ' (공사 중)' : '')),
-      land: here, lands: T.openLands(town),
+      first: !state.done && !state.site ? 'none' : at < building ? 'building' : 'done', news, detecting: !!detector, buildings: state.homes + state.big, people: state.people,
+      site: state.site && { name: state.site.name, part: Math.floor(state.site.part * 100) }, seconds: state.today.habits.working || 0, breaks: state.today.habits.resting || 0,
+      built: state.today.built, editing, chosen, message, undo: state.undo > 0,
     };
     const text = JSON.stringify(notes);
     if (text !== told) { told = text; self.postMessage({ type: 'notes', notes }); }
   }
 
+  // ---- looking around: TownScreen in TownModel.swift
+
+  function aim(change) {
+    const held = v => Math.max(-700, Math.min(700, v)), next = { ...cam, ...change }; // the land ends somewhere
+    cam = { q: next.q & 3, x: held(next.x), y: held(next.y), near: next.near };
+    touched = wall();
+  }
+  /// Moves the ground by this many pixels of the picture.
+  function pan(right, down) {
+    const [x, y] = PixelGen.unturn((right / 2 + down) / 2, (down - right / 2) / 2, cam.q);
+    aim({ x: cam.x - x, y: cam.y - y });
+  }
+  function fit() {
+    const to = Sprout.fit(town, cam.q, screen.pw, screen.ph, cam.near);
+    cam.near = to.near; scale = to.scale;
+    return to;
+  }
+
+  // ---- changing the town
+
+  let editing = false, chosen = null, offers = [], message = '', plan = null, held = null;
+  function select(id) {
+    plan = null; message = ''; chosen = id ? town.select(id) : null;
+    offer();
+  }
+  function offer() {
+    offers = chosen ? town.offers(chosen.id) : [];
+    self.postMessage({ type: 'offers', offers: offers.map(({ design, name }) => {
+      const { w, h, pixels } = Sprout.sample(design, cam.q);
+      return { name, w, h, pixels: Uint32Array.from(pixels, c => palette[c]).buffer };
+    }) });
+    tell(true);
+  }
+  function change(failure, make) {
+    if (!chosen) return;
+    const done = make(chosen.id);
+    chosen = town.select(chosen.id);
+    message = done ? '' : failure;
+    done ? save() : tell(true);
+  }
+
+  // ---- the page's words
+
+  const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  /// A saved town, one saved before the quarters (from this page or a Mac), or a new one.
+  function read(text) {
+    if (text == null) return Village.open(null, { key: hex(crypto.getRandomValues(new Uint8Array(16))) });
+    const saved = JSON.parse(text);
+    if (!saved || !Array.isArray(saved.buildings)) return Village.open(saved || {});
+    const key = hex(Uint8Array.from(atob(saved.key), c => c.charCodeAt(0)));
+    if (key.length !== 32) throw new Error('not a town: key');
+    return Object.assign(Village.open(null, { key, was: saved }), { moved: true });
+  }
+
   const on = {
     /// Goes on with a saved town, or starts one. A file that is no town leaves everything as it was.
-    open({ text, imported }) {
+    open({ text, camera, imported }) {
       let next;
       try {
-        next = text == null ? T.create([...crypto.getRandomValues(new Uint8Array(16))], wall()) : T.load(text);
-        T.tick(next, wall());
-        T.fit(next, 1000, 700);
+        next = read(text);
+        Sprout.fit(next, 0, 1000, 700);
       } catch {
         self.postMessage({ type: 'unreadable', imported });
         return town || on.open({ text: null });
       }
-      town = next; deliveries = []; sky = null; news = reply = told = ''; editing = false; highlight = 0;
-      self.postMessage({ type: 'opened', imported });
+      town = next; view = Sprout.View(town); sky = null; news = told = ''; building = 0; editing = false; held = null; since = wall();
+      aim({ q: 0, x: 0, y: 0, near: 0, ...(camera && [camera.q, camera.x, camera.y, camera.near].every(Number.isFinite) ? camera : {}) });
+      select(0);
+      self.postMessage({ type: 'opened', imported, moved: !!town.moved });
       save();
     },
     look(message) { look = message.look; sky = null; },
-    first() {
-      tick();
-      const delivery = T.startFirstCottage(town, town.clock);
-      if (delivery) { deliveries.push(delivery); save(); }
-    },
-    speed({ rate }) { T.setSpeed(town, rate, wall()); save(); },
-    land({ land }) { tick(); if (T.select(town, land)) save(); },
-    help({ help }) {
-      tick();
-      const answer = T.help(town, help, wall());
-      if (!answer) return tell(true);
-      say(answer);
-      save();
-    },
+    /// The first house is a present; the picture takes this long to put it up.
+    first({ reduce }) { town.gift(); since = wall(); building = reduce ? 0 : since + 8; save(); },
     seen({ on }) { live(); seen = on; },
     /// Told only whether someone is at the computer and whether it is locked, five minutes after the last touch.
     async detect({ on }) {
@@ -129,34 +147,69 @@
       }
       tell(true);
     },
-    edit(message) { editing = message.on; highlight = 0; },
-    demolish({ serial, ordered }) {
-      tick();
-      // The town may have moved on while the question was open.
-      const picked = T.selection(town, serial);
-      if (picked && picked.ordered === ordered && T.demolish(town, serial, town.clock)) { highlight = 0; save(); }
+
+    turn({ by }) { aim({ q: cam.q + by }); },
+    /// `x` and `y` are pixels of the screen from its middle: the ground under them stays where it is.
+    zoom({ by, x = 0, y = 0 }) {
+      const before = scale;
+      aim({ near: cam.near + by }); fit();
+      if (scale !== before) pan(x / scale - x / before, y / scale - y / before);
     },
-    /// A pointer over the picture, or a press on it.
-    point({ x, y, press }) {
-      const picked = T.selection(town, Engine.pick(x, y)), asks = editing ? 0 : Engine.asks(x, y);
-      if (editing) highlight = picked ? picked.serial : 0;
-      if (press && asks > 0) on.help({ help: ['tend', asks] });
-      self.postMessage({ type: 'pointed', press, picked, asks });
+    whole() { aim({ x: 0, y: 0, near: 0 }); },
+    pan({ right, down }) { pan(right, down); },
+
+    edit(message) { editing = message.on; held = null; select(0); },
+    more() { offer(); },
+    reshape({ which }) { if (offers[which]) change('그 모습은 이 땅에 맞지 않아요.', id => town.reshape(id, offers[which].design)); },
+    turnBuilding() { change('여기서는 돌릴 자리가 없어요. 넓은 곳으로 옮긴 뒤 돌려 보세요.', id => town.turn(id)); },
+    remove() {
+      if (!chosen) return;
+      const { id, name } = chosen;
+      if (!town.remove(id)) { message = '짓고 있는 건물은 허물 수 없어요.'; return tell(true); }
+      select(0); message = `${name} 자리를 비웠어요. 되돌리기로 다시 세울 수 있어요.`; save();
     },
+    undo() {
+      if (!town.undo()) { message = '그 자리에 다른 건물이 있어서 되돌릴 수 없어요.'; return tell(true); }
+      select(0); save();
+    },
+
+    // The hand on the picture, in pixels of it. It moves the chosen building or else the ground.
+    down({ x, y }) {
+      const hand = view.ground(x, y), mine = editing && chosen && !chosen.fixed && view.pick(x, y) === chosen.id;
+      held = { x, y, moved: false, carry: mine ? [chosen.x - hand[0], chosen.y - hand[1]] : null };
+    },
+    drag({ x, y }) {
+      if (!held) return;
+      if (held.carry) { const [a, b] = view.ground(x, y); plan = town.spot(chosen.id, a + held.carry[0], b + held.carry[1]); touched = wall(); } else pan(x - held.x, y - held.y);
+      held = { ...held, x, y, moved: true };
+    },
+    up({ x, y }) {
+      const was = held, to = plan; held = plan = null;
+      if (!was) return;
+      if (!was.moved) { if (editing) select(view.pick(x, y)); return; }
+      if (to && !to.free) { message = '그 자리에는 놓을 수 없어요. 빈 땅으로 끌어 주세요.'; tell(true); } else if (to) change('그 자리에는 놓을 수 없어요.', id => town.move(id, to));
+    },
+    /// Taken away by a second finger or by the system: nothing is let go anywhere.
+    lost() { held = plan = null; },
+    over({ x, y }) { const id = view.pick(x, y), it = id ? town.select(id) : null; self.postMessage({ type: 'pointed', name: it ? it.name : '', chosen: !!it && !!chosen && it.id === chosen.id }); },
+
     /// `spent` is what the page took to show the last frame. The buffer comes back to be filled again.
     frame({ pw, ph, reduce, spent, buffer }) {
-      const began = performance.now();
-      tick();
-      const now = wall(), { scale, width, height } = T.fit(town, pw, ph), length = width * height;
+      const began = performance.now(), now = wall(), baking = view.baking;
+      screen = { pw, ph };
+      const { w, h } = fit(), length = w * h;
       // The sky turns over hours; every five seconds is plenty.
-      if (!sky || Math.abs(now - sky.at) > 5) sky = { at: now, climate: T.climate(town, now, look) };
-      const picture = T.frame(town, { deliveries, now: town.clock, width, height, dusk: T.isDusk(now), reduce, highlight, climate: sky.climate });
+      if (!sky || Math.abs(now - sky.at) > 5) sky = { at: now, climate: Sky.climate(town.key, now, look), ripe: town.state(day(now)).today.ripe };
+      const resting = !present();
+      const picture = view.frame({ w, h, cam, now, dusk: Sky.isDusk(now), reduce, resting, busy: !resting, climate: sky.climate, ripe: sky.ripe, select: chosen ? chosen.id : 0, plan, budget: 12 });
       const pixels = buffer && buffer.byteLength === length * 4 ? new Uint32Array(buffer) : new Uint32Array(length);
       for (let i = 0; i < length; i++) pixels[i] = palette[picture[i]];
       tell();
-      pace(performance.now() - began + spent);
-      const rate = reduce ? 1 : Math.min(busy() ? 60 : 30, limit);
-      self.postMessage({ type: 'frame', width, height, scale, rate, cost: cost * 1000, pixels: pixels.buffer }, [pixels.buffer]);
+      if (now - touched > 0.5) { const text = JSON.stringify(cam); if (text !== kept) { kept = text; self.postMessage({ type: 'save', name: 'camera', text }); } }
+      if (!baking) pace(performance.now() - began + spent);
+      // A picture that is being moved or drawn, or a building going up, runs smoothly; the town at rest at half that.
+      const rate = view.baking || now - touched < 0.5 ? 60 : reduce ? 1 : Math.min(view.rising ? 60 : 30, limit);
+      self.postMessage({ type: 'frame', w, h, scale, rate, cost: cost * 1000, pixels: pixels.buffer }, [pixels.buffer]);
     },
   };
   self.onmessage = ({ data }) => on[data.type](data);

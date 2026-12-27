@@ -82,15 +82,15 @@ public enum ContentCategory: String, Codable, CaseIterable, Sendable {
         self = Self.apps.first { $0.prefixes.contains { id.hasPrefix($0) } }?.category ?? .other
     }
 
-    /// The building each kind of content orders, drawn with the art that kind already has.
+    /// The house each kind of content becomes.
     public var kind: BuildingKind {
         switch self {
-        case .code: return .workshop
-        case .document: return .bookstore
-        case .table: return .warehouse
-        case .chat: return .postOffice
-        case .design: return .designOffice
-        case .media: return .cinema
+        case .code: return .smithy
+        case .document: return .book
+        case .table: return .store
+        case .chat: return .book
+        case .design: return .clock
+        case .media: return .photo
         case .other: return .cottage
         }
     }

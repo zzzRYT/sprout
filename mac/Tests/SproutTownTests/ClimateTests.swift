@@ -59,6 +59,22 @@ final class ClimateTests: XCTestCase {
         XCTAssertEqual(climate(date(7, 9, hour: 15)), climate(date(7, 9, hour: 15)))
     }
 
+    /// web/sky.js counts the same, so a town that moves to a browser keeps its weather. web/test.mjs has these numbers too.
+    func testTheBrowserVersionHasTheSameSky() {
+        let town = Village(key: Village.exampleKey)
+        let skies: [(Double, Climate.Season, Climate.Season, [Double])] = [
+            (1799638945, .winter, .winter, [0, 0, 0.70141871, 0.85181141, 0]),
+            (1803634180, .winter, .spring, [0.34075728, 0, 0, 0.34538626, 0.44928351]),
+            (1819615120, .summer, .autumn, [0.40965608, 0.63439044, 0, 0, 0.75380103]),
+            (1859567470, .autumn, .winter, [0.79618882, 0, 0, 0.3600949, 0]),
+        ]
+        for (wall, from, to, values) in skies {
+            let c = Scenery().climate(at: Date(timeIntervalSince1970: wall), over: town, calendar: calendar)!
+            XCTAssertEqual([c.from, c.to], [from, to])
+            for (value, expected) in zip([c.mix, c.rain, c.snow, c.cover, c.wet], values) { XCTAssertEqual(value, expected, accuracy: 1e-6) }
+        }
+    }
+
     func testAChosenSkyStays() {
         let town = Village(key: Village.exampleKey)
         XCTAssertNil(Scenery(season: .off, weather: .rain).climate(at: date(7, 1), over: town, calendar: calendar))

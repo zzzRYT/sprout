@@ -17,11 +17,11 @@ private func shot(_ shares: [ContentCategory: Double], shape: TextShape? = nil) 
 final class CaptureMappingTests: XCTestCase {
     func testEachAppShowsAKindOfContentAndEachContentHasItsBuilding() {
         let expected: [(String?, ContentCategory, BuildingKind)] = [
-            ("com.microsoft.VSCode", .code, .workshop), ("com.jetbrains.intellij", .code, .workshop),
-            ("notion.id", .document, .bookstore), ("com.apple.iWork.Pages", .document, .bookstore),
-            ("com.apple.iWork.Numbers", .table, .warehouse), ("com.microsoft.Excel", .table, .warehouse),
-            ("com.kakao.KakaoTalkMac", .chat, .postOffice), ("com.figma.Desktop", .design, .designOffice),
-            ("com.spotify.client", .media, .cinema),
+            ("com.microsoft.VSCode", .code, .smithy), ("com.jetbrains.intellij", .code, .smithy),
+            ("notion.id", .document, .book), ("com.apple.iWork.Pages", .document, .book),
+            ("com.apple.iWork.Numbers", .table, .store), ("com.microsoft.Excel", .table, .store),
+            ("com.kakao.KakaoTalkMac", .chat, .book), ("com.figma.Desktop", .design, .clock),
+            ("com.spotify.client", .media, .photo),
             // A browser can show anything: its content is read from the text instead.
             ("com.google.Chrome", .other, .cottage), ("com.apple.Safari", .other, .cottage),
             ("com.example.unknown", .other, .cottage), (nil, .other, .cottage),
@@ -30,9 +30,6 @@ final class CaptureMappingTests: XCTestCase {
             XCTAssertEqual(ContentCategory(bundleID: bundle), category, bundle ?? "nil")
             XCTAssertEqual(category.kind, kind)
         }
-        // Every content has its own building, drawn with art the generator already has.
-        XCTAssertEqual(Set(ContentCategory.allCases.map(\.kind)).count, ContentCategory.allCases.count)
-        XCTAssertEqual(ContentCategory.allCases.map(\.kind.art), ["smithy", "book", "store", "book", "clock", "photo", "cottage"])
     }
 
     func testColoursChooseWallAndRoofFromTheGeneratorsOwnMaterials() {
@@ -77,10 +74,10 @@ final class CaptureMappingTests: XCTestCase {
         let white = RGB(0.97, 0.97, 0.96), red = RGB(0.9, 0.25, 0.2), green = RGB(0.25, 0.65, 0.35)
         // One content: its kind, the main colour on every floor, the accent on the roof, the door where it was taken.
         XCTAssertEqual(CaptureFeatures.blend(shot([white, red], x: 0.3, area: 0.2)),
-                       .init(kind: .workshop, tier: .m, look: Look(wall: "cream", wall2: "cream", roof: "tile", door: 0.3)))
+                       .init(kind: .smithy, tier: .m, look: Look(wall: "cream", wall2: "cream", roof: "tile", door: 0.3)))
         // A runner-up filling 20% paints the upper floors in the accent and adds its detail; a third filling 10% adds its own.
         let mixed = CaptureFeatures.blend(shot([white, green], [.document: 0.65, .chat: 0.25, .code: 0.1]))
-        XCTAssertEqual(mixed.kind, .bookstore)
+        XCTAssertEqual(mixed.kind, .book)
         XCTAssertEqual(mixed.look, Look(wall: "cream", wall2: "sage", roof: "moss", door: 0.5, ornaments: [.chat, .code]))
         // Less than that leaves no mark, and a third never does without a second.
         XCTAssertEqual(CaptureFeatures.blend(shot([white, green], [.code: 0.7, .chat: 0.15, .table: 0.15])).look,

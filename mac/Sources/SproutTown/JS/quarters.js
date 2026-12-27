@@ -100,7 +100,7 @@
       const from = 1 + Math.floor(i * 1.1); let best = null, cost = 1e9;
       leaves.slice(from, from + 30).forEach((l, t) => {
         if (l.place || l === middle || !turns(sort, l).length) return;
-        const spare = sort === 'tree' ? Math.abs(l.w * l.h - 1500) * .4 : l.w * l.h - SIZE[sort][0] * SIZE[sort][1]; if (spare + t * 90 < cost) { cost = spare + t * 90; best = l; }
+        const spare = sort === 'tree' ? Math.abs(l.w * l.h - 1500) * .4 : l.w * l.h - SIZE[sort][0] * SIZE[sort][1]; const far = t * (i < 8 ? 200 : 90); if (spare + far < cost) { cost = spare + far; best = l; }
       });
       if (best) best.place = sort;
     });
@@ -183,11 +183,13 @@
       const [ix, iy] = side.in, k = iy > 0 ? 2 : iy < 0 ? 0 : ix > 0 ? 1 : 3, W = ix ? deep : w, D = ix ? w : deep, X = ix > 0 ? l.X + back : ix < 0 ? l.R - W - back : n.x, Y = iy > 0 ? l.Y + back : iy < 0 ? l.B - D - back : n.y;
       return X >= l.X && Y >= l.Y && X + W <= l.R && Y + D <= l.B && room(X, Y, W, D) ? { X, Y, k } : null;
     }
-    // Which big thing stands on a block kept for one, and which of its forms the town has seen least.
+    // Which big thing stands on a block kept for one, and which of its forms the town has seen least. A town gets one of
+    // each before a second of any.
     function choose(l, wish) {
       const q = rng((seed * 131 + l.id * 7919) >>> 0), fits = [], [ax, ay] = l.sides[0].in;
       for (const sort in SIZE) for (const t of turns(sort, l)) if (sort === l.place || cover(sort, l) > .35) fits.push([[sort, t], wish(sort) * cover(sort, l) * (sort === l.place ? 3 : sort === 'tree' ? .3 : 1) * ((ax !== 0) === !!t ? 1 : .4)]);
-      const [sort, turned] = q.wpick(fits), [w, d] = SIZE[sort], W = turned ? d : w, D = turned ? w : d, seen = {}; for (const it of items.values()) if (it.design.sort === sort) seen[it.design.form] = (seen[it.design.form] || 0) + 1;
+      const seen = {}; for (const { design: d } of items.values()) if (d.form) { seen[d.sort] = 1; seen[d.form] = (seen[d.form] || 0) + 1; }
+      const fresh = fits.filter(([[sort]]) => !seen[sort]), [sort, turned] = q.wpick(fresh.length ? fresh : fits), [w, d] = SIZE[sort], W = turned ? d : w, D = turned ? w : d;
       const forms = Object.keys(root.Places.MAKE[sort].forms), rare = least(forms.map(f => seen[f] || 0)), form = q.pick(forms.filter(f => (seen[f] || 0) === rare));
       const fronts = l.sides.filter(s => (s.in[0] !== 0) === !!turned), [fx, fy] = (fronts[0] || l.sides[0]).in, k = turned ? fx > 0 ? 1 : 3 : fy > 0 ? 2 : 0;
       const roomX = l.w - W, roomY = l.h - D, mid = sort === 'tree' && roomX > 25 && roomY > 25, end = q.chance(.5) ? 1 : 0, pick = (room, dir) => mid || room < 9 ? room >> 1 : dir > 0 ? 0 : dir < 0 ? room : room * end;
