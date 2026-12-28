@@ -71,7 +71,7 @@
     const turn = (x, y) => at(noise, x + 90, y + 30) < s.mix ? s.to : s.from;
     const lies = (rr, i, x, y) => { // x and y on the ground
       const v = rr.up[i]; if (!v || !cover) return false;
-      if (rr.emit[i] === 2 && cover < .8) return false; // warm glass
+      if (rr.emit[i] === 7 || rr.emit[i] === 2 && cover < .8) return false; // hot iron, warm glass
       if (v === 255) return cover > .1;
       return v / 200 < cover * 1.6 - .16 + .3 * (at(noise, x * 2, y >> 1) - .5) + .07 * (ihash(x >> 1, rr.bid[i], 5) - .5);
     };
