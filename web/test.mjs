@@ -54,6 +54,8 @@ test('the habit that came together most decides the next house, and every buildi
   const { sites: [site], ...old } = JSON.parse(v.save()); delete old.why; delete site.by;
   const later = Village.open(JSON.stringify({ ...old, site })); assert.match(later.select(id).story, /적어 두기 전/); assert.equal(later.state(11).last, null);
   assert.deepEqual(later.state(11).sites.map(o => o.id), [site.id]); assert.equal(JSON.parse(later.save()).site, undefined);
+  // A version that built one at a time leaves the three alone and goes on with its own.
+  assert.deepEqual(Village.open(JSON.stringify({ ...old, sites: [{ ...site, id: 1 }], site })).state(11).sites.map(o => o.id), [site.id]);
 });
 
 test('three buildings go up side by side, and whatever is done most, one of them is a cottage', () => {

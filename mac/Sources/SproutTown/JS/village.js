@@ -89,7 +89,7 @@
   function open(save, { key, was } = {}) {
     let s = save ? typeof save === 'string' ? JSON.parse(save) : save : null, T; const undone = [];
     if (s) {
-      if (!s.sites) { s.sites = s.site ? [s.site] : []; delete s.site; } // from when they went up one by one
+      if (!s.sites || 'site' in s) { s.sites = s.site ? [s.site] : []; delete s.site; } // last kept by a version that built one at a time
       check(s.v === 1 && /^[0-9a-f]{32}$/.test(s.key) && whole(s.rings, 0, 4) && whole(s.ids, 0, 1e6) && Array.isArray(s.items) && s.items.length < 2e4 && Array.isArray(s.blocks), 'shape');
       check(number(s.done, 0, 1e9) && Object.values(s.taste).every(v => number(v, 0, 1e12)), 'numbers');
       check(Array.isArray(s.orders) && s.orders.length < 4, 'orders'); for (const o of s.orders) { check(whole(o.seed, 0, 4294967295), 'order'); dress(o); }
