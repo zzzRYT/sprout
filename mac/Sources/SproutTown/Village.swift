@@ -58,9 +58,8 @@ public final class Village {
 
     public struct Status: Decodable, Equatable {
         public struct Site: Decodable, Equatable {
-            public let id: Int, name: String, part: Double
-            /// How much more work it takes at today's pace, and what it is built for.
-            public let left: String, why: String
+            /// `left` is what is still to be done for it, in words.
+            public let id: Int, name: String, part: Double, left: String
         }
         public struct Last: Decodable, Equatable {
             public let id: Int, name: String, why: String
@@ -71,7 +70,8 @@ public final class Village {
             public func amount(of habit: Habit) -> Double { habits[habit.rawValue] ?? 0 }
         }
         public let done: Int, homes: Int, big: Int, people: Int, rings: Int, undo: Int
-        public let site: Site?
+        /// What is going up now, the one begun first in front.
+        public let sites: [Site]
         /// The building that was finished last.
         public let last: Last?
         /// The next house as things are; empty before anything was done.
@@ -300,6 +300,18 @@ public final class TownPicture {
     public var baking: Bool { view.forProperty("baking").toBool() }
     public var rising: Bool { view.forProperty("rising").toBool() }
 
+    /// What is still to be done for a building going up, to be written above this pixel, the middle of its gauge.
+    public struct Sign: Equatable {
+        public let x, y: Int, text: String
+    }
+
+    public var signs: [Sign] {
+        (view.forProperty("signs").toArray() as? [[String: Any]] ?? []).compactMap {
+            guard let x = $0["x"] as? Int, let y = $0["y"] as? Int, let text = $0["text"] as? String, !text.isEmpty else { return nil }
+            return Sign(x: x, y: y, text: text)
+        }
+    }
+
     /// Dusk from 18:00 to 06:00 local time: windows and lamps light up.
     public static func isDusk(_ date: Date, calendar: Calendar = .current) -> Bool {
         let hour = calendar.component(.hour, from: date)
@@ -307,15 +319,16 @@ public final class TownPicture {
     }
 
     /// `selected` is outlined and `plan` marks ground on it. With a `budget` in seconds a new picture fills in over several
-    /// frames, so that nothing waits for it; without one it is whole at once.
+    /// frames, so that nothing waits for it; without one it is whole at once. `signs` is how many pixels a point of text takes,
+    /// for gauges over what is going up.
     public func frame(_ camera: Camera, width: Int, height: Int, at now: Date, dusk: Bool, reduceMotion: Bool = false, resting: Bool = false,
-                      climate: Climate? = nil, selected: Int? = nil, plan: Village.Spot? = nil, budget: TimeInterval? = nil) -> PixelImage {
+                      climate: Climate? = nil, selected: Int? = nil, plan: Village.Spot? = nil, signs: Double = 0, budget: TimeInterval? = nil) -> PixelImage {
         // Fields ripen over a day; every five seconds is plenty.
         if abs(now.timeIntervalSince(ripe.at)) > 5 { ripe = (now, town.status(at: now).today.ripe) }
         let input: [String: Any] = [
             "w": width, "h": height, "cam": ["q": camera.turn & 3, "x": camera.x, "y": camera.y], "now": now.timeIntervalSince1970,
             "dusk": dusk, "reduce": reduceMotion, "resting": resting, "busy": !resting, "climate": climate?.input ?? NSNull(),
-            "ripe": ripe.share, "select": selected ?? 0, "budget": (budget ?? 0) * 1000,
+            "ripe": ripe.share, "select": selected ?? 0, "signs": signs, "budget": (budget ?? 0) * 1000,
             "plan": plan.map { ["X": $0.X, "Y": $0.Y, "W": $0.W, "D": $0.D, "free": $0.free] as Any } ?? NSNull(),
         ]
         return town.pixels(view.invokeMethod("frame", withArguments: [input]), width, height)

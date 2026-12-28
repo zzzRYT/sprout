@@ -39,8 +39,8 @@ export function build() {
   const show = self.Show(), palette = self.Sprout.palette(), calm = { mix: 0, rain: 0, wet: 0, snow: 0, cover: 0 }
   const still = (name, w, h, size, scene) => put(name, png(show.frame({ w, h, reduce: true, ...scene }).picture, w, h, palette, size))
   const spring = { ...calm, from: 'spring', to: 'spring' }, winter = { ...calm, from: 'winter', to: 'winter', snow: 0.5, cover: 0.8 }
-  still('day.png', 960, 600, 1, { n: 74, at: 0.74, sky: spring })
-  still('card.png', 600, 315, 2, { n: 74, at: 0.55, sky: spring })
+  still('day.png', 960, 600, 1, { n: 72, at: 0.74, sky: spring })
+  still('card.png', 600, 315, 2, { n: 72, at: 0.55, sky: spring })
   still('night.png', 1200, 760, 1, { n: show.life.homes.length, at: 0.62, sky: winter, dusk: true })
   return dist
 }

@@ -8,7 +8,7 @@ const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v)), smooth = t =
 
 // ---- the acts: how many screens each is long, and what the town is like `t` of the way through it
 
-const SEASONS = ['spring', 'summer', 'autumn', 'winter'], WEEK = 74, DAY = 19, MONTH = 294
+const SEASONS = ['spring', 'summer', 'autumn', 'winter'], WEEK = 72, DAY = 18, MONTH = 292
 const sky = (from, to = from, part = 0, more) => ({ from, to, mix: part, rain: 0, snow: 0, cover: 0, wet: 0, ...more })
 const SPRING = sky('spring')
 function year(t) {

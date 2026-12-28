@@ -30,13 +30,14 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 const look = { season: 'calendar', weather: 'auto', ...JSON.parse(store.get('look') || '{}') };
 // Slow computers often have the system's animations off, which says little about a town. The user can say otherwise here.
 const moves = () => look.motion ?? !still.matches;
+const labels = [];
 let buffer = null, spent = 0, due = 0, stopped = false, waiting = 0;
 
 // The next frame is asked for once this one is on the screen, so a slow computer never has two to do. A hidden page never asks.
 function ask() {
   if (stopped) return;
   const dots = devicePixelRatio || 1;
-  worker.postMessage({ type: 'frame', pw: Math.max(1, Math.round(innerWidth * dots)), ph: Math.max(1, Math.round(innerHeight * dots)), reduce: !moves(), spent, buffer }, buffer ? [buffer] : []);
+  worker.postMessage({ type: 'frame', pw: Math.max(1, Math.round(innerWidth * dots)), ph: Math.max(1, Math.round(innerHeight * dots)), reduce: !moves(), dots: hidden ? 0 : dots, spent, buffer }, buffer ? [buffer] : []);
   buffer = null;
 }
 /// Shows what the user does at once, however long the next frame had time.
@@ -47,7 +48,7 @@ function hurry() {
   requestAnimationFrame(ask);
 }
 
-function draw({ w, h, scale, rate, cost, pixels }) {
+function draw({ w, h, scale, rate, cost, signs, pixels }) {
   const began = performance.now(), dots = devicePixelRatio || 1;
   if (view.width !== w || view.height !== h) { view.width = w; view.height = h; }
   // One pixel of the town is a whole number of the screen's, which the picture may overhang a little on every side.
@@ -56,6 +57,13 @@ function draw({ w, h, scale, rate, cost, pixels }) {
   view.style.left = Math.floor((Math.round(innerWidth * dots) - w * scale) / 2) / dots + 'px';
   view.style.top = Math.floor((Math.round(innerHeight * dots) - h * scale) / 2) / dots + 'px';
   context.putImageData(new ImageData(new Uint8ClampedArray(pixels), w, h), 0, 0);
+  // What is still to be done, over the gauges in the picture.
+  while (labels.length < signs.length) labels.push($('town').appendChild(element('span', { className: 'sign', ariaHidden: 'true' })));
+  labels.forEach((label, i) => {
+    const sign = signs[i]; label.hidden = !sign?.text; if (label.hidden) return;
+    if (label.textContent !== sign.text) label.textContent = sign.text;
+    label.style.transform = `translate(${view.offsetLeft + (sign.x + .5) * scale / dots}px, ${view.offsetTop + sign.y * scale / dots}px) translate(-50%, -100%)`;
+  });
   $('wait').hidden = true;
   buffer = pixels;
   spent = performance.now() - began;
@@ -122,19 +130,15 @@ $('journal-fold').onclick = () => { unfolded = !unfolded; store.set('journal', u
 
 function show() {
   if (!notes) return;
-  const { first, site, editing, chosen } = notes, plays = first === 'done' && !hidden;
+  const { first, sites, editing, chosen } = notes, plays = first === 'done' && !hidden;
   $('journal').hidden = $('tools').hidden = !plays;
   $('show').hidden = !hidden;
   if (hidden) $('settings').hidden = true;
 
   $('journal').classList.toggle('open', unfolded);
   $('journal-fold').setAttribute('aria-expanded', unfolded);
-  $('journal-brief').textContent = unfolded || !site ? '' : `${site.name} ${site.part}%`;
   $('time').textContent = time(notes.seconds);
   $('breaks').textContent = notes.breaks + '번';
-  $('site').textContent = site ? site.name + ' 짓는 중' : '다음 건물을 기다리고 있어요';
-  $('part').textContent = site ? site.part + '%' : '';
-  $('why').textContent = site ? [site.why, `이대로면 ${site.left}쯤 뒤에 완성돼요`].filter(Boolean).join('\n') : '';
   $('next').textContent = notes.next && `다음 집은 ${notes.next}`;
   $('built').textContent = notes.built + '채';
   $('buildings').textContent = notes.buildings + '채';
@@ -142,7 +146,7 @@ function show() {
   $('undetected').hidden = !detects || notes.detecting;
   $('news').textContent = notes.news;
   $('detect').checked = notes.detecting;
-  view.setAttribute('aria-label', `마을. 건물 ${notes.buildings}채 · 주민 ${notes.people}명` + (site ? ` · ${site.name} 짓는 중 ${site.part}%` : ''));
+  view.setAttribute('aria-label', `마을. 건물 ${notes.buildings}채 · 주민 ${notes.people}명` + (sites.length ? ' · 짓는 중 ' + sites.join(', ') : ''));
   $('undo-import').hidden = store.get('before') == null;
 
   $('panel').hidden = !editing || !plays;

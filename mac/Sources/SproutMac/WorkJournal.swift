@@ -47,20 +47,10 @@ struct WorkJournal: View {
                     Paper.dashes(filled: status.turn(of: habit))
                 }
                 if !status.next.isEmpty {
-                    remark("가장 많이 찬 줄이 다음 집을 정해요").padding(.top, 5)
+                    remark("한 채는 늘 굴뚝집, 나머지는 가장 많이 찬 줄이 정해요").padding(.top, 5)
                     (Text("다음 집 ") + Text(status.next).bold().foregroundColor(Paper.rust)).frame(height: 18)
                 }
                 Paper.rule.frame(height: 2).padding(.top, 3)
-                HStack(spacing: 5) {
-                    Paper.icon("cargo")
-                    if let site = status.site {
-                        Text("\(site.name) 짓는 중 ") + Text("\(Int(site.part * 100))%").bold().foregroundColor(Paper.rust)
-                    } else {
-                        Text("다음 건물을 기다리고 있어요")
-                    }
-                }
-                .frame(height: 22)
-                if let site = status.site { remark(site.why + (site.why.isEmpty ? "" : "\n") + "지금처럼 일하면 \(site.left)쯤 뒤에 완성돼요") }
                 if let last = status.last { remark("앞서 지은 \(last.name) – \(last.why)") }
                 Paper.dashes()
                 HStack(spacing: 5) {

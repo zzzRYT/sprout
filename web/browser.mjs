@@ -76,7 +76,7 @@ try {
   await run(count);
   await until(`${saved}.day?.habits.working >= 4`);
   assert.equal(await run(`${saved}.done`), 1);
-  await run(`(() => { const t = ${saved}; t.site.got = t.site.need - .05; t.stretch = 1500; localStorage.setItem('sprout.village', JSON.stringify(t)); })()`);
+  await run(`(() => { const t = ${saved}; t.sites[0].got = t.sites[0].need - .05; t.stretch = 1500; localStorage.setItem('sprout.village', JSON.stringify(t)); })()`);
   await call('POST', '/refresh', {});
   if (cdp) await someone(true);
   await until(`!document.getElementById('journal').hidden`);
@@ -98,6 +98,8 @@ try {
   const mine = await run(text('buildings'));
   await call('POST', '/refresh', {});
   await until(`${text('buildings')} === '${mine}' && ${colours} > 20`);
+  // What goes up says how much of what is still to be done.
+  await until(`[...document.querySelectorAll('.sign:not([hidden])')].some(sign => / 더$/.test(sign.textContent))`);
   await picture('town');
 
   // A second window takes over; the first one stops writing.

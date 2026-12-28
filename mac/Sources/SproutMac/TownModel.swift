@@ -94,7 +94,7 @@ final class TownModel: ObservableObject {
     }
 
     var summary: String {
-        "건물 \(status.homes + status.big)채 · 주민 \(status.people)명" + (status.site.map { " · \($0.name) 짓는 중 \(Int($0.part * 100))%" } ?? "")
+        "건물 \(status.homes + status.big)채 · 주민 \(status.people)명" + (status.sites.isEmpty ? "" : " · 짓는 중 " + status.sites.map { "\($0.name) \(Int($0.part * 100))% \($0.left)" }.joined(separator: ", "))
     }
 }
 

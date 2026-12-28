@@ -19,6 +19,8 @@ final class TownView: NSView {
     private let place: Place
     private var picture: TownPicture
     private let content = CALayer()
+    private var labels: [CATextLayer] = []
+    private static let letters = NSFont.systemFont(ofSize: 11, weight: .semibold)
     private var surfaces: [IOSurface] = []
     private var rest: AnyCancellable?
     private let frames = FrameClock()
@@ -335,7 +337,7 @@ final class TownView: NSView {
         let wasBaking = picture.baking
         let frame = picture.frame(screen.camera, width: fit.width, height: fit.height, at: presentation ?? wall, dusk: TownPicture.isDusk(wall),
                                   reduceMotion: reduceMotion, resting: town.resting, climate: town.scenery.climate(at: wall, over: town.village),
-                                  selected: screen.selected?.id, plan: screen.plan, budget: recordingClock == nil ? 0.012 : nil)
+                                  selected: screen.selected?.id, plan: screen.plan, signs: backing / Double(fit.scale), budget: recordingClock == nil ? 0.012 : nil)
         canvas = (fit.scale, fit.width, fit.height)
         let w = fit.width * fit.scale, h = fit.height * fit.scale
         CATransaction.begin()
@@ -343,11 +345,39 @@ final class TownView: NSView {
         content.contents = shared(frame) ?? Self.cgImage(frame)
         content.frame = CGRect(x: CGFloat((pw - w) / 2) / backing, y: CGFloat((ph - h) / 2) / backing,
                                width: CGFloat(w) / backing, height: CGFloat(h) / backing)
+        write(picture.signs, unit: CGFloat(fit.scale) / backing, backing: backing)
         CATransaction.commit()
         let summary = "마을 · " + town.summary
         if accessibilityLabel() != summary { setAccessibilityLabel(summary) }
         if !wasBaking { pace.add(CACurrentMediaTime() - began) }
         if frames.rate != 0 && frames.rate != frameRate { reschedule() }
+    }
+
+    /// What is still to be done, over the gauges in the picture. `unit` is the size of one of its pixels.
+    private func write(_ signs: [TownPicture.Sign], unit: CGFloat, backing: CGFloat) {
+        while labels.count < signs.count {
+            let label = CATextLayer()
+            label.font = Self.letters
+            label.fontSize = Self.letters.pointSize
+            label.alignmentMode = .center
+            label.foregroundColor = NSColor(red: 1, green: 0.95, blue: 0.8, alpha: 1).cgColor
+            label.backgroundColor = NSColor(red: 0.1, green: 0.08, blue: 0.14, alpha: 0.8).cgColor
+            label.cornerRadius = 3
+            content.addSublayer(label)
+            labels.append(label)
+        }
+        for (i, label) in labels.enumerated() {
+            label.isHidden = i >= signs.count
+            guard i < signs.count else { continue }
+            let sign = signs[i]
+            if label.string as? String != sign.text || label.contentsScale != backing {
+                label.string = sign.text
+                label.contentsScale = backing
+                label.bounds.size = CGSize(width: ceil((sign.text as NSString).size(withAttributes: [.font: Self.letters]).width) + 10, height: 15)
+            }
+            label.frame.origin = CGPoint(x: (((CGFloat(sign.x) + 0.5) * unit - label.bounds.width / 2) * backing).rounded() / backing,
+                                         y: content.bounds.height - CGFloat(sign.y) * unit)
+        }
     }
 
     /// The frame in memory shared with the graphics chip, which also turns its colours into the screen's own. Core Animation

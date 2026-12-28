@@ -854,12 +854,6 @@
         if (s.a < 1 && bayer(px, py) > s.a) continue;
         put(px, py, dx + dy > r * 0.45 ? s.c2 : s.c);
       }
-    } else if (s.type === 'gauge') {
-      const w = s.w, x0 = sx - (w >> 1), y0 = sy;
-      for (let x = -1; x <= w; x++) for (let y = -1; y <= 2; y++) {
-        const edge = x === -1 || x === w || y === -1 || y === 2;
-        put(x0 + x, y0 + y, edge ? C('ink', 0) : (x < Math.round(w * s.p) ? (y === 0 ? C('gold', 3) : C('gold', 2)) : C('ink', 2)), true);
-      }
     } else if (s.type === 'px') {
       put(sx, sy, s.col, s.ui);
     } else if (s.type === 'line') {

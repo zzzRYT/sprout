@@ -35,7 +35,7 @@
       }
     }
     const { items, blocks } = JSON.parse(life.save());
-    const homes = items.filter(it => !it.d.heart).slice(0, life.done).map((it, i) => {
+    const homes = items.filter(it => !it.d.heart && !life.select(it.id).building).map((it, i) => {
       const { name, story, sort } = life.select(it.id);
       return { ...it, name, why: story.split('\n')[0].replace(/\.$/, ''), house: !sort, roads: roads.get(it.id), ...when[i] };
     });

@@ -31,10 +31,10 @@ final class VillageTests: XCTestCase {
             _ = town.record([habit: amount], at: morning)
             let status = town.status(at: morning)
             XCTAssertEqual(status.today.amount(of: habit), amount, habit.rawValue)
-            XCTAssertGreaterThan(Double(status.done) + (status.site?.part ?? 0), 0, habit.rawValue)
+            XCTAssertGreaterThan(Double(status.done) + status.sites.reduce(0) { $0 + $1.part }, 0, habit.rawValue)
             XCTAssertFalse(town.leads(habit).isEmpty)
             // The rules call it by the same name, as the reason for the house that comes next or stands already.
-            XCTAssertTrue(([status.next, status.site?.why, status.last?.why].compactMap { $0 }).contains { $0.contains(habit.title) }, habit.rawValue)
+            XCTAssertTrue(([status.next, status.last?.why].compactMap { $0 } + status.sites.compactMap { town.building($0.id)?.story }).contains { $0.contains(habit.title) }, habit.rawValue)
         }
     }
 
@@ -156,7 +156,7 @@ final class VillageTests: XCTestCase {
         XCTAssertEqual([second.id, second.shot], [first.id, first.shot + 1])
         XCTAssertEqual(second.name, "창고")
         let again = try XCTUnwrap(Village(save: town.save))
-        while again.status(at: morning).site?.id == first.id { _ = again.record([.copying: 1], at: morning) }
+        while again.status(at: morning).sites.contains(where: { $0.id == first.id }) { _ = again.record([.copying: 1], at: morning) }
         XCTAssertFalse(again.settle(shot: first.shot, as: CaptureFeatures.blend(shot([.design: 1]))), "it is finished")
         XCTAssertEqual(again.building(first.id)?.name, "공방")
         for _ in 0..<2 { again.example() }
@@ -205,6 +205,19 @@ final class VillageTests: XCTestCase {
             XCTAssertEqual(here, ahead, "corner \(turn)")
             XCTAssertGreaterThan(Set(here).count, 5)
         }
+    }
+
+    func testWhatIsStillToBeDoneIsWrittenOverEveryBuildingGoingUp() throws {
+        let town = Village(key: Village.exampleKey), view = town.picture()
+        town.gift()
+        for _ in 0..<200 { _ = town.record([.working: 60, .typing: 20, .switching: 1], at: morning) }
+        _ = view.frame(Camera(), width: 900, height: 700, at: morning, dusk: false, reduceMotion: true)
+        XCTAssertEqual(view.signs, [])
+        _ = view.frame(Camera(), width: 900, height: 700, at: morning, dusk: false, reduceMotion: true, signs: 1)
+        let sites = town.status(at: morning).sites
+        XCTAssertEqual(sites.count, 3)
+        XCTAssertEqual(view.signs.map(\.text).sorted(), sites.map(\.left).sorted())
+        XCTAssertTrue(sites.allSatisfy { $0.left.hasSuffix(" 더") })
     }
 
     @MainActor
@@ -317,7 +330,7 @@ final class EditingTests: XCTestCase {
         XCTAssertTrue(view.screen.offers.isEmpty)
         view.screen.remove()
         XCTAssertNotNil(model.village.building(1))
-        let site = try XCTUnwrap(model.status.site?.id)
+        let site = try XCTUnwrap(model.status.sites.first?.id)
         view.screen.select(site)
         view.screen.remove()
         XCTAssertNotNil(view.screen.message)
