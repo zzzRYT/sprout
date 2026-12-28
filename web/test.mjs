@@ -15,8 +15,8 @@ const old = readFileSync(new URL('../mac/Tests/SproutTownTests/Fixtures/town-0.4
 function reached(habits) {
   const v = Village.open(null, { key: key(5) });
   for (let i = 0; i < 400; i++) v.record({ habits: Object.fromEntries(Object.entries(habits).map(([h, n]) => [h, n / 400])), now: 1e6 + i, day: 11 });
-  const { done, site } = v.state(11);
-  return done + site.part;
+  const { done, sites } = v.state(11);
+  return sites.reduce((sum, o) => sum + o.part, done);
 }
 
 test('a mixture of habits builds more than as much of any one', () => {
@@ -33,7 +33,7 @@ test('the habit that came together most decides the next house, and every buildi
   const work = (habits, times, guess) => { for (let i = 0; i < times; i++) said.push(...v.record({ habits, guess, now: 1e6 + i, day: 11 })); };
   // Half an ordinary day of copying is more than a quarter of one of typing, though typing took longer.
   work({ typing: 90, copying: 2 }, 10);
-  while (!said.some(n => n.why?.startsWith('복사'))) { const { next, turns } = v.state(11); assert.equal(turns.copying, 1); assert.ok(turns.typing < 1); assert.equal(next, '창고 · 복사 차례'); work({ copying: 1 }, 1); if (v.site.design.kind === 'store') work({ typing: 600 }, 8); }
+  while (!said.some(n => n.why?.startsWith('복사'))) { const { next, progress: { copying, typing } } = v.state(11); assert.ok(copying.now / copying.need > typing.now / typing.need); assert.equal(next, '창고 · 복사 차례'); work({ copying: 1 }, 1); if (v.sites.some(it => it.design.kind === 'store')) work({ typing: 600 }, 8); }
   const { id, text, why } = said.find(n => n.why?.startsWith('복사'));
   assert.equal(text, '창고 완성!');
   assert.match(why, /^복사 \d+번이 쌓여서 들어섰어요$/);
@@ -48,11 +48,44 @@ test('the habit that came together most decides the next house, and every buildi
 
   // Nothing is said of copies nobody saw.
   work(Village.usual(600), 40, true);
-  assert.doesNotMatch(v.state(11).last.why + v.select(v.state(11).last.id).story + v.state(11).site.why + v.state(11).next, /복사|붙여|타자|클릭|차례/);
+  assert.doesNotMatch(v.history()[0].story + v.sites.map(it => v.select(it.id).story) + v.state(11).next, /복사|붙여|타자|클릭|차례/);
 
-  // A town from before the reasons goes on without them.
-  const old = JSON.parse(v.save()); delete old.why; delete old.site.by;
-  const later = Village.open(JSON.stringify(old)); assert.match(later.select(id).story, /적어 두기 전/); assert.equal(later.state(11).last, null);
+  // A town from before the reasons goes on without them, and the one building that went up then is finished first.
+  const { sites: [site], ...old } = JSON.parse(v.save()); delete old.why; delete site.by;
+  const later = Village.open(JSON.stringify({ ...old, site })); assert.match(later.select(id).story, /적어 두기 전/); assert.ok(later.history().every((b, i, all) => b.day === undefined && (!i || b.id < all[i - 1].id)));
+  assert.deepEqual(later.state(11).sites.map(o => o.id), [site.id]); assert.equal(JSON.parse(later.save()).site, undefined);
+  // A version that built one at a time leaves the three alone and goes on with its own.
+  assert.deepEqual(Village.open(JSON.stringify({ ...old, sites: [{ ...site, id: 1 }], site })).state(11).sites.map(o => o.id), [site.id]);
+});
+
+test('what a habit still needs is told before it decides on a building', () => {
+  const v = Village.open(null, { key: key(7) }), { usual, HABITS, NAMES } = Village, told = []; v.gift();
+  for (let i = 1; i < 3000; i++) {
+    const before = v.state(0).progress, sites = new Set(v.sites.map(it => it.id));
+    for (const h of NAMES) assert.ok(before[h].now >= 0 && before[h].now <= before[h].need + 1e-6, h);
+    v.record({ habits: usual(60), now: i * 60 + Math.floor(i / 90) * 600, day: 0 });
+    const after = v.state(0).progress;
+    // A place for something large may go to any of them.
+    for (const it of v.sites) if (!sites.has(it.id) && it.design.sort === 'house' && i > 600) { const h = NAMES.find(h => after[h].now < before[h].now); told.push((before[h].now + (usual(60)[h] || 1)) / before[h].need); }
+  }
+  assert.ok(told.length > 20 && told.filter(part => part > .85).length > told.length * .85, told.map(x => x.toFixed(2)).join());
+});
+
+test('three buildings go up side by side, and whatever is done most, one of them is a cottage', () => {
+  const v = Village.open(null, { key: key(6) }), built = {}; v.gift();
+  const cottage = it => it.design.sort === 'house' && it.design.kind === 'cottage';
+  // Somebody who changes windows all the time.
+  for (let i = 1; i < 2000; i++) {
+    const done = v.record({ habits: { working: 60, clicking: 11, typing: 14, scrolling: 9, switching: 1.6, copying: .14 }, now: i * 60, day: 0 }).filter(n => n.id);
+    if (done.length) assert.deepEqual([v.history()[0].id, v.history()[0].day, v.history().length], [done.at(-1).id, 0, v.done]);
+    assert.equal(v.sites.length, 3); assert.equal(v.sites.filter(cottage).length > 0, true, `minute ${i}`);
+    for (const { id, part } of v.state(0).sites) { assert.ok(part >= 0 && part < 1); assert.match(v.select(id).story, /지금처럼 일하면 \d+(분|시간.*)쯤 뒤에 완성돼요\.$/); }
+  }
+  for (const it of v.town.items.values()) if (it.design.sort === 'house') built[it.design.kind] = (built[it.design.kind] || 0) + 1;
+  const { cottage: most, ...rest } = built; assert.ok(most > Math.max(...Object.values(rest)), JSON.stringify(built));
+  // None of them can be torn down.
+  for (const it of v.sites) assert.equal(v.remove(it.id), false);
+  assert.throws(() => Village.open(JSON.stringify({ ...JSON.parse(v.save()), sites: Array(4).fill({ id: 2, got: 1, need: 9, mix: {} }) })), /sites/);
 });
 
 test('hills and flower beds change with the ground around them', () => {
@@ -178,6 +211,23 @@ test('a picture that was moved, zoomed and built on is the picture drawn anew', 
   for (const [w, h, cam] of [[420, 260, { q: 0, x: 21, y: -13 }], [300, 200, { q: 0, x: 21, y: -13 }], [420, 260, { q: 0, x: -40, y: 6 }], [420, 260, { q: 3, x: -40, y: 6 }]]) same(w, h, cam);
   v.example();
   same(420, 260, { q: 3, x: -40, y: 6 });
+});
+
+test('a gauge fills over every building going up, and says what is still to be done', () => {
+  const v = Village.open(null, { key: key(6) }); v.gift();
+  for (let i = 1; i < 700; i++) v.record({ habits: { working: 60, switching: 1.6, typing: 14 }, now: i * 60, day: 0 });
+  const view = Sprout.View(v), frame = signs => { view.frame({ w: 700, h: 460, cam: { q: 1, x: 0, y: 0 }, now: 1e6, dusk: false, reduce: true, busy: true, climate: null, ripe: 0, budget: 0, signs }); return view.signs; };
+  assert.deepEqual(frame(0), []);
+  for (const signs of [.5, 1]) {
+    const all = frame(signs); assert.deepEqual(all.map(s => s.text).sort(), v.state(0).sites.map(o => o.left).sort());
+    for (const { text } of all) assert.match(text, /^(업무 시간|화면 전환|타자) (\d+번|\d+분|\d+시간( \d+분)?) 더$/);
+    for (const a of all) for (const b of all) assert.ok(a === b || Math.abs(a.x - b.x) >= 100 * signs || Math.abs(a.y - b.y) >= 16 * signs + 4, 'the words are clear of one another');
+  }
+  // It counts down with the work, and what is done has none.
+  const minutes = text => { const [, h, m] = /(?:(\d+)시간)? ?(?:(\d+)분)? 더$/.exec(text); return (h || 0) * 60 + +(m || 0); };
+  const of = () => v.state(0).sites.find(o => o.left.startsWith('업무 시간')), { id, left } = of(); let now = 700 * 60, last = minutes(left);
+  while (v.state(0).sites.some(o => o.id === id)) { const at = minutes(v.left(id)); assert.ok(at <= last + 1, `${at} after ${last}`); last = at; v.record({ habits: { working: 60, switching: 1.6, typing: 14 }, now: now += 60, day: 0 }); }
+  assert.ok(last <= 2, `done with ${last} minutes to go`); assert.equal(v.left(id), '');
 });
 
 test('a file the rules could stumble over is refused', () => {

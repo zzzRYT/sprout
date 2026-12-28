@@ -11,7 +11,7 @@ node web/build.mjs   # web/dist/sprout.html (약 380 KB)
 `sprout.html`을 두 번 누르면 열린다. Node 22가 없으면 PR의 CI 결과에서 `sprout-windows-latest`나 `sprout-ubuntu-latest`를 받으면 그 안에 들어 있다.
 
 - **창 하나로 쓰기**: 주소창 없이 열려면 `msedge --app=file:///C:/.../sprout.html`(Windows)이나 `google-chrome --app=file:///home/.../sprout.html`(Linux)로 연다.
-- **배경화면으로 쓰기**: HTML 파일을 배경으로 까는 앱에 이 파일을 고른다. Windows는 [Lively Wallpaper](https://github.com/rocksdanister/lively), Linux는 [Hidamari](https://github.com/jeffshee/hidamari)가 웹 페이지 배경을 지원한다고 안내한다. 「화면만 보기」(H 키)를 누르면 마을만 남는다. 이 앱들과 함께 쓰는 것은 아직 확인하지 않았다.
+- **배경화면으로 쓰기**: HTML 파일을 배경으로 까는 앱에 이 파일을 고른다. Windows는 [Lively Wallpaper](https://github.com/rocksdanister/lively), Linux는 [Hidamari](https://github.com/jeffshee/hidamari)가 웹 페이지 배경을 지원한다고 안내한다. 「화면만 보기」(H 키)를 누르면 게이지도 사라지고 마을만 남는다. 이 앱들과 함께 쓰는 것은 아직 확인하지 않았다.
 
 최근 버전의 Edge, Chrome, Firefox에서 열린다. Linux에는 한글 글꼴(예: `fonts-noto-cjk`)이 있어야 글자가 보인다.
 
@@ -40,9 +40,9 @@ Mac의 마을은 `~/Library/Application Support/Sprout/village.json`을 복사�
 | 확대 · 축소 | 휠, `+` · `-` |
 | 좌우로 돌려 보기 | ↺ · ↻, `[` · `]` |
 | 마을 전체 보기 | 「전체」, `0` |
-| 왜 지어졌는지 보기 | 건물에 포인터를 올리거나 「편집」에서 고르기. 지금 짓는 건물은 작업 일지에 보인다 |
+| 왜 지어졌는지 보기 | 건물에 포인터를 올리거나 「편집」에서 고르기. 짓는 중인 건물은 위에 게이지와 남은 시간이 보인다 |
 | 건물 옮기기 · 돌리기 · 허물기 · 다른 모습 | 「편집」을 누르고 건물을 고른다. 최근 것부터 되돌릴 수 있다 |
-| 메뉴 숨기기 | 「화면만 보기」, `H` |
+| 메뉴와 게이지 숨기기 | 「화면만 보기」, `H` |
 
 ## 고칠 때
 

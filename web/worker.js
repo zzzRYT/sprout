@@ -51,8 +51,8 @@
     toldAt = performance.now();
     const at = wall(), state = town.state(day(at));
     const notes = {
-      first: !state.done && !state.site ? 'none' : at < building ? 'building' : 'done', news, detecting: !!detector, buildings: state.homes + state.big, people: state.people,
-      site: state.site && { name: state.site.name, part: Math.floor(state.site.part * 100), left: state.site.left, why: state.site.why }, next: state.next, seconds: state.today.habits.working || 0, breaks: state.today.habits.resting || 0,
+      first: !state.done && !state.sites.length ? 'none' : at < building ? 'building' : 'done', news, detecting: !!detector, buildings: state.homes + state.big, people: state.people,
+      sites: state.sites.map(o => `${o.name} ${Math.floor(o.part * 100)}% ${o.left}`), next: state.next, seconds: state.today.habits.working || 0, breaks: state.today.habits.resting || 0,
       built: state.today.built, editing, chosen, message, undo: state.undo > 0,
     };
     const text = JSON.stringify(notes);
@@ -194,14 +194,14 @@
     over({ x, y }) { const id = view.pick(x, y), it = id ? town.select(id) : null; self.postMessage({ type: 'pointed', name: it ? it.name : '', story: it ? it.story : '', chosen: !!it && !!chosen && it.id === chosen.id }); },
 
     /// `spent` is what the page took to show the last frame. The buffer comes back to be filled again.
-    frame({ pw, ph, reduce, spent, buffer }) {
+    frame({ pw, ph, reduce, dots, spent, buffer }) {
       const began = performance.now(), now = wall(), baking = view.baking;
       screen = { pw, ph };
       const { w, h } = fit(), length = w * h;
       // The sky turns over hours; every five seconds is plenty.
       if (!sky || Math.abs(now - sky.at) > 5) sky = { at: now, climate: Sky.climate(town.key, now, look), ripe: town.state(day(now)).today.ripe };
       const resting = !present();
-      const picture = view.frame({ w, h, cam, now, dusk: Sky.isDusk(now), reduce, resting, busy: !resting, climate: sky.climate, ripe: sky.ripe, select: chosen ? chosen.id : 0, plan, budget: 12 });
+      const picture = view.frame({ w, h, cam, now, dusk: Sky.isDusk(now), reduce, resting, busy: !resting, climate: sky.climate, ripe: sky.ripe, select: chosen ? chosen.id : 0, plan, signs: dots / scale, budget: 12 });
       const pixels = buffer && buffer.byteLength === length * 4 ? new Uint32Array(buffer) : new Uint32Array(length);
       for (let i = 0; i < length; i++) pixels[i] = palette[picture[i]];
       tell();
@@ -209,7 +209,7 @@
       if (!baking) pace(performance.now() - began + spent);
       // A picture that is being moved or drawn, or a building going up, runs smoothly. Nobody in the town at rest is faster than about fifteen of its pixels a second.
       const rate = view.baking || now - touched < 0.5 ? 60 : reduce ? 1 : Math.min(view.rising ? 60 : 20, limit);
-      self.postMessage({ type: 'frame', w, h, scale, rate, cost: cost * 1000, pixels: pixels.buffer }, [pixels.buffer]);
+      self.postMessage({ type: 'frame', w, h, scale, rate, cost: cost * 1000, signs: view.signs, pixels: pixels.buffer }, [pixels.buffer]);
     },
   };
   self.onmessage = ({ data }) => on[data.type](data);

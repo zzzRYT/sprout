@@ -4,7 +4,6 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var tab = 0
 
     var body: some View {
         VStack(spacing: 12) {
@@ -23,10 +22,11 @@ struct ContentView: View {
                     Text("창을 닫아도 계속 실행돼요. Sprout을 다시 열면 이 창이 나타나요.")
                 }
                 .font(.callout).foregroundStyle(.secondary)
-                TabView(selection: $tab) {
-                    TownTab(town: model.mine, isDemo: false).tabItem { Text("내 마을") }.tag(0)
-                    TownTab(town: model.demo, isDemo: true).tabItem { Text("예시 마을") }.tag(1)
-                    CaptureTab(capture: model.capture, history: model.capture.history).tabItem { Text("캡처") }.tag(2)
+                TabView(selection: $model.tab) {
+                    TownTab(town: model.mine, isDemo: false).tabItem { Text("내 마을") }.tag(AppModel.Tab.mine)
+                    BuiltTab(town: model.mine).tabItem { Text("지은 건물") }.tag(AppModel.Tab.built)
+                    TownTab(town: model.demo, isDemo: true).tabItem { Text("예시 마을") }.tag(AppModel.Tab.demo)
+                    CaptureTab(capture: model.capture, history: model.capture.history).tabItem { Text("캡처") }.tag(AppModel.Tab.capture)
                 }
             }
         }
@@ -96,6 +96,60 @@ struct TownTab: View {
                     if let result { Text(result).foregroundStyle(.secondary) }
                 }
             }
+        }
+    }
+}
+
+/// Everything that was built in a town and why, the latest day first.
+struct BuiltTab: View {
+    @ObservedObject var town: TownModel
+    @State private var days: [(day: Int?, built: [Village.Built])] = []
+
+    static func title(_ day: Int?, today: Int) -> String {
+        guard let day else { return "날짜를 적어 두기 전" }
+        if day >= today - 1 { return day == today - 1 ? "어제" : "오늘" }
+        let words = DateFormatter()
+        words.locale = Locale(identifier: "ko_KR")
+        words.timeZone = TimeZone(identifier: "UTC")
+        words.dateFormat = "yyyy년 M월 d일 EEEE"
+        return words.string(from: Date(timeIntervalSince1970: Double(day) * 86400))
+    }
+
+    var body: some View {
+        List {
+            ForEach(days, id: \.day) { day, built in
+                Section("\(Self.title(day, today: Village.day(Date()))) · \(built.count)채") {
+                    ForEach(built) { BuiltRow(village: town.village, built: $0) }
+                }
+            }
+        }
+        .overlay { if days.isEmpty { Text("아직 지은 건물이 없어요").foregroundStyle(.secondary) } }
+        // Again when one is finished, torn down or given another look, not with every count.
+        .task(id: [town.status.done, town.status.homes + town.status.big, town.status.undo]) {
+            days = Dictionary(grouping: town.village.history(), by: \.day).map { ($0.key, $0.value) }.sorted { $0.day ?? -1 > $1.day ?? -1 }
+        }
+    }
+}
+
+private struct BuiltRow: View {
+    let village: Village
+    let built: Village.Built
+    @State private var picture: CGImage?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Group { if let picture { Image(decorative: picture, scale: 1).resizable().interpolation(.none).aspectRatio(contentMode: .fit) } }
+                .frame(width: 84, height: 64)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(built.name).font(.headline)
+                Text(built.story).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        // A picture takes a frame or two to draw, so rows that only pass by get none.
+        .task(id: built) {
+            guard (try? await Task.sleep(for: .milliseconds(150))) != nil else { return }
+            picture = village.sample(built.id).flatMap(TownView.cgImage)
         }
     }
 }

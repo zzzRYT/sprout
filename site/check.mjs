@@ -57,6 +57,10 @@ test('움직이는 마을은 한 채씩, 많이 밀리면 한꺼번에 따라잡
   for (let i = 0; i < 40; i++) now = show.frame({ ...scene, n: 150 })
   assert.equal(now.n, 150)
 })
+test('페이지가 아는 한 달은 마을의 한 달과 같다', () => {
+  const { homes } = open().life, [, week, day, month] = readFileSync(new URL('page.js', import.meta.url), 'utf8').match(/WEEK = (\d+), DAY = (\d+), MONTH = (\d+)/).map(Number)
+  assert.deepEqual([7, 1, 30].map(d => homes.filter(home => home.day <= d).length), [week, day, month])
+})
 test('겨울밤에 눈은 빛나지 않는다', () => {
   const self = {}, show = open(self), sky = { from: 'winter', to: 'winter', mix: 0, rain: 0, wet: 0, snow: 0, cover: 0.8 }
   const picture = Buffer.from(show.frame({ w: 1200, h: 760, reduce: true, n: show.life.homes.length, sky, dusk: true }).picture)

@@ -31,10 +31,10 @@ final class VillageTests: XCTestCase {
             _ = town.record([habit: amount], at: morning)
             let status = town.status(at: morning)
             XCTAssertEqual(status.today.amount(of: habit), amount, habit.rawValue)
-            XCTAssertGreaterThan(Double(status.done) + (status.site?.part ?? 0), 0, habit.rawValue)
+            XCTAssertGreaterThan(Double(status.done) + status.sites.reduce(0) { $0 + $1.part }, 0, habit.rawValue)
             XCTAssertFalse(town.leads(habit).isEmpty)
             // The rules call it by the same name, as the reason for the house that comes next or stands already.
-            XCTAssertTrue(([status.next, status.site?.why, status.last?.why].compactMap { $0 }).contains { $0.contains(habit.title) }, habit.rawValue)
+            XCTAssertTrue(([status.next] + town.history().map(\.story) + status.sites.compactMap { town.building($0.id)?.story }).contains { $0.contains(habit.title) }, habit.rawValue)
         }
     }
 
@@ -43,11 +43,15 @@ final class VillageTests: XCTestCase {
         town.gift()
         var news = [Village.News]()
         while news.isEmpty { news = town.record([.typing: 60], at: morning) }
-        XCTAssertEqual(town.status(at: morning).turn(of: .copying), 0)
-        let id = try XCTUnwrap(news[0].id), last = try XCTUnwrap(town.status(at: morning).last), story = try XCTUnwrap(town.building(id)?.story)
-        XCTAssertEqual([last.id, news[0].why == last.why ? id : 0], [id, id])
-        XCTAssertTrue(story.hasPrefix(last.why) && story.contains("타자"), story)
-        XCTAssertEqual(try XCTUnwrap(Village(save: town.save)).building(id)?.story, story)
+        let copying = town.status(at: morning).progress(of: .copying)
+        XCTAssertTrue(copying.now == 0 && copying.need > 0)
+        let id = try XCTUnwrap(news[0].id), story = try XCTUnwrap(town.building(id)?.story)
+        XCTAssertTrue(story.hasPrefix(try XCTUnwrap(news[0].why)) && story.contains("타자"), story)
+        // The page of what was built begins with it; the present came before the days were counted.
+        let history = town.history()
+        XCTAssertEqual(history.map(\.day), [Village.day(morning), nil])
+        XCTAssertEqual([history[0].id, history[0].story == story ? id : 0], [id, id])
+        XCTAssertEqual(try XCTUnwrap(Village(save: town.save)).history(), history)
     }
 
     func testMidnightResetsOnlyTheDayAndABreakIsNoticed() {
@@ -156,7 +160,7 @@ final class VillageTests: XCTestCase {
         XCTAssertEqual([second.id, second.shot], [first.id, first.shot + 1])
         XCTAssertEqual(second.name, "창고")
         let again = try XCTUnwrap(Village(save: town.save))
-        while again.status(at: morning).site?.id == first.id { _ = again.record([.copying: 1], at: morning) }
+        while again.status(at: morning).sites.contains(where: { $0.id == first.id }) { _ = again.record([.copying: 1], at: morning) }
         XCTAssertFalse(again.settle(shot: first.shot, as: CaptureFeatures.blend(shot([.design: 1]))), "it is finished")
         XCTAssertEqual(again.building(first.id)?.name, "공방")
         for _ in 0..<2 { again.example() }
@@ -205,6 +209,19 @@ final class VillageTests: XCTestCase {
             XCTAssertEqual(here, ahead, "corner \(turn)")
             XCTAssertGreaterThan(Set(here).count, 5)
         }
+    }
+
+    func testWhatIsStillToBeDoneIsWrittenOverEveryBuildingGoingUp() throws {
+        let town = Village(key: Village.exampleKey), view = town.picture()
+        town.gift()
+        for _ in 0..<200 { _ = town.record([.working: 60, .typing: 20, .switching: 1], at: morning) }
+        _ = view.frame(Camera(), width: 900, height: 700, at: morning, dusk: false, reduceMotion: true)
+        XCTAssertEqual(view.signs, [])
+        _ = view.frame(Camera(), width: 900, height: 700, at: morning, dusk: false, reduceMotion: true, signs: 1)
+        let sites = town.status(at: morning).sites
+        XCTAssertEqual(sites.count, 3)
+        XCTAssertEqual(view.signs.map(\.text).sorted(), sites.map(\.left).sorted())
+        XCTAssertTrue(sites.allSatisfy { $0.left.hasSuffix(" 더") })
     }
 
     @MainActor
@@ -317,7 +334,7 @@ final class EditingTests: XCTestCase {
         XCTAssertTrue(view.screen.offers.isEmpty)
         view.screen.remove()
         XCTAssertNotNil(model.village.building(1))
-        let site = try XCTUnwrap(model.status.site?.id)
+        let site = try XCTUnwrap(model.status.sites.first?.id)
         view.screen.select(site)
         view.screen.remove()
         XCTAssertNotNil(view.screen.message)

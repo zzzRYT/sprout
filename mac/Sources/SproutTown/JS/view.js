@@ -318,10 +318,29 @@
       if (climate) { if (gliding) p.rr.eaves = []; else if (climate.rain > .04) p.eaves ||= p.rr.eaves = W.eaves(p.rr); W.paint(sc, p.rr, buf, climate, t, o.reduce); }
       if (o.select) outline(p, buf, o.select);
       if (o.plan) ground(p, buf, o.plan, o.plan.free ? 'glow' : 'red', true);
+      signs(p, o, buf);
       if (p.log !== p.known) { p.known = p.log; top = newest(village.town); }
       V.width = sc.w; V.height = sc.h; V.baking = !!next || p.todo.length > 0 || p.band !== null; V.rising = rising;
       return buf;
     };
+    /* A gauge over every building going up, clear of one another. What is still to be done goes above it in `V.signs`, for whoever
+     * shows the picture to write in real letters: `o.signs` is how many of its pixels a point of text takes, without it there are none. */
+    function signs(p, o, buf) {
+      V.signs = []; if (!o.signs) return;
+      const { sc } = p, wide = Math.max(26, Math.round(60 * o.signs)), apart = Math.max(wide, 100 * o.signs) + 2, tall = Math.ceil(16 * o.signs) + 5, all = [];
+      for (const { site, it, shown, pieces } of p.bodies.values()) if (site) {
+        const [u, v] = quarter(it.X + it.W / 2, it.Y + it.D / 2, p.q), x = Math.round(2 * (u - v) + sc.ox), y = Math.round(u + v + sc.oy); if (x < 0 || y < 0 || x >= sc.w || y >= sc.h) continue;
+        if (site.part !== it.part) { site.part = it.part; site.left = village.left(it.id); }
+        all.push({ x, y: Math.max(tall, y - Math.ceil(site.top ??= around(pieces)[5]) - 6), text: site.left, shown });
+      }
+      for (const a of all.sort((a, b) => b.y - a.y)) {
+        const foot = a.y + 6; for (let b; (b = V.signs.find(b => Math.abs(a.x - b.x) < apart && Math.abs(a.y - b.y) < tall));) a.y = b.y - tall;
+        const x0 = a.x - (wide >> 1); V.signs.push({ x: a.x, y: a.y, text: a.text });
+        if (a.y + 6 < foot) for (let y = a.y + 4; y < Math.min(foot, sc.h); y++) if (y >= 0) buf[y * sc.w + a.x] = C('ink', 0); // moved up, it still points at its own
+        for (let y = 0; y < 4; y++) for (let x = -1; x <= wide; x++) if (x0 + x >= 0 && x0 + x < sc.w && a.y + y >= 0 && a.y + y < sc.h)
+          buf[(a.y + y) * sc.w + x0 + x] = x < 0 || x === wide || y % 3 === 0 ? C('ink', 0) : x < Math.round(wide * a.shown) ? C('gold', y === 1 ? 3 : 2) : C('ink', 2);
+      }
+    }
     // Ripples on the lakes, and by night a fire here and there behind the windows.
     function glitter(p, buf, t) {
       const { sc, rr } = p, frozen = sc.climate && sc.climate.cover >= .45;
