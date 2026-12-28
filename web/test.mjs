@@ -179,7 +179,7 @@ test('people go home little by little when nobody is there, then the lights go o
       let seen, was = {}; for (const end = now + seconds; now < end;) { now += .1; seen = look(resting); for (const id in about) if (about[id].length === 1 && was[id]?.length === 1) assert.ok(Math.hypot(about[id][0][0] - was[id][0][0], about[id][0][1] - was[id][0][1]) < 1.5, 'nobody jumps'); was = about; }
       return seen;
     };
-    const busy = pass(5, false), soon = pass(40, true), gone = pass(80, true), early = pass(12, false), back = pass(80, false);
+    const busy = pass(5, false), soon = pass(40, true); assert.equal(view.asleep, false); const gone = pass(80, true); assert.equal(view.asleep, true); const early = pass(12, false), back = pass(80, false); assert.equal(view.asleep, false);
     assert.ok(busy.people > 25 && soon.people < busy.people && soon.people > 0, 'one after the other'); assert.equal(gone.people, 0);
     assert.ok(soon.lit > busy.lit * .7 && gone.lit < busy.lit / 3, 'the lights go out last'); assert.ok(early.lit > gone.lit && early.people === 0, 'and come on first'); assert.ok(back.people > busy.people * .7 && back.lit > busy.lit * .9);
     // The display slept meanwhile, and nothing was drawn.
@@ -211,6 +211,14 @@ test('a picture that was moved, zoomed and built on is the picture drawn anew', 
   for (const [w, h, cam] of [[420, 260, { q: 0, x: 21, y: -13 }], [300, 200, { q: 0, x: 21, y: -13 }], [420, 260, { q: 0, x: -40, y: 6 }], [420, 260, { q: 3, x: -40, y: 6 }]]) same(w, h, cam);
   v.example();
   same(420, 260, { q: 3, x: -40, y: 6 });
+  // Walls that go up a little, and fields that ripen in strips.
+  const cam = { q: 3, x: 0, y: 0 }, near = () => same(700, 460, cam), going = () => v.state(11).sites.map(o => o.id).join(), ids = going();
+  still.now++; frame(700, 460, cam); still.now--; // no more sparkle over what was just finished
+  for (let i = 0; i < 12; i++) { v.record({ habits: { working: 60, typing: 30 }, now: 1e6 + i * 60, day: 11 }); near(); }
+  assert.equal(going(), ids);
+  cam.x = -40; cam.y = 6; near();
+  Object.assign(still, { reduce: false, budget: 1, ripe: .9, now: 1e6 + 1 }); let strips = 0; do { frame(700, 460, cam); strips++; } while (view.baking);
+  assert.ok(strips > 4); Object.assign(still, { reduce: true, budget: 0, now: 1e6 }); near();
 });
 
 test('a gauge fills over every building going up, and says what is still to be done', () => {

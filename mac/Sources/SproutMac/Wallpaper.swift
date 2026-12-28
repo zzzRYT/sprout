@@ -166,7 +166,7 @@ final class WallpaperController {
         let now = Date()
         let frame = town.picture().frame(camera, width: fit.width, height: fit.height, at: now, dusk: TownPicture.isDusk(now), reduceMotion: true,
                                          resting: resting, climate: scenery.climate(at: now, over: town))
-        guard let small = TownView.cgImage(frame),
+        guard let small = TownView.cgImage(frame.image),
               let ctx = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
         else { throw CocoaError(.fileWriteUnknown) }

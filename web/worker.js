@@ -208,7 +208,7 @@
       if (now - touched > 0.5) { const text = JSON.stringify(cam); if (text !== kept) { kept = text; self.postMessage({ type: 'save', name: 'camera', text }); } }
       if (!baking) pace(performance.now() - began + spent);
       // A picture that is being moved or drawn, or a building going up, runs smoothly. Nobody in the town at rest is faster than about fifteen of its pixels a second.
-      const rate = view.baking || now - touched < 0.5 ? 60 : reduce ? 1 : Math.min(view.rising ? 60 : 20, limit);
+      const rate = view.baking || now - touched < 0.5 ? 60 : reduce ? 1 : Math.min(view.rising ? 60 : view.asleep ? 10 : 20, limit);
       self.postMessage({ type: 'frame', w, h, scale, rate, cost: cost * 1000, signs: view.signs, pixels: pixels.buffer }, [pixels.buffer]);
     },
   };

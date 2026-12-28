@@ -143,7 +143,7 @@
       shadows(p.sc, p.shades, r);
       p.rr = P.render(p.sc, { rr: p.rr, region: r });
       // An outline looks one pixel past the edge, and a puddle shows what stands up to 25 pixels above it.
-      P.post(p.sc, p.rr, { region: [r[0] - 1, r[1] - 1, r[2] + 1, r[3] + (p.sc.climate && p.sc.climate.wet ? 26 : 1)], sprites: false }); p.water = p.eaves = null;
+      P.post(p.sc, p.rr, { region: [r[0] - 1, r[1] - 1, r[2] + 1, r[3] + (p.sc.climate && p.sc.climate.wet ? 26 : 1)], sprites: false }); p.water = p.eaves = null; p.stale = true;
     }
     function bake(p, until) { while (p.todo.length) { draw(p, p.todo.pop()); if (Date.now() >= until) break; } }
     function want(p, rects) {
@@ -306,21 +306,23 @@
       for (const b of p.bodies.values()) if (b.site) { raise(p, b, t, step, o, sc.sprites); rising ||= !!b.site && (b.shown < b.it.part || t - Math.max(...b.site.born) < DUST); } else if (b.done) { sparkle(p, b, t, sc.sprites); rising = true; }
       if (!p.loose) furnish(p);
       if (!next) bake(p, until);
-      if (p.band !== null) { const tall = until === Infinity || o.reduce ? sc.h : Math.ceil(sc.h / 16), y = p.band; P.post(sc, p.rr, { region: [0, y, sc.w, y + tall], sprites: false }); p.band = y + tall < sc.h ? y + tall : null; }
+      if (p.band !== null) { const tall = until === Infinity || o.reduce ? sc.h : Math.ceil(sc.h / 16), y = p.band; P.post(sc, p.rr, { region: [0, y, sc.w, y + tall], sprites: false }); p.stale = true; p.band = y + tall < sc.h ? y + tall : null; }
       // While the picture moves its trees and lamps are drawn one by one; once it rests, as one list of pixels.
-      const list = standing(p, o), near = s => inSight(sc, s, 60, 4, 130), gliding = t - p.moved < .3 && !o.reduce; if (!gliding) p.still ||= P.fixedPixels(sc, p.rr, list.filter(near)); else for (const s of list) if (near(s)) sc.sprites.push(s);
+      const list = standing(p, o), near = s => inSight(sc, s, 60, 4, 130), gliding = t - p.moved < .3 && !o.reduce; if (!gliding) { if (!p.still) { p.still = P.fixedPixels(sc, p.rr, list.filter(near)); p.stale = true; } } else for (const s of list) if (near(s)) sc.sprites.push(s);
       for (const s of p.movers) if (inSight(sc, s, 30, 20, 60)) live(sc.sprites, s, o.reduce ? 3 : t, o.dusk);
       mingle(p, t, step, o, sc.sprites); stroll(p, step, o, sc.sprites); sc.sprites.sort(byDepth);
-      const buf = out && out.length === sc.w * sc.h ? out : out = new Uint8Array(sc.w * sc.h); buf.set(p.rr.final);
+      const buf = out && out.length === sc.w * sc.h ? out : out = new Uint8Array(sc.w * sc.h); // `quiet` is the picture with everything on it that stands still.
+      if (!gliding && p.stale) { if (p.quiet?.length !== buf.length) p.quiet = new Uint8Array(buf.length); p.quiet.set(p.rr.final); P.paintFixed(p.still, p.rr, p.quiet); p.stale = false; }
+      const under = gliding ? p.rr.final : p.quiet; buf.set(under);
       if (!o.reduce && !gliding) glitter(p, buf, t);
-      if (o.dusk && wake < .75) for (const i of p.rr.windows) { const pc = p.rr.pcs[p.rr.pid[i]]; if (pc && dark(pc.home)) buf[i] = C('ink', 1); }
-      if (!gliding) P.paintFixed(p.still, p.rr, buf); P.overlay(sc, p.rr, buf, gliding ? null : p.still.foot);
+      if (o.dusk && wake < .75) for (const i of p.rr.windows) { const pc = p.rr.pcs[p.rr.pid[i]]; if (pc && dark(pc.home) && under[i] === p.rr.final[i]) buf[i] = C('ink', 1); }
+      P.overlay(sc, p.rr, buf, gliding ? null : p.still.foot);
       if (climate) { if (gliding) p.rr.eaves = []; else if (climate.rain > .04) p.eaves ||= p.rr.eaves = W.eaves(p.rr); W.paint(sc, p.rr, buf, climate, t, o.reduce); }
       if (o.select) outline(p, buf, o.select);
       if (o.plan) ground(p, buf, o.plan, o.plan.free ? 'glow' : 'red', true);
       signs(p, o, buf);
       if (p.log !== p.known) { p.known = p.log; top = newest(village.town); }
-      V.width = sc.w; V.height = sc.h; V.baking = !!next || p.todo.length > 0 || p.band !== null; V.rising = rising;
+      V.width = sc.w; V.height = sc.h; V.baking = !!next || p.todo.length > 0 || p.band !== null; V.rising = rising; V.asleep = wake === 0;
       return buf;
     };
     /* A gauge over every building going up, clear of one another. What is still to be done goes above it in `V.signs`, for whoever
@@ -341,15 +343,15 @@
           buf[(a.y + y) * sc.w + x0 + x] = x < 0 || x === wide || y % 3 === 0 ? C('ink', 0) : x < Math.round(wide * a.shown) ? C('gold', y === 1 ? 3 : 2) : C('ink', 2);
       }
     }
-    // Ripples on the lakes, and by night a fire here and there behind the windows.
+    // Ripples on the lakes, and by night a fire here and there behind the windows, but not over what stands in front of them.
     function glitter(p, buf, t) {
-      const { sc, rr } = p, frozen = sc.climate && sc.climate.cover >= .45;
+      const { sc, rr } = p, open = i => p.quiet[i] === rr.final[i], frozen = sc.climate && sc.climate.cover >= .45;
       if (!p.water) { p.water = []; for (let i = 0; i < rr.out.length; i++) if (rr.cls[i] === 1 && WATER[rr.out[i]]) p.water.push(i); }
-      const beat = Math.floor(t * 3), n = frozen ? 0 : Math.min(400, p.water.length / 70), night = sc.time === 'dusk', c = night ? P.NIGHT[C('sky', 1)] : C('sky', 3);
-      for (let k = 0; k < n; k++) { const age = (beat + k) % 5, i = p.water[Math.floor(ihash(k, Math.floor((beat + k) / 5), 71) * p.water.length)], long = [1, 2, 3, 2, 1][age]; for (let j = 0; j < long; j++) if (rr.cls[i + j] === 1 && WATER[rr.out[i + j]]) buf[i + j] = c; }
+      const beat = Math.floor(t * 3), fifth = Math.floor(beat / 5), past = beat - fifth * 5, n = frozen ? 0 : Math.min(400, p.water.length / 70), night = sc.time === 'dusk', c = night ? P.NIGHT[C('sky', 1)] : C('sky', 3);
+      for (let k = 0; k < n; k++) { const age = (past + k) % 5, i = p.water[Math.floor(ihash(k, fifth + Math.floor((past + k) / 5), 71) * p.water.length)], long = [1, 2, 3, 2, 1][age]; for (let j = 0; j < long; j++) if (rr.cls[i + j] === 1 && WATER[rr.out[i + j]] && open(i + j)) buf[i + j] = c; }
       if (!night) return;
       const now = t % 19;
-      for (const i of rr.windows) {
+      for (const i of rr.windows) if (open(i)) {
         const x = i % sc.w - sc.ox, y = Math.floor(i / sc.w) - sc.oy; if (rr.emit[i] === 3) { buf[i] = C('glow', ihash(x, y, Math.floor(t * 7)) < .3 ? 3 : 2); continue; }
         let cycle = now + 19 * ihash(rr.bid[i], (x >> 2) + 7 * (y >> 3)); if (cycle >= 19) cycle -= 19; if (cycle < 1.5) buf[i] = C('glow', cycle < .4 ? 1 : cycle < 1.15 ? 2 : 3);
       }
