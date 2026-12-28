@@ -92,6 +92,13 @@ final class AppModel: ObservableObject {
     }
     /// Brings up the window with the settings and the first lesson.
     var openTown: () -> Void = {}
+    /// Which page of that window is open.
+    @Published var tab = Tab.mine
+    enum Tab { case mine, demo, built, capture }
+    func showBuilt() {
+        tab = .built
+        openTown()
+    }
     func askToCount() {
         openTown()
         // A window opened just now cannot show a dialog until it is up.
@@ -183,6 +190,7 @@ final class AppModel: ObservableObject {
             town.journalOpen = UserDefaults.standard.bool(forKey: "journalOpen")
             town.journalToggled = { UserDefaults.standard.set($0, forKey: "journalOpen") }
         }
+        mine.openHistory = { [weak self] in self?.showBuilt() }
         activities.enable(tracking, hands: trackingHands)
         capture.didCapture = { [weak self] in self?.mine.record([.capturing: 1]) }
         capture.onCapture = { [weak self] in self?.captured($0) ?? 0 }
@@ -299,6 +307,7 @@ struct MenuContent: View {
     var body: some View {
         Button("마을 창 열기", action: openTown)
         Button("큰 창으로 보기") { model.show(model.wallpaperTown) }
+        if !model.needsTutorial { Button("지은 건물 보기") { model.showBuilt() } }
         if !model.needsTutorial && !model.trackingHands {
             Button(model.tracking ? ActivityConsent.more : "활동 감지 켜기…") { model.askToCount() }
         }

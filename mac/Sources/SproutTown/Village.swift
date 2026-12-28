@@ -61,8 +61,9 @@ public final class Village {
             /// `left` is what is still to be done for it, in words.
             public let id: Int, name: String, part: Double, left: String
         }
-        public struct Last: Decodable, Equatable {
-            public let id: Int, name: String, why: String
+        /// Seconds or times of a habit since it last decided on a building, and what it takes to decide on the next.
+        public struct Progress: Decodable, Equatable {
+            public let now: Double, need: Double
         }
         public struct Today: Decodable, Equatable {
             public let away: Double, built: Int, ripe: Double
@@ -72,14 +73,20 @@ public final class Village {
         public let done: Int, homes: Int, big: Int, people: Int, rings: Int, undo: Int
         /// What is going up now, the one begun first in front.
         public let sites: [Site]
-        /// The building that was finished last.
-        public let last: Last?
         /// The next house as things are; empty before anything was done.
         public let next: String
         public let today: Today
-        private let turns: [String: Double]
-        /// How far a habit is on the way to deciding what comes next; 1 is the one that would now.
-        public func turn(of habit: Habit) -> Double { turns[habit.rawValue] ?? 0 }
+        private let progress: [String: Progress]
+        public func progress(of habit: Habit) -> Progress { progress[habit.rawValue]! }
+    }
+
+    /// A finished building, for the page that lists them.
+    public struct Built: Decodable, Equatable, Identifiable {
+        public let id: Int, name: String
+        /// As `Village.day` counts; nil for one from before the days were kept.
+        public let day: Int?
+        /// Why it was built and what went into it.
+        public let story: String
     }
 
     public struct Building: Decodable, Equatable {
@@ -223,6 +230,9 @@ public final class Village {
     // MARK: editing
 
     public func building(_ id: Int) -> Building? { ask("select", id) }
+
+    /// Every finished building, the latest first.
+    public func history() -> [Built] { ask("history") ?? [] }
 
     public func offers(for id: Int, turn: Int = 0) -> [Offer] {
         guard let list = core.invokeMethod("offers", withArguments: [id]), list.isArray else { return [] }

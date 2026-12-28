@@ -33,7 +33,7 @@ test('the habit that came together most decides the next house, and every buildi
   const work = (habits, times, guess) => { for (let i = 0; i < times; i++) said.push(...v.record({ habits, guess, now: 1e6 + i, day: 11 })); };
   // Half an ordinary day of copying is more than a quarter of one of typing, though typing took longer.
   work({ typing: 90, copying: 2 }, 10);
-  while (!said.some(n => n.why?.startsWith('복사'))) { const { next, turns } = v.state(11); assert.equal(turns.copying, 1); assert.ok(turns.typing < 1); assert.equal(next, '창고 · 복사 차례'); work({ copying: 1 }, 1); if (v.sites.some(it => it.design.kind === 'store')) work({ typing: 600 }, 8); }
+  while (!said.some(n => n.why?.startsWith('복사'))) { const { next, progress: { copying, typing } } = v.state(11); assert.ok(copying.now / copying.need > typing.now / typing.need); assert.equal(next, '창고 · 복사 차례'); work({ copying: 1 }, 1); if (v.sites.some(it => it.design.kind === 'store')) work({ typing: 600 }, 8); }
   const { id, text, why } = said.find(n => n.why?.startsWith('복사'));
   assert.equal(text, '창고 완성!');
   assert.match(why, /^복사 \d+번이 쌓여서 들어섰어요$/);
@@ -48,14 +48,27 @@ test('the habit that came together most decides the next house, and every buildi
 
   // Nothing is said of copies nobody saw.
   work(Village.usual(600), 40, true);
-  assert.doesNotMatch(v.state(11).last.why + v.select(v.state(11).last.id).story + v.sites.map(it => v.select(it.id).story) + v.state(11).next, /복사|붙여|타자|클릭|차례/);
+  assert.doesNotMatch(v.history()[0].story + v.sites.map(it => v.select(it.id).story) + v.state(11).next, /복사|붙여|타자|클릭|차례/);
 
   // A town from before the reasons goes on without them, and the one building that went up then is finished first.
   const { sites: [site], ...old } = JSON.parse(v.save()); delete old.why; delete site.by;
-  const later = Village.open(JSON.stringify({ ...old, site })); assert.match(later.select(id).story, /적어 두기 전/); assert.equal(later.state(11).last, null);
+  const later = Village.open(JSON.stringify({ ...old, site })); assert.match(later.select(id).story, /적어 두기 전/); assert.ok(later.history().every((b, i, all) => b.day === undefined && (!i || b.id < all[i - 1].id)));
   assert.deepEqual(later.state(11).sites.map(o => o.id), [site.id]); assert.equal(JSON.parse(later.save()).site, undefined);
   // A version that built one at a time leaves the three alone and goes on with its own.
   assert.deepEqual(Village.open(JSON.stringify({ ...old, sites: [{ ...site, id: 1 }], site })).state(11).sites.map(o => o.id), [site.id]);
+});
+
+test('what a habit still needs is told before it decides on a building', () => {
+  const v = Village.open(null, { key: key(7) }), { usual, HABITS, NAMES } = Village, told = []; v.gift();
+  for (let i = 1; i < 3000; i++) {
+    const before = v.state(0).progress, sites = new Set(v.sites.map(it => it.id));
+    for (const h of NAMES) assert.ok(before[h].now >= 0 && before[h].now <= before[h].need + 1e-6, h);
+    v.record({ habits: usual(60), now: i * 60 + Math.floor(i / 90) * 600, day: 0 });
+    const after = v.state(0).progress;
+    // A place for something large may go to any of them.
+    for (const it of v.sites) if (!sites.has(it.id) && it.design.sort === 'house' && i > 600) { const h = NAMES.find(h => after[h].now < before[h].now); told.push((before[h].now + (usual(60)[h] || 1)) / before[h].need); }
+  }
+  assert.ok(told.length > 20 && told.filter(part => part > .85).length > told.length * .85, told.map(x => x.toFixed(2)).join());
 });
 
 test('three buildings go up side by side, and whatever is done most, one of them is a cottage', () => {
@@ -64,7 +77,7 @@ test('three buildings go up side by side, and whatever is done most, one of them
   // Somebody who changes windows all the time.
   for (let i = 1; i < 2000; i++) {
     const done = v.record({ habits: { working: 60, clicking: 11, typing: 14, scrolling: 9, switching: 1.6, copying: .14 }, now: i * 60, day: 0 }).filter(n => n.id);
-    if (done.length) assert.equal(v.state(0).last.id, done.at(-1).id);
+    if (done.length) assert.deepEqual([v.history()[0].id, v.history()[0].day, v.history().length], [done.at(-1).id, 0, v.done]);
     assert.equal(v.sites.length, 3); assert.equal(v.sites.filter(cottage).length > 0, true, `minute ${i}`);
     for (const { id, part } of v.state(0).sites) { assert.ok(part >= 0 && part < 1); assert.match(v.select(id).story, /지금처럼 일하면 \d+(분|시간.*)쯤 뒤에 완성돼요\.$/); }
   }

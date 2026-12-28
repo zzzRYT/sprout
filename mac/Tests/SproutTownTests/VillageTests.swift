@@ -34,7 +34,7 @@ final class VillageTests: XCTestCase {
             XCTAssertGreaterThan(Double(status.done) + status.sites.reduce(0) { $0 + $1.part }, 0, habit.rawValue)
             XCTAssertFalse(town.leads(habit).isEmpty)
             // The rules call it by the same name, as the reason for the house that comes next or stands already.
-            XCTAssertTrue(([status.next, status.last?.why].compactMap { $0 } + status.sites.compactMap { town.building($0.id)?.story }).contains { $0.contains(habit.title) }, habit.rawValue)
+            XCTAssertTrue(([status.next] + town.history().map(\.story) + status.sites.compactMap { town.building($0.id)?.story }).contains { $0.contains(habit.title) }, habit.rawValue)
         }
     }
 
@@ -43,11 +43,15 @@ final class VillageTests: XCTestCase {
         town.gift()
         var news = [Village.News]()
         while news.isEmpty { news = town.record([.typing: 60], at: morning) }
-        XCTAssertEqual(town.status(at: morning).turn(of: .copying), 0)
-        let id = try XCTUnwrap(news[0].id), last = try XCTUnwrap(town.status(at: morning).last), story = try XCTUnwrap(town.building(id)?.story)
-        XCTAssertEqual([last.id, news[0].why == last.why ? id : 0], [id, id])
-        XCTAssertTrue(story.hasPrefix(last.why) && story.contains("타자"), story)
-        XCTAssertEqual(try XCTUnwrap(Village(save: town.save)).building(id)?.story, story)
+        let copying = town.status(at: morning).progress(of: .copying)
+        XCTAssertTrue(copying.now == 0 && copying.need > 0)
+        let id = try XCTUnwrap(news[0].id), story = try XCTUnwrap(town.building(id)?.story)
+        XCTAssertTrue(story.hasPrefix(try XCTUnwrap(news[0].why)) && story.contains("타자"), story)
+        // The page of what was built begins with it; the present came before the days were counted.
+        let history = town.history()
+        XCTAssertEqual(history.map(\.day), [Village.day(morning), nil])
+        XCTAssertEqual([history[0].id, history[0].story == story ? id : 0], [id, id])
+        XCTAssertEqual(try XCTUnwrap(Village(save: town.save)).history(), history)
     }
 
     func testMidnightResetsOnlyTheDayAndABreakIsNoticed() {

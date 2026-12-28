@@ -19,11 +19,8 @@ enum Paper {
         Image(nsImage: art[name]!).interpolation(.none).resizable().frame(width: width, height: height).accessibilityHidden(true)
     }
 
-    /// The line under an entry, filled as far as `part`.
-    static func dashes(filled part: Double = 0) -> some View {
-        Line().stroke(rule.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-            .overlay(Line().trim(from: 0, to: part).stroke(part < 1 ? rule : rust, lineWidth: 2)).frame(height: 2)
-    }
+    /// The line under an entry.
+    static var dashes: some View { Line().stroke(rule.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(height: 2) }
 
     private struct Line: Shape {
         func path(in rect: CGRect) -> Path {

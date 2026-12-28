@@ -47,7 +47,7 @@ final class TownView: NSView {
         content.minificationFilter = .nearest
         layer?.addSublayer(content)
         if place != .lesson {
-            let paper = FirstClickHost(rootView: WorkJournal(town: town))
+            let paper = FirstClickHost(rootView: WorkJournal(town: town, onDesktop: place == .desktop))
             journal = paper
             pin(paper, [paper.topAnchor.constraint(equalTo: topAnchor, constant: place == .desktop ? 42 : 8),
                         paper.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8)])

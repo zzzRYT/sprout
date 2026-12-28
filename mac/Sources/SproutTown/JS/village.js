@@ -54,7 +54,7 @@
   const number = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi, whole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
   const has = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
   const check = (ok, what) => { if (!ok) throw new Error('not a town: ' + what); };
-  const reason = w => check(w && (w.by === undefined || has(HABITS, w.by) || has(CAUSE, w.by)) && (w.n === undefined || number(w.n, 0, 1e9)) && Object.entries(w.mix || {}).every(([h, n]) => has(HABITS, h) && number(n, 0, 1e9)), 'reason');
+  const reason = w => check(w && (w.by === undefined || has(HABITS, w.by) || has(CAUSE, w.by)) && (w.n === undefined || number(w.n, 0, 1e9)) && (w.nth === undefined || whole(w.nth, 0, 1e9)) && (w.day === undefined || whole(w.day, 0, 1e6)) && Object.entries(w.mix || {}).every(([h, n]) => has(HABITS, h) && number(n, 0, 1e9)), 'reason');
   // Everything below comes out of a file: only what the drawing engine knows may pass.
   const DETAILS = ['code', 'document', 'table', 'chat', 'design', 'media'];
   function dress({ kind, size, look }) {
@@ -115,7 +115,7 @@
     const due = h => (s.taste[h] || 0) / (HABITS[h].worth * HABITS[h].day), furthest = list => list.reduce((a, b) => due(b) > due(a) ? b : a);
     const bring = sort => furthest(NAMES.filter(h => HABITS[h].sort === sort));
     /// Whether the next is a cottage beside these: when none of them is, and there is work or a break to build it for.
-    const lacking = sites => due(furthest(STEADY)) > 0 && !sites.some(o => { const { sort, kind } = T.items.get(o.id).design; return sort === 'house' && kind === 'cottage'; });
+    const isCottage = o => { const { sort, kind } = T.items.get(o.id).design; return sort === 'house' && kind === 'cottage'; }, lacking = sites => due(furthest(STEADY)) > 0 && !sites.some(isCottage);
     /// Begins another building. A cottage leaves the big things and what a capture decided for the one after it.
     function begin(cottage = lacking(s.sites)) {
       const had = {}; for (const { design: d } of T.items.values()) had[d.sort] = (had[d.sort] || 0) + 1;
@@ -148,6 +148,13 @@
         for (let k = i + 1; k < left.length; k++) left[k] = Math.max(0, left[k] - next * share(k - i));
       }
     }
+    /* How much of each habit came together since it last decided on a building, and how much it takes to decide on the next: as
+     * much as the one in front will have once there is room. For work and breaks that is when no cottage is going up any more. */
+    function progress() {
+      const waits = s.sites.map(wait), last = Math.max(0, ...waits.filter((_, i) => isCottage(s.sites[i]))), room = s.sites.length < SITES ? 0 : Math.min(...waits.filter(w => w !== last));
+      const goal = (list, time) => Math.max(...list.map(h => due(h) + pace(h) * time / HABITS[h].day)), cottage = goal(STEADY, last), other = goal(NAMES, room);
+      return Object.fromEntries(NAMES.map(h => [h, { now: due(h) * HABITS[h].day, need: (STEADY.includes(h) ? cottage : other) * HABITS[h].day }]));
+    }
     /// The same as how much more there will be of the habit it is built for. Breaks and captures are too few to count down by.
     function left(id) {
       const site = s.sites.find(o => o.id === id); if (!site) return '';
@@ -161,7 +168,7 @@
     }
     let said = [];
     function finish(site) {
-      const it = T.items.get(site.id), why = s.why[it.id] = note(site); T.build(it, 1); s.sites = s.sites.filter(o => o !== site); s.last = it.id; s.done++; if (s.day) s.day.built++;
+      const it = T.items.get(site.id), why = s.why[it.id] = { ...note(site), nth: ++s.done, ...(s.day && { day: s.day.day }) }; T.build(it, 1); s.sites = s.sites.filter(o => o !== site); if (s.day) s.day.built++;
       if (undone.length && undone[undone.length - 1].id === it.id) undone.pop();
       said.push({ text: `${nameOf(it.design)} 완성!`, id: it.id, why: cause(why) });
     }
@@ -260,18 +267,21 @@
       state(day) {
         const d = s.day && (day === undefined || s.day.day === day) ? s.day : { away: 0, built: 0, habits: {} };
         let homes = 0, big = 0; for (const b of T.items.values()) if (b.part === 1 && !b.fixed) b.design.sort === 'house' ? homes++ : big++;
-        const last = s.why[s.last] && T.items.get(s.last);
         // The next one begins when the first of these is done.
         const wait = s.sites.map((o, i) => (o.need - o.got) / share(i)), first = s.sites.length < SITES ? null : s.sites[wait.indexOf(Math.min(...wait))], cottage = lacking(s.sites.filter(o => o !== first));
         const lead = furthest(cottage ? STEADY : NAMES), most = Math.max(...NAMES.map(due)), kind = HOUSE[HABITS[lead].kind];
         return {
           done: s.done, homes, big, people: homes * 2, rings: s.rings, undo: undone.length, today: { ...d, ripe: Math.min(1, (d.habits.working || 0) / FULL_DAY) },
           sites: s.sites.map(o => ({ id: o.id, name: nameOf(T.items.get(o.id).design), part: o.got / o.need, left: left(o.id) })),
-          last: last ? { id: last.id, name: nameOf(last.design), why: cause(s.why[last.id]) } : null,
           // What the next house will be as things are, and how far each habit is on the way to deciding it.
           next: !cottage && s.orders.length ? '캡처한 화면을 닮은 집' : !most ? '' : s.sites.some(o => o.guess) ? kind : `${kind} · ${HABITS[lead].title} 차례`,
-          turns: Object.fromEntries(NAMES.map(h => [h, most ? due(h) / most : 0]))
+          progress: progress()
         };
+      },
+      /// Every finished building and why it is there, the latest first. Those from before the days were kept have none.
+      history() {
+        const nth = it => (s.why[it.id] || {}).nth || 0;
+        return [...T.items.values()].filter(it => it.part === 1 && !it.fixed).sort((a, b) => nth(b) - nth(a) || b.id - a.id).map(it => ({ id: it.id, name: nameOf(it.design), day: (s.why[it.id] || {}).day, story: story(it.id) }));
       },
       save() { keep(); return JSON.stringify(s); }
     };

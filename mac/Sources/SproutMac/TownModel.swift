@@ -11,6 +11,8 @@ final class TownModel: ObservableObject {
     @Published var scenery = Scenery(season: .off)
     @Published var journalOpen = false { didSet { journalToggled?(journalOpen) } }
     var journalToggled: ((Bool) -> Void)?
+    /// Shows the page of everything that was built; nil for a town without one.
+    var openHistory: (() -> Void)?
     /// Whether today's activity reaches this town, and whether what the hands do is part of it.
     @Published var tracked = false
     @Published var tracksHands = false

@@ -29,6 +29,7 @@ enum Screenshots {
             model.scenery = scenery
             model.tracked = true
             model.tracksHands = true
+            model.openHistory = {}
             let now = dusk ? noon + 8 * 3600 : noon
             let view = TownView(model, place: place, recordingClock: { now })
             view.screen.look { $0 = camera }
