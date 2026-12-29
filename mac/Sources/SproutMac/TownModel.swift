@@ -71,6 +71,13 @@ final class TownModel: ObservableObject {
         return true
     }
 
+    /// Takes the coins of a building, or all there are.
+    func collect(_ id: Int?) -> Int {
+        let got = village.collect(id)
+        if got > 0 { changed() }
+        return got
+    }
+
     func reset() {
         village = make()
         latestNews = nil
@@ -110,6 +117,9 @@ final class TownScreen: ObservableObject {
     @Published private(set) var selected: Village.Building?
     @Published private(set) var offers: [Village.Offer] = []
     @Published private(set) var message: String?
+    @Published private(set) var shopping = false
+    /// What the shop has, drawn when it opens.
+    private(set) var pictures: [String: CGImage] = [:]
     /// Where the chosen building would stand if it were let go now.
     @Published private(set) var plan: Village.Spot?
     /// When the picture was last moved by hand.
@@ -155,13 +165,43 @@ final class TownScreen: ObservableObject {
 
     func edit(until exit: (() -> Void)?) {
         self.exit = exit
+        shopping = false
         select(nil)
+    }
+
+    /// A click on the town: coins are picked up before anything is chosen.
+    func tap(_ building: Village.Building?) {
+        if let building, building.coins > 0 { collect(building.id) } else { select(building?.id) }
+    }
+
+    /// The coins of one building, or of all.
+    func collect(_ id: Int? = nil) {
+        let got = town.collect(id)
+        if got > 0 { message = "금화 \(got)닢을 받았어요." }
+    }
+
+    func shop(_ open: Bool) {
+        select(nil)
+        if open {
+            for ware in town.village.shop() { pictures[ware.form] = town.village.sample(ware, turn: camera.turn).flatMap(TownView.cgImage) }
+        }
+        shopping = open
+    }
+
+    func buy(_ ware: Village.Ware) {
+        var id: Int?
+        guard town.edit({ id = $0.buy(ware, near: camera); return id != nil }) else { return message = "세울 자리를 찾지 못했어요." }
+        select(id)
+        guard let selected else { return }
+        look { ($0.x, $0.y) = (selected.x, selected.y) }
+        message = "\(ware.name) 완성! 끌어서 원하는 자리로 옮길 수 있어요."
     }
 
     func select(_ id: Int?) {
         plan = nil
         message = nil
         selected = id.flatMap(town.village.building)
+        if selected != nil { shopping = false }
         moreOffers()
     }
 

@@ -35,6 +35,8 @@
     return { N, cell, stamp, at, field: () => new Float32Array(N * N).fill(FAR) };
   }
   const SIZE = Object.fromEntries(Object.entries(root.Places.MAKE).map(([sort, made]) => [sort, made.size]));
+  // What a town builds by itself. The rest comes from the shop.
+  const OWN = Object.keys(SIZE).filter(sort => sort !== 'special');
   // The corner of a turned w by d plan that starts at (0, 0) again. Unturned, the front looks to +y.
   const slide = (k, w, d) => k === 1 ? [d, 0] : k === 2 ? [w, d] : k === 3 ? [0, w] : [0, 0];
   // How much of a block something fills. A great tree likes some lawn round it.
@@ -106,7 +108,7 @@
     });
     for (const l of leaves.slice(40)) {
       if (l.place || rng((seed * 31 + l.id * 7919) >>> 0).f() > .3) continue;
-      const [sort, full] = Object.keys(SIZE).map(sort => [sort, turns(sort, l).length ? cover(sort, l) : 0]).reduce((a, b) => b[1] > a[1] ? b : a); if (full > .4) l.place = sort;
+      const [sort, full] = OWN.map(sort => [sort, turns(sort, l).length ? cover(sort, l) : 0]).reduce((a, b) => b[1] > a[1] ? b : a); if (full > .4) l.place = sort;
     }
     return { seed, land, road, leafAt, nodes, byPlace, leaves, middle, start, M };
   }
@@ -189,7 +191,7 @@
     // each before a second of any.
     function choose(l, wish) {
       const q = rng((seed * 131 + l.id * 7919) >>> 0), fits = [], [ax, ay] = l.sides[0].in;
-      for (const sort in SIZE) for (const t of turns(sort, l)) if (sort === l.place || cover(sort, l) > .35) fits.push([[sort, t], wish(sort) * cover(sort, l) * (sort === l.place ? 3 : sort === 'tree' ? .3 : 1) * ((ax !== 0) === !!t ? 1 : .4)]);
+      for (const sort of OWN) for (const t of turns(sort, l)) if (sort === l.place || cover(sort, l) > .35) fits.push([[sort, t], wish(sort) * cover(sort, l) * (sort === l.place ? 3 : sort === 'tree' ? .3 : 1) * ((ax !== 0) === !!t ? 1 : .4)]);
       const seen = {}; for (const { design: d } of items.values()) if (d.form) { seen[d.sort] = 1; seen[d.form] = (seen[d.form] || 0) + 1; }
       const fresh = fits.filter(([[sort]]) => !seen[sort]), [sort, turned] = q.wpick(fresh.length ? fresh : fits), [w, d] = SIZE[sort], W = turned ? d : w, D = turned ? w : d;
       const forms = Object.keys(root.Places.MAKE[sort].forms), rare = least(forms.map(f => seen[f] || 0)), form = q.pick(forms.filter(f => (seen[f] || 0) === rare));
@@ -215,6 +217,14 @@
         }
         l.full = true;
       }
+      return null;
+    };
+    /* Something bought, on the free ground beside a street nearest to (x, y) and with its front to whoever looks from corner
+     * `q`, or null when there is none. Blocks kept for a big thing stay kept. */
+    T.place = (d, x, y, q, id) => {
+      const [w, deep] = plot(d), off = l => Math.hypot(l.X + l.w / 2 - x, l.Y + l.h / 2 - y), shows = ({ in: [a, b] }) => { const [u, v] = quarter(-a, -b, q); return u + v; };
+      for (const l of L.leaves.filter(l => l !== middle && (l.built || !l.place) && Math.min(l.w, l.h) >= Math.min(w, deep)).sort((a, b) => off(a) - off(b)))
+        for (const side of l.sides.slice().sort((a, b) => shows(b) - shows(a))) for (const n of side.list) { const spot = lot(l, side, n, w, deep, 0); if (spot) { T.open(l); return T.put(d, spot.X, spot.Y, spot.k, id); } }
       return null;
     };
     /// The square of a new town: a fountain or a great tree in the middle of its block.

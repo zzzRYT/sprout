@@ -89,11 +89,12 @@ final class TownView: NSView {
         panel = nil
         if place == .desktop { tools?.isHidden = exit == nil }
         if exit != nil {
-            let panel = FirstClickHost(rootView: EditPanel(screen: screen, town: town))
+            let panel = FirstClickHost(rootView: EditPanel(screen: screen, town: town, tall: place == .desktop))
             self.panel = panel
             let centred = panel.centerXAnchor.constraint(equalTo: centerXAnchor)
             centred.priority = .defaultHigh
             pin(panel, [centred, panel.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 8),
+                        panel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
                         panel.bottomAnchor.constraint(equalTo: tools!.topAnchor, constant: -8)])
         }
         window?.makeFirstResponder(self)
@@ -145,7 +146,7 @@ final class TownView: NSView {
         guard let held = drag else { return }
         drag = nil
         if !held.moved {
-            if screen.editing { screen.select(building(at: held.from)?.id) }
+            if screen.editing { screen.tap(building(at: held.from)) }
         } else if case .building = held.what { screen.drop() }
         awaken()
     }

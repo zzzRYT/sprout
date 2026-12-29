@@ -71,6 +71,8 @@ public final class Village {
             public func amount(of habit: Habit) -> Double { habits[habit.rawValue] ?? 0 }
         }
         public let done: Int, homes: Int, big: Int, people: Int, rings: Int, undo: Int
+        /// Coins to spend, and those still lying on finished buildings.
+        public let purse: Int, coins: Int
         /// What is going up now, the one begun first in front.
         public let sites: [Site]
         /// The next house as things are; empty before anything was done.
@@ -95,6 +97,8 @@ public final class Village {
         public let sort: String
         /// The square never changes.
         public let fixed: Bool
+        /// Coins lying on it.
+        public let coins: Int
         public let building: Bool
         /// Why it was built and what went into it.
         public let story: String
@@ -106,6 +110,16 @@ public final class Village {
     public struct Spot: Codable, Equatable {
         public let X: Int, Y: Int, W: Int, D: Int, k: Int
         public let free: Bool
+    }
+
+    /// Something only the shop has, one of each for a town.
+    public struct Ware: Decodable, Equatable, Identifiable {
+        public let form: String, name: String, tale: String, price: Int
+        /// It stands in the town; it was paid for once and costs nothing to put up again.
+        public let here: Bool, owned: Bool
+        /// Coins still missing.
+        public let short: Int
+        public var id: String { form }
     }
 
     /// Another look for a building, and a picture of it.
@@ -126,7 +140,7 @@ public final class Village {
     }
 
     /// Every script, in the order they need each other. web/build.mjs reads this list too.
-    static let scripts = ["pixelgen", "house", "folk", "weather", "places", "places1", "places2", "places3", "quarters", "village", "view"]
+    static let scripts = ["pixelgen", "house", "folk", "weather", "places", "places1", "places2", "places3", "places4", "quarters", "village", "view"]
 
     let context = JSContext()!
     private let sprout: JSValue
@@ -253,7 +267,6 @@ public final class Village {
         return frame(sample.forProperty("pixels"), Int(sample.forProperty("w").toInt32()), Int(sample.forProperty("h").toInt32())).image
     }
 
-
     public func reshape(_ id: Int, as offer: Offer) -> Bool { ask("reshape", id, offer.design) ?? false }
     /// The free ground nearest to where the middle of a building would be.
     public func spot(for id: Int, x: Double, y: Double) -> Spot? { ask("spot", id, x, y) }
@@ -262,6 +275,20 @@ public final class Village {
     public func remove(_ id: Int) -> Bool { ask("remove", id) ?? false }
     /// Takes the last change back.
     public func undo() -> Bool { core.invokeMethod("undo", withArguments: []).toBool() }
+
+    // MARK: coins and the shop
+
+    /// Takes the coins lying on a building, or on all of them. Returns how many there were.
+    public func collect(_ id: Int? = nil) -> Int { (id.map { ask("collect", $0) } ?? ask("collect")) ?? 0 }
+
+    public func shop() -> [Ware] { ask("shop") ?? [] }
+
+    /// Puts one up near the middle of the picture. Returns its number, or nil when it can't be had.
+    public func buy(_ ware: Ware, near camera: Camera) -> Int? {
+        ask("buy", ware.form, ["x": camera.x, "y": camera.y, "q": camera.turn & 3]).flatMap { $0 == 0 ? nil : $0 }
+    }
+
+    public func sample(_ ware: Ware, turn: Int = 0) -> PixelImage? { sample(of: core.invokeMethod("design", withArguments: [ware.form]), turn: turn) }
 
     // MARK: the way over to JavaScript
 

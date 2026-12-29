@@ -48,7 +48,7 @@
   function live(out, s, t, dark) {
     if (s.frames) return out.push({ ...s, rows: s.frames[Math.floor((t + (s.phase || 0)) * 8 / s.rate) % s.frames.length] });
     if (s.type === 'jet') for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, u = (t * 1.05 + i * .39) % 1; out.push({ type: 'px', x: s.x + Math.cos(a) * 2.6 * u, y: s.y + Math.sin(a) * 2.6 * u, z: s.z + u * (8 - 17 * u), col: C('sky', i % 2 + 2), bias: 4 }); }
-    else if (s.type === 'steam') for (let i = 0; i < 6; i++) { const p = (t * .16 + i / 6) % 1, g = s.big; out.push({ type: 'puff', x: s.x + p * p * 4 * g, y: s.y - p * p * 4 * g, z: s.z + 2 + p * 20 * g, r: (1.4 + p * 3.2) * g, a: p > .7 ? 1 - (p - .7) * 2.6 : 1, c: s.dark ? C('shingle', 2) : C('cream', 4), c2: s.dark ? C('shingle', 1) : C('pale', 3), bias: 6 }); }
+    else if (s.type === 'steam') for (let i = 0; i < 6; i++) { const p = (t * .16 + i / 6) % 1, g = s.big; out.push({ type: 'puff', x: s.x + p * p * 4 * g, y: s.y - p * p * 4 * g, z: s.z + 2 + p * 20 * g, r: (1.4 + p * 3.2) * g, a: p > .7 ? 1 - (p - .7) * 2.6 : 1, c: s.hue ? C(s.hue, 3) : s.dark ? C('shingle', 2) : C('cream', 4), c2: s.hue ? C(s.hue, 2) : s.dark ? C('shingle', 1) : C('pale', 3), bias: 6 }); }
     else for (let k = 0; k < 3; k++) { // the smoke of a hearth
       const p = (t * .22 + k / 3 + s.phase) % 1, drift = p * p * (5 + 2 * Math.sin(t * .5 + s.phase * 9)), dk = dark || s.dark;
       out.push({ type: 'puff', x: s.x + drift * .5, y: s.y - drift * .5, z: s.z + 1.5 + p * 11, r: 1.3 + p * 1.7, a: p > .75 ? 1 - (p - .75) * 2.4 : 1, c: dk ? C('slate', 2) : C('pale', 3), c2: dk ? C('slate', 1) : C('stone', 3), lit: 1, bias: 3 });
@@ -216,9 +216,11 @@
         if (work && hit) sprites.push({ type: 'px', x: x + (left ? -1.8 : 1.8), y: y - (left ? -1.8 : 1.8), z: 6, col: C('glow', 3), lit: 1, bias: 3 });
       }
     }
+    // How high a building is. A tree has hardly any solids: its crown is a picture.
+    const summit = b => b.top ??= Math.max(around(b.pieces)[5], b.it.design.sort === 'tree' ? 62 : 0);
     function sparkle(p, b, t, sprites) {
       const age = t - b.done; if (age > .6) { b.done = null; return; }
-      const [x, y] = quarter(b.it.X + b.it.W / 2, b.it.Y + b.it.D / 2, p.q), top = around(b.pieces)[5];
+      const [x, y] = quarter(b.it.X + b.it.W / 2, b.it.Y + b.it.D / 2, p.q), top = summit(b);
       for (let k = 0; k < 6; k++) { const ang = k / 6 * Math.PI * 2 + age * 6, r = 3 + age * 8, big = Math.abs(age - .1 - k % 3 * .12) < .11; sprites.push({ type: 'grid', x: x + Math.cos(ang) * r, y: y + Math.sin(ang) * r, z: top + 2 + age * 6, rows: big ? ['.g.', 'gwg', '.g.'] : ['g'], ax: big ? 1 : 0, ui: 1 }); }
     }
 
@@ -320,7 +322,7 @@
       if (climate) { if (gliding) p.rr.eaves = []; else if (climate.rain > .04) p.eaves ||= p.rr.eaves = W.eaves(p.rr); W.paint(sc, p.rr, buf, climate, t, o.reduce); }
       if (o.select) outline(p, buf, o.select);
       if (o.plan) ground(p, buf, o.plan, o.plan.free ? 'glow' : 'red', true);
-      signs(p, o, buf);
+      signs(p, o, buf); coins(p, o, buf);
       if (p.log !== p.known) { p.known = p.log; top = newest(village.town); }
       V.width = sc.w; V.height = sc.h; V.baking = !!next || p.todo.length > 0 || p.band !== null; V.rising = rising; V.asleep = wake === 0;
       return buf;
@@ -343,6 +345,18 @@
           buf[(a.y + y) * sc.w + x0 + x] = x < 0 || x === wide || y % 3 === 0 ? C('ink', 0) : x < Math.round(wide * a.shown) ? C('gold', y === 1 ? 3 : 2) : C('ink', 2);
       }
     }
+    /* A coin over every finished building nobody took the coins of yet, about 22 points wide. `V.coins` is where they are, for `V.pick`. */
+    const COIN = ['...kkkkk...', '.kkgwwgykk.', '.kgwggggyk.', 'kgwgggkgyok', 'kgwkggkkyok', 'kggkkgkgyok', 'kgggkkkgyok', 'kygggkggyok', '.kygggyyok.', '.kkyyyookk.', '...kkkkk...'], GILT = { k: C('ink', 0), w: C('cream', 4), g: C('gold', 3), y: C('gold', 2), o: C('gold', 1) };
+    function coins(p, o, buf) {
+      V.coins = []; if (!o.signs) return;
+      const { sc } = p, big = Math.max(1, Math.round(o.signs * 2)), r = 5.5 * big;
+      for (const b of p.bodies.values()) {
+        const { it } = b, n = b.site ? 0 : village.coins[it.id] || 0; if (b.coins && !n) b.done = o.now; b.coins = n; if (!n) continue;
+        const [u, v] = quarter(it.X + it.W / 2, it.Y + it.D / 2, p.q), x = Math.round(2 * (u - v) + sc.ox - r), foot = Math.round(u + v + sc.oy); if (x < -r || x >= sc.w - r || foot < 0 || foot >= sc.h) continue;
+        const y = Math.max(big, foot - Math.ceil(summit(b)) - 2 * Math.round(r) - 3) - (!o.reduce && Math.sin(o.now * 3 + it.id) > 0 ? big : 0); V.coins.push({ id: it.id, x: x + r, y: y + r, r });
+        for (let j = 0; j < 11 * big; j++) for (let i = 0; i < 11 * big; i++) { const c = GILT[COIN[Math.floor(j / big)][Math.floor(i / big)]]; if (c !== undefined && x + i >= 0 && x + i < sc.w && y + j < sc.h) buf[(y + j) * sc.w + x + i] = c; }
+      }
+    }
     // Ripples on the lakes, and by night a fire here and there behind the windows, but not over what stands in front of them.
     function glitter(p, buf, t) {
       const { sc, rr } = p, open = i => p.quiet[i] === rr.final[i], frozen = sc.climate && sc.climate.cover >= .45;
@@ -358,9 +372,10 @@
     }
 
     // --- pointing at things. Everything is in pixels of the last frame.
-    /// The building seen at a pixel, or the one whose ground it is; 0 for neither.
+    /// The building whose coins are at a pixel, the one seen there, or the one whose ground it is; 0 for none.
     V.pick = (x, y) => {
       const p = pic; if (!p || !(x >= 0 && y >= 0 && x < p.sc.w && y < p.sc.h)) return 0;
+      const coin = V.coins.find(c => Math.abs(x + .5 - c.x) <= c.r && Math.abs(y + .5 - c.y) <= c.r); if (coin) return coin.id;
       const i = Math.floor(y) * p.sc.w + Math.floor(x), pc = p.rr.cls[i] === 2 && p.rr.pcs[p.rr.pid[i]]; if (pc && pc.home) return pc.home;
       const it = p.T.under(...spot(p, Math.floor(x), Math.floor(y))); return it ? it.id : 0;
     };
@@ -393,7 +408,7 @@
     for (const p of pieces) { const [x0, y0, x1, y1] = P.projectBox(P.pieceBBox(p), 0, 0); b[0] = Math.min(b[0], x0); b[1] = Math.min(b[1], y0); b[2] = Math.max(b[2], x1); b[3] = Math.max(b[3], y1); }
     // A tree has hardly any solids: its crown is a picture.
     for (const s of stands) if (s.frames) { const x = 2 * (s.x - s.y), y = s.x + s.y - s.z; b[0] = Math.min(b[0], x - s.ax); b[1] = Math.min(b[1], y - s.ay); b[2] = Math.max(b[2], x + s.ax); }
-    for (const s of stands) if (s.type === 'tree') { const x = 2 * (s.x - s.y), y = s.x + s.y; b[0] = Math.min(b[0], x - 34); b[1] = Math.min(b[1], y - 76); b[2] = Math.max(b[2], x + 34); b[3] = Math.max(b[3], y + 6); }
+    for (const s of stands) if (s.type === 'tree') { const x = 2 * (s.x - s.y), y = s.x + s.y, [wide, tall] = s.reach || [34, 76]; b[0] = Math.min(b[0], x - wide); b[1] = Math.min(b[1], y - tall); b[2] = Math.max(b[2], x + wide); b[3] = Math.max(b[3], y + 6); }
     const sc = new P.Scene(Math.ceil(b[2] - b[0]) + 16, Math.ceil(b[3] - b[1]) + 14, 0, 0); sc.ox = Math.round(8 - b[0]); sc.oy = Math.round(8 - b[1]); sc.turn = q; sc.weather = {};
     sc.ground = (x, y, px, py) => { const c = it.ground ? it.ground(x, y, px - sc.ox, py - sc.oy) : -1; return c < 0 ? lawn(x, y) : c; };
     sc.add(pieces); sc.sprites = []; for (const s of stands) if (moves(s)) live(sc.sprites, s, 3, false); else sc.sprites.push(dressed(s, sc));
