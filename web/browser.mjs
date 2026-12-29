@@ -95,7 +95,9 @@ try {
   }
 
   // What was finished left coins, and they buy what the shop has.
+  const shown = `!document.getElementById('panel').hidden`;
   await click('#edit');
+  await until(shown);
   await click('#collect');
   await until(`${text('purse')} === '금화 2닢' && document.getElementById('collect').hidden`);
   await click('#shop');
@@ -105,7 +107,9 @@ try {
   await call('POST', '/refresh', {});
   if (cdp) await someone(true);
   await until(`!document.getElementById('tools').hidden`);
-  await click('#edit'); await click('#shop');
+  await click('#edit');
+  await until(shown);
+  await click('#shop');
   await until(`document.querySelectorAll('#wares button').length === 7`); // all but the dearest
   await click('#wares article:nth-child(7) button');
   await until(`${saved}.purse === 40 && ${text('hint')}.includes('용이 잠든 탑')`);
