@@ -112,7 +112,7 @@ test('a town gets some of everything, no two alike, and most of it is houses', (
     seen.add([...v.town.items.values()].map(it => [it.X, it.Y, it.design.sort, it.design.form]).join());
   }
   assert.equal(seen.size, 8);
-  assert.deepEqual(Object.keys(all).sort(), ['house', ...Object.keys(Quarters.SIZE).filter(sort => sort !== 'special')].sort(), 'what the shop has is never built by itself');
+  assert.deepEqual(Object.keys(all).sort(), ['house', ...Object.keys(Quarters.SIZE).filter(sort => !Quarters.SOLD.includes(sort))].sort(), 'what the shop has is never built by itself');
   assert.ok(all.house / Object.values(all).reduce((a, b) => a + b) > .6, JSON.stringify(all));
 });
 
@@ -120,9 +120,9 @@ test('a town that is full gets more land, up to its end, and nothing ever stands
   const v = Village.open(null, { key: key(7) }), said = [];
   let days = 0;
   const day = () => said.push(...v.record({ habits: Village.usual(39600), now: days * 86400 + 40000, day: days++ }));
-  for (let before = -1; v.done !== before; assert.ok(days < 400)) { before = v.done; day(); }
-  assert.equal(said.filter(n => n.grown).length, 4);
-  assert.ok(v.done > 5000, `${v.done} buildings`);
+  for (let before = -1; v.done !== before; assert.ok(days < 700)) { before = v.done; day(); }
+  assert.equal(said.filter(n => n.grown).length, 6);
+  assert.ok(v.done > 8000, `${v.done} buildings`);
   const taken = new Set();
   for (const it of v.town.items.values()) for (let x = it.X; x < it.X + it.W; x++) for (let y = it.Y; y < it.Y + it.D; y++) {
     const at = x * 5000 + y;
@@ -158,16 +158,16 @@ test('every place stays inside the part of the picture that is redrawn with it',
     for (const seed of [3, 77, 4021]) {
       const d = { sort, form, seed }, { pieces } = Quarters.make(d), [w, deep] = Quarters.plot(d);
       for (let q = 0; q < 4; q++) {
-        const c = [[0, 0], [w, 0], [0, deep], [w, deep]].map(([x, y]) => P.quarter(x, y, q)), X = c.map(([a, b]) => 2 * (a - b)), Y = c.map(([a, b]) => a + b);
-        // SIDE and TALL in view.js.
+        const tall = Math.max(w, deep) > 45 ? 280 : 124, c = [[0, 0], [w, 0], [0, deep], [w, deep]].map(([x, y]) => P.quarter(x, y, q)), X = c.map(([a, b]) => 2 * (a - b)), Y = c.map(([a, b]) => a + b);
+        // cover() in view.js.
         for (const p of pieces) {
           const turned = P.turn(Object.assign(Object.create(Object.getPrototypeOf(p)), p, { P: p.P.slice() }), q), [x0, y0, x1, y1] = P.projectBox(P.pieceBBox(turned), 0, 0);
-          assert.ok(x0 >= Math.min(...X) - 26 && x1 <= Math.max(...X) + 26 && y0 >= Math.min(...Y) - 124 && y1 <= Math.max(...Y) + 12, `${sort} ${form} ${seed} from corner ${q}: ${[x0, y0, x1, y1].map(Math.round)}`);
+          assert.ok(x0 >= Math.min(...X) - 26 && x1 <= Math.max(...X) + 26 && y0 >= Math.min(...Y) - tall && y1 <= Math.max(...Y) + 12, `${sort} ${form} ${seed} from corner ${q}: ${[x0, y0, x1, y1].map(Math.round)}`);
         }
       }
     }
   }
-  assert.equal(forms, 54);
+  assert.equal(forms, 105);
 });
 
 test('people go home little by little when nobody is there, then the lights go out, and all of it comes back', () => {
@@ -211,6 +211,10 @@ test('a picture that was moved, zoomed and built on is the picture drawn anew', 
   for (const [w, h, cam] of [[420, 260, { q: 0, x: 21, y: -13 }], [300, 200, { q: 0, x: 21, y: -13 }], [420, 260, { q: 0, x: -40, y: 6 }], [420, 260, { q: 3, x: -40, y: 6 }]]) same(w, h, cam);
   v.example();
   same(420, 260, { q: 3, x: -40, y: 6 });
+  // The shop's tallest reach far over what stands behind them.
+  const rich = Village.open(JSON.stringify({ ...JSON.parse(v.save()), purse: 999 })), tower = Sprout.View(rich), before = frame(420, 260, { q: 0, x: 0, y: 0 }, tower), at = rich.select(rich.buy('mage', { x: 0, y: 0, q: 0 }));
+  for (const [x, y] of [[0, 0], [-60, -60], [at.x - 50, at.y - 50]]) { const cam = { q: 0, x, y }; assert.ok(inner(frame(420, 260, cam, tower), 420, 260) === inner(frame(420, 260, cam, Sprout.View(rich)), 420, 260), `the tower from ${[x, y]}`); }
+  assert.notDeepEqual(frame(420, 260, { q: 0, x: at.x - 50, y: at.y - 50 }, tower), before);
   // Walls that go up a little, and fields that ripen in strips.
   const cam = { q: 3, x: 0, y: 0 }, near = () => same(700, 460, cam), going = () => v.state(11).sites.map(o => o.id).join(), ids = going();
   still.now++; frame(700, 460, cam); still.now--; // no more sparkle over what was just finished
@@ -255,13 +259,15 @@ test('a finished building leaves coins, and none is lost however long they lie t
 });
 
 test('the shop has one of each for a town, and what was paid for stays paid for', () => {
-  const v = Village.open(null, { key: key(5) }); v.gift();
-  assert.deepEqual(Object.keys(Village.SHOP), Object.keys(Places.MAKE.special.forms)); assert.equal(v.buy('lambs'), 0); assert.equal(v.buy('constructor'), 0);
-  while (v.state().purse < 800) { v.example(); v.collect(); }
-  const others = JSON.parse(v.save()).items, { purse } = v.state(), ware = form => v.shop().find(w => w.form === form); assert.equal(v.shop().reduce((sum, w) => sum + w.price, 0), 800);
-  for (const { form, name, price, tale } of v.shop()) {
+  let v = Village.open(null, { key: key(5) }); v.gift();
+  assert.deepEqual(Object.keys(Village.SHOP).sort(), Quarters.SOLD.flatMap(sort => Object.keys(Places.MAKE[sort].forms)).sort(), 'everything drawn is sold, once');
+  assert.equal(v.buy('lambs'), 0); assert.equal(v.buy('constructor'), 0);
+  for (let i = 0; i < 4; i++) v.example(); v.collect(); const purse = 4600; v = Village.open(JSON.stringify({ ...JSON.parse(v.save()), purse }));
+  const others = JSON.parse(v.save()).items, ware = form => v.shop().find(w => w.form === form), wonders = v.shop().filter(w => w.shelf !== '이야기');
+  assert.equal(v.shop().reduce((sum, w) => sum + w.price, 0), purse); assert.equal(wonders.length, 50); assert.deepEqual([...new Set(v.shop().map(w => w.shelf))], Village.SHELVES);
+  for (const { form, name, price, tale, shelf } of v.shop()) {
     const before = v.state().purse, id = v.buy(form, { x: 60, y: -40, q: 1 }), it = v.select(id);
-    assert.deepEqual([it.name, it.sort, it.building, before - v.state().purse], [name, '특별한 건물', false, price]); assert.ok(it.story.startsWith(tale)); assert.ok(Math.hypot(it.x - 60, it.y + 40) < 400, form);
+    assert.deepEqual([it.name, it.sort, it.building, before - v.state().purse], [name, shelf === '이야기' ? '특별한 건물' : '세계 유산', false, price]); assert.ok(it.story.startsWith(tale)); assert.ok(Math.hypot(it.x - 60, it.y + 40) < (shelf === '이야기' ? 400 : 800), form);
     assert.ok(ware(form).here); assert.equal(v.buy(form), 0, 'only one'); assert.deepEqual(v.offers(id), []);
     assert.equal(it.id, id); assert.equal(v.history()[0].id, id);
   }
@@ -270,9 +276,9 @@ test('the shop has one of each for a town, and what was paid for stays paid for'
   for (const it of v.town.items.values()) for (let x = it.X; x < it.X + it.W; x++) for (let y = it.Y; y < it.Y + it.D; y++) { assert.ok(!taken.has(x * 5000 + y)); taken.add(x * 5000 + y); }
   // Torn down it goes up again for nothing, and taking a change back does not make a second one.
   const id = [...v.town.items.values()].find(it => it.design.form === 'dragon').id; assert.ok(v.remove(id)); assert.ok(ware('dragon').owned && !ware('dragon').here);
-  const back = Village.open(v.save()); assert.ok(back.buy('dragon')); assert.equal(back.state().purse, purse - 800); assert.ok(v.buy('dragon')); v.undo(); assert.equal([...v.town.items.values()].filter(it => it.design.form === 'dragon').length, 1);
+  const back = Village.open(v.save()); assert.ok(back.buy('dragon')); assert.equal(back.state().purse, 0); assert.ok(v.buy('dragon')); v.undo(); assert.equal([...v.town.items.values()].filter(it => it.design.form === 'dragon').length, 1);
   // The town grows on around them.
-  for (let i = 0; i < 3; i++) v.example(); assert.equal([...v.town.items.values()].filter(it => it.design.sort === 'special').length, 8);
+  for (let i = 0; i < 3; i++) v.example(); assert.equal([...v.town.items.values()].filter(it => Quarters.SOLD.includes(it.design.sort)).length, 59);
 
   // A town from before the shop starts with nothing in its purse.
   const { purse: _, coins, owned, ...old } = now; old.items = others; old.ids = Math.max(...others.map(it => it.id)); const later = Village.open(JSON.stringify(old)); assert.deepEqual([later.state().purse, later.state().coins], [0, 0]);
@@ -364,9 +370,10 @@ test('the page picks up coins and buys from the shop', () => {
   let first; for (let y = 4; !first && y < h; y += 5) for (let x = 4; !first && x < w; x += 5) { tell({ type: 'down', x, y }); tell({ type: 'up', x, y }); if (page.notes()?.purse) first = page.notes(); }
   assert.match(first.message, /^금화 \d+닢을 받았어요\.$/); assert.equal(first.purse + first.coins, coins); assert.equal(first.chosen, null);
   tell({ type: 'collect' }); assert.deepEqual([page.notes().purse, page.notes().coins], [coins, 0]);
-  tell({ type: 'shop', on: true }); assert.equal(page.of('wares').wares.length, 8); assert.equal(page.notes().shop.length, 8);
+  tell({ type: 'shop', on: true }); assert.equal(page.of('wares').wares.length, 9); assert.equal(page.notes().shop.length, 9);
+  tell({ type: 'shop', on: true, shelf: '아메리카 · 태평양' }); assert.deepEqual(page.of('wares').wares.map(w => w.form), page.notes().shop.map(w => w.form)); assert.equal(page.notes().shop.length, 4); assert.equal(page.notes().shelf, page.notes().shelves.at(-1));
   tell({ type: 'buy', form: 'lambs' }); assert.deepEqual([page.notes().purse, page.notes().shop, page.notes().chosen.name], [coins - 30, null, '양이 열리는 나무']); assert.equal(JSON.parse(page.save().text).purse, coins - 30);
-  tell({ type: 'buy', form: 'camelot' }); assert.match(page.notes().message, /찾지 못했어요/); assert.equal(page.save(), undefined);
+  tell({ type: 'buy', form: 'castle' }); assert.match(page.notes().message, /찾지 못했어요/); assert.equal(page.save(), undefined);
 });
 
 test('the page looks around, changes a building and takes it back', () => {

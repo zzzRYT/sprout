@@ -36,7 +36,7 @@
   }
   const SIZE = Object.fromEntries(Object.entries(root.Places.MAKE).map(([sort, made]) => [sort, made.size]));
   // What a town builds by itself. The rest comes from the shop.
-  const OWN = Object.keys(SIZE).filter(sort => sort !== 'special');
+  const SOLD = ['special', 'grand', 'relic', 'site', 'wonder'], OWN = Object.keys(SIZE).filter(sort => !SOLD.includes(sort));
   // The corner of a turned w by d plan that starts at (0, 0) again. Unturned, the front looks to +y.
   const slide = (k, w, d) => k === 1 ? [d, 0] : k === 2 ? [w, d] : k === 3 ? [0, w] : [0, 0];
   // How much of a block something fills. A great tree likes some lawn round it.
@@ -328,5 +328,5 @@
     };
     return T;
   }
-  root.Quarters = { Town, plot, make, SIZE, LAND, RING };
+  root.Quarters = { Town, plot, make, SIZE, SOLD, LAND, RING };
 })(this);

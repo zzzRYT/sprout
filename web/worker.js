@@ -53,16 +53,18 @@
     const notes = {
       first: !state.done && !state.sites.length ? 'none' : at < building ? 'building' : 'done', news, detecting: !!detector, buildings: state.homes + state.big, people: state.people,
       sites: state.sites.map(o => `${o.name} ${Math.floor(o.part * 100)}% ${o.left}`), next: state.next, seconds: state.today.habits.working || 0, breaks: state.today.habits.resting || 0,
-      built: state.today.built, editing, chosen, message, undo: state.undo > 0, purse: state.purse, coins: state.coins, shop: shopping ? town.shop() : null,
+      built: state.today.built, editing, chosen, message, undo: state.undo > 0, purse: state.purse, coins: state.coins, shop: shopping ? shelved() : null, shelves: Sprout.shelves, shelf,
     };
     const text = JSON.stringify(notes);
     if (text !== told) { told = text; self.postMessage({ type: 'notes', notes }); }
   }
 
+  const shelved = () => town.shop().filter(ware => ware.shelf === shelf);
+
   // ---- looking around: TownScreen in TownModel.swift
 
   function aim(change) {
-    const held = v => Math.max(-700, Math.min(700, v)), next = { ...cam, ...change }; // the land ends somewhere
+    const held = v => Math.max(-900, Math.min(900, v)), next = { ...cam, ...change }; // the land ends somewhere
     cam = { q: next.q & 3, x: held(next.x), y: held(next.y), near: next.near };
     touched = wall();
   }
@@ -79,7 +81,7 @@
 
   // ---- changing the town
 
-  let editing = false, shopping = false, chosen = null, offers = [], message = '', plan = null, held = null;
+  let editing = false, shopping = false, shelf = Sprout.shelves[0], chosen = null, offers = [], message = '', plan = null, held = null;
   function select(id) {
     plan = null; message = ''; chosen = id ? town.select(id) : null; if (chosen) shopping = false;
     offer();
@@ -159,7 +161,8 @@
 
     edit(message) { editing = message.on; shopping = false; held = null; select(0); },
     collect() { collect(); },
-    shop({ on }) { shopping = on; if (on) self.postMessage({ type: 'wares', wares: town.shop().map(({ form }) => ({ form, ...pictured(town.design(form)) })) }); select(0); },
+    /// Only the shelf that is being looked at is drawn.
+    shop({ on, shelf: at = shelf }) { shopping = on; shelf = at; if (on) self.postMessage({ type: 'wares', wares: shelved().map(({ form }) => ({ form, ...pictured(town.design(form)) })) }); select(0); },
     buy({ form }) {
       const id = town.buy(form, cam); if (!id) { message = '세울 자리를 찾지 못했어요.'; return tell(true); }
       select(id); aim({ x: chosen.x, y: chosen.y }); message = `${chosen.name} 완성! 끌어서 원하는 자리로 옮길 수 있어요.`; save();

@@ -118,7 +118,8 @@ final class TownScreen: ObservableObject {
     @Published private(set) var offers: [Village.Offer] = []
     @Published private(set) var message: String?
     @Published private(set) var shopping = false
-    /// What the shop has, drawn when it opens.
+    @Published private(set) var shelf = "이야기"
+    /// What the open shelf of the shop has, drawn when somebody looks at it.
     private(set) var pictures: [String: CGImage] = [:]
     /// Where the chosen building would stand if it were let go now.
     @Published private(set) var plan: Village.Spot?
@@ -141,8 +142,8 @@ final class TownScreen: ObservableObject {
         var next = camera
         change(&next)
         // The land ends somewhere.
-        next.x = min(700, max(-700, next.x))
-        next.y = min(700, max(-700, next.y))
+        next.x = min(900, max(-900, next.x))
+        next.y = min(900, max(-900, next.y))
         touched = Date()
         guard next != camera else { return }
         camera = next
@@ -180,10 +181,11 @@ final class TownScreen: ObservableObject {
         if got > 0 { message = "금화 \(got)닢을 받았어요." }
     }
 
-    func shop(_ open: Bool) {
+    func shop(_ open: Bool, shelf: String? = nil) {
         select(nil)
+        self.shelf = shelf ?? self.shelf
         if open {
-            for ware in town.village.shop() { pictures[ware.form] = town.village.sample(ware, turn: camera.turn).flatMap(TownView.cgImage) }
+            for ware in town.village.shop() where ware.shelf == self.shelf { pictures[ware.form] = town.village.sample(ware, turn: camera.turn).flatMap(TownView.cgImage) }
         }
         shopping = open
     }

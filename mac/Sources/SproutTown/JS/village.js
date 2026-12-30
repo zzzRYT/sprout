@@ -48,19 +48,11 @@
     factory: { saw: '방직 공장', timber: '제재소', kiln: '도자기 공장', brewery: '양조장', iron: '제철소', clockwork: '시계 공장' },
     sight: { wheel: '대관람차', arena: '원형 극장', stars: '천문대', giant: '거인 석상', balloon: '열기구', garden: '하늘 정원', beacon: '등대', windmill: '풍차 언덕', stones: '선돌' }
   };
-  /* What the shop has, one of each for a town: places out of the stories of the Middle Ages and what they cost. An ordinary
-   * day finishes about a dozen coins' worth of buildings. */
-  const SHOP = {
-    lambs: { name: '양이 열리는 나무', price: 30, tale: '열매가 익으면 새끼 양이 나온다는 나무예요. 14세기 『맨더빌 여행기』에 나와요' },
-    cockaigne: { name: '코케인의 과자 집', price: 40, tale: '벽도 지붕도 먹을 수 있는 배부른 나라, 코케인의 집이에요. 배고프던 중세 사람들이 노래로 지어 불렀어요' },
-    unicorn: { name: '유니콘의 뜰', price: 50, tale: '1500년 무렵 태피스트리에 짜 넣은 유니콘이에요. 울타리가 낮은데도 뛰어넘지 않고 석류나무 아래에서 쉬어요' },
-    alchemist: { name: '연금술사의 탑', price: 70, tale: '파리의 니콜라 플라멜이 현자의 돌을 만들었다는 전설이 있어요. 이 탑의 불은 꺼지지 않아요' },
-    turtle: { name: '섬을 업은 거북', price: 90, tale: '뱃사람들이 섬인 줄 알고 배를 댔다는 바다 짐승이에요. 중세 동물 책에 아스피도켈론이라고 나와요' },
-    skyship: { name: '하늘배 나루', price: 120, tale: '749년 아일랜드 하늘에 배가 떴다는 기록이 있어요. 닻이 교회에 걸렸다는 이야기는 나중에 붙었어요' },
-    dragon: { name: '용이 잠든 탑', price: 160, tale: '폴란드 크라쿠프의 바벨 언덕 아래 살았다는 용이에요. 여기서는 보물 곁에서 자요' },
-    camelot: { name: '카멜롯 성', price: 240, tale: '아서왕의 성이에요. 1170년대 이야기에 이름이 처음 나왔는데, 어디에 있었는지는 아무도 몰라요' }
-  };
-  SORT.special = '특별한 건물'; FORM.special = Object.fromEntries(Object.entries(SHOP).map(([form, { name }]) => [form, name]));
+  // What the shop has: shop.js. Which of its sizes a thing comes in is told by the script that draws it.
+  const { WARES: SHOP, SHELVES } = root.Shop, SOLD = Object.fromEntries(Q.SOLD.flatMap(sort => Object.keys(root.Places.MAKE[sort].forms).map(form => [form, sort])));
+  for (const sort of Q.SOLD) { SORT[sort] = sort === 'special' || sort === 'grand' ? '특별한 건물' : '세계 유산'; FORM[sort] = Object.fromEntries(Object.entries(SHOP).filter(([form]) => SOLD[form] === sort).map(([form, { name }]) => [form, name])); }
+  // How often the land can grow. The last two rings leave an old town room for all that the shop has.
+  const RINGS = 6;
   // Coins lie on this many buildings at most, so that a town left alone does not fill up with them.
   const MARKS = 12;
   const nameOf = d => d.heart ? '마을 광장' : d.sort === 'house' ? TAG[d.look && d.look.tag] || HOUSE[d.kind] || '집' : FORM[d.sort][d.form];
@@ -105,7 +97,7 @@
     let s = save ? typeof save === 'string' ? JSON.parse(save) : save : null, T; const undone = [];
     if (s) {
       if (!s.sites || 'site' in s) { s.sites = s.site ? [s.site] : []; delete s.site; } // last kept by a version that built one at a time
-      check(s.v === 1 && /^[0-9a-f]{32}$/.test(s.key) && whole(s.rings, 0, 4) && whole(s.ids, 0, 1e6) && Array.isArray(s.items) && s.items.length < 2e4 && Array.isArray(s.blocks), 'shape');
+      check(s.v === 1 && /^[0-9a-f]{32}$/.test(s.key) && whole(s.rings, 0, RINGS) && whole(s.ids, 0, 1e6) && Array.isArray(s.items) && s.items.length < 2e4 && Array.isArray(s.blocks), 'shape');
       check(number(s.done, 0, 1e9) && Object.values(s.taste).every(v => number(v, 0, 1e12)), 'numbers');
       check(Array.isArray(s.orders) && s.orders.length < 4, 'orders'); for (const o of s.orders) { check(whole(o.seed, 0, 4294967295), 'order'); dress(o); }
       check(Array.isArray(s.sites) && s.sites.length <= SITES && new Set(s.sites.map(o => o.id)).size === s.sites.length, 'sites');
@@ -121,7 +113,7 @@
     function lay() {
       T = Q.Town(seed, s.rings);
       for (const id of s.blocks) T.open(id);
-      for (const it of s.items) { check(whole(it.id, 1, s.ids) && whole(it.X, -900, 900) && whole(it.Y, -900, 900) && whole(it.k, 0, 3) && !T.items.has(it.id), 'place'); T.put(sound(it.d), it.X, it.Y, it.k, it.id); }
+      for (const it of s.items) { check(whole(it.id, 1, s.ids) && whole(it.X, -1000, 1000) && whole(it.Y, -1000, 1000) && whole(it.k, 0, 3) && !T.items.has(it.id), 'place'); T.put(sound(it.d), it.X, it.Y, it.k, it.id); }
       for (const o of s.sites) { const it = T.items.get(o.id); check(it, 'site'); T.build(it, o.got / o.need); }
       T.log.length = 0; V.town = T;
     }
@@ -136,7 +128,7 @@
     const isCottage = o => { const { sort, kind } = T.items.get(o.id).design; return sort === 'house' && kind === 'cottage'; }, lacking = sites => due(furthest(STEADY)) > 0 && !sites.some(isCottage);
     /// Finds ground for something, with more land laid round the town when there is none left.
     function roomy(find) {
-      const it = find(); if (it || s.rings === 4) return it;
+      const it = find(); if (it || s.rings === RINGS) return it;
       keep(); s.rings++; lay(); said.push({ text: '빈 땅이 없어서 마을이 더 넓어졌어요', grown: true }); return find();
     }
     /// Begins another building. A cottage leaves the big things and what a capture decided for the one after it.
@@ -144,7 +136,7 @@
       const had = {}; for (const { design: d } of T.items.values()) had[d.sort] = (had[d.sort] || 0) + 1;
       let by; const wish = cottage ? null : sort => due(bring(sort)) / (1 + (had[sort] || 0) * 3);
       const style = () => { if (cottage) { by = furthest(STEADY); return { kind: 'cottage' }; } if (s.orders.length) { by = 'shot'; return s.orders.shift(); } by = furthest(NAMES); return { kind: HABITS[by].kind }; };
-      const id = s.ids + 1, it = roomy(() => T.next(id, wish, style)); if (!it) return null; // shortcut: the land stops at four rings, about 5,200 buildings; add rings when anybody gets there
+      const id = s.ids + 1, it = roomy(() => T.next(id, wish, style)); if (!it) return null; // shortcut: the land stops at six rings, about 8,200 buildings; add rings when anybody gets there
       s.ids = id; const { sort } = it.design;
       // The great tree of a square counts, as it does for the choice.
       if (sort !== 'house') by = !had[sort] ? 'first' : due(bring(sort)) > 0 ? bring(sort) : 'room';
@@ -185,7 +177,7 @@
     function story(id) {
       const now = s.sites.find(o => o.id === id), w = now ? note(now) : s.why[id]; if (!w) return '이유를 적어 두기 전에 지은 건물이에요.';
       const parts = Object.entries(w.mix || {}).map(([h, n]) => `${HABITS[h].title} ${amount(h, n)}`).join(' · ');
-      const { design: d } = T.items.get(id); return [d.sort === 'special' && SHOP[d.form].tale, cause(w, now), now ? `${parts && `지금까지 ${parts}이 들었고, `}지금처럼 일하면 ${amount('working', wait(now))}쯤 뒤에 완성돼요` : parts && `짓는 데 ${parts}이 들었어요`].filter(Boolean).map(line => line + '.').join('\n');
+      const { design: d } = T.items.get(id); return [Q.SOLD.includes(d.sort) && SHOP[d.form].tale, cause(w, now), now ? `${parts && `지금까지 ${parts}이 들었고, `}지금처럼 일하면 ${amount('working', wait(now))}쯤 뒤에 완성돼요` : parts && `짓는 데 ${parts}이 들었어요`].filter(Boolean).map(line => line + '.').join('\n');
     }
     let said = [];
     function finish(site) {
@@ -261,7 +253,7 @@
       select(id) { const it = T.items.get(id); return it ? { id, name: nameOf(it.design), sort: it.design.sort === 'house' ? '' : SORT[it.design.sort], fixed: it.fixed, coins: s.coins[id] || 0, building: s.sites.some(o => o.id === id), story: it.fixed ? '' : story(id), x: it.X + it.W / 2, y: it.Y + it.D / 2 } : null; },
       /// Four other looks for a building.
       offers(id) {
-        const it = T.items.get(id); if (!it || it.fixed || it.design.sort === 'special') return [];
+        const it = T.items.get(id); if (!it || it.fixed || Q.SOLD.includes(it.design.sort)) return [];
         const d = it.design, q = rng((seed + id * 7919 + ++s.asked * 104729) >>> 0), any = list => list.splice(q.int(0, list.length - 1), 1)[0];
         const pool = d.sort === 'house' ? kinds.slice() : Object.keys(root.Places.MAKE[d.sort].forms).filter(f => f !== d.form);
         return [0, 1, 2, 3].map(() => { const one = any(pool), seed = q.int(1, 1e6); return d.sort === 'house' ? { sort: 'house', w: d.w, d: it.d, kind: one, size: q.pick(sizes), seed } : { sort: d.sort, form: one, seed: seed % 9999 + 1 }; }).map(d => ({ design: d, name: nameOf(d) }));
@@ -289,7 +281,7 @@
       // --- coins, and what they are for
       /// Takes the coins lying on a building, or on all of them. Answers with how many there were.
       collect(id) { let n = 0; for (const from of id === undefined ? Object.keys(s.coins) : [id]) if (has(s.coins, String(from))) { n += s.coins[from]; delete s.coins[from]; } s.purse += n; return n; },
-      design: form => ({ sort: 'special', form, seed: seed % 9999 + 1 }),
+      design: form => ({ sort: SOLD[form], form, seed: seed % 9999 + 1 }),
       /// `here` stands in the town; `owned` was paid for once and costs nothing to put up again.
       shop() { const here = new Set([...T.items.values()].map(it => it.design.form)); return Object.entries(SHOP).map(([form, it]) => ({ form, ...it, here: here.has(form), owned: s.owned.includes(form), short: Math.max(0, it.price - s.purse) })); },
       /// Puts one up near the ground (x, y), as somebody at corner `q` sees it. Answers with its number, or 0 when it can't be had.
@@ -345,5 +337,5 @@
 
   /// What somebody who does much of this sees more of, for the day's journal.
   const leads = h => `${SORT[HABITS[h].sort]} · ${HOUSE[HABITS[h].kind]}`;
-  root.Village = { open, usual, HABITS, NAMES, SHOP, leads, nameOf, need };
+  root.Village = { open, usual, HABITS, NAMES, SHOP, SHELVES, leads, nameOf, need };
 })(this);
