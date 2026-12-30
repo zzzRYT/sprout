@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const P = root.PixelGen, W = root.Weather, { C, ihash, quarter, unturn } = P;
-  const SIDE = 26, POP = .35, DUST = .6, PART = 6144;
+  const SIDE = 26, POP = .35, DUST = .6, FALL = .7, PART = 6144;
   const clamp = v => v < 0 ? 0 : v > 1 ? 1 : v, same = () => Uint8Array.from({ length: P.RGB.length }, (_, i) => i);
   // Young crops, and what they are when ripe; the water that glitters.
   const RIPE = same(), CROP = new Uint8Array(P.RGB.length), WATER = new Uint8Array(P.RGB.length);
@@ -75,14 +75,14 @@
   const LAYERS = ['out', 'depth', 'pid', 'bid', 'cls', 'emit', 'ghost', 'up', 'dim', 'final'];
   function View(village) {
     let pic = null, next = null, seen = null, out = null, top = null; // `top`: the newest building this view knows
-    let wake = 1, mood = null, first = 0, lapse = false; const walks = new Map(), trips = new WeakMap(); // who is out: see below
+    let wake = 1, mood = null, first = 0, lapse = false, calm = false, draft = {}; const walks = new Map(), trips = new WeakMap(); // who is out: see below
     const V = {};
 
     // A picture is the town from one corner, by day or by night: only a change of those needs a whole new one.
     const newest = T => { let id = 0; for (const k of T.items.keys()) if (k > id) id = k; return id; };
     function begin(o, key) {
       if (top === null) top = newest(village.town);
-      const sc = new P.Scene(o.w, o.h, 0, 0), T = village.town, p = { key, T, sc, q: o.cam.q, bodies: new Map(), boxes: new Map(), log: T.log.length, todo: [], movers: [], folk: [], loose: null, list: null, worn: new Map(), still: null, water: null, eaves: null, dress: '', band: null, moved: -1 };
+      const sc = new P.Scene(o.w, o.h, 0, 0), T = village.town, p = { key, T, sc, q: o.cam.q, bodies: new Map(), boxes: new Map(), log: T.log.length, todo: [], movers: [], folk: [], falls: [], loose: null, list: null, worn: new Map(), still: null, water: null, eaves: null, dress: '', band: null, moved: -1 };
       sc.turn = o.cam.q; sc.time = o.dusk ? 'dusk' : 'day'; sc.ground = (x, y, px, py) => T.ground(x, y, px - sc.ox, py - sc.oy);
       sc.within = (x0, y0, x1, y1) => { const some = []; for (const b of p.bodies.values()) { const r = b.box; if (r[2] >= x0 && r[0] <= x1 && r[3] >= y0 && r[1] <= y1) for (const x of b.pieces) some.push(x); } return some; };
       [sc.ox, sc.oy] = middle(p, o); p.rr = P.render(sc, { region: [0, 0, 0, 0] }); P.post(sc, p.rr, { region: [0, 0, 0, 0], sprites: false });
@@ -114,7 +114,7 @@
     // --- what stands where. Only what is in sight is made.
     function furnish(p) {
       const { sc, bodies, T } = p; let changed = !p.loose; const gone = new Set();
-      for (const [id, b] of bodies) if (T.items.get(id) !== b.it) { for (const x of b.pieces) gone.add(x); bodies.delete(id); changed = true; }
+      for (const [id, b] of bodies) if (T.items.get(id) !== b.it) { if (!T.items.has(id) && !calm) p.falls.push(fallen(p, b)); for (const x of b.pieces) gone.add(x); bodies.delete(id); changed = true; }
       if (gone.size) { for (const x of gone) if (x._i !== undefined) p.rr.pcs[x._i] = null; }
       for (const it of T.items.values()) {
         if (bodies.has(it.id)) continue;
@@ -189,7 +189,7 @@
     /* Moves one building on. Its walls go up as fast as they are earned, but never faster than an eye can follow. */
     function raise(p, b, t, step, o, sprites) {
       const { site, it } = b, { groups } = site;
-      b.shown = o.reduce ? it.part : Math.min(it.part, b.shown + step / (it.design.sort === 'house' ? 7 : 12));
+      b.shown = o.reduce ? it.part : Math.min(it.part, b.shown + (p.falls.length ? 0 : step) / (it.design.sort === 'house' ? 7 : 12));
       const n = b.shown >= 1 ? groups.length : Math.min(groups.length - 1, Math.floor(b.shown * groups.length + 1e-6)), box = [1e9, 1e9, -1e9, -1e9];
       const grow = r => { if (r) { box[0] = Math.min(box[0], r[0]); box[1] = Math.min(box[1], r[1]); box[2] = Math.max(box[2], r[2]); box[3] = Math.max(box[3], r[3]); } };
       for (let i = site.n; i < n; i++) site.born[i] = o.reduce ? -1e9 : t;
@@ -207,7 +207,7 @@
         }
       });
       const r = shown(p, [Math.floor(box[0] - 4), Math.floor(box[1] - 4), Math.ceil(box[2] + 4), Math.ceil(box[3] + 4)]); if (!empty(r)) draw(p, r);
-      if (b.shown >= 1 && t - site.born[groups.length - 1] >= POP && !groups.some(g => g[0].anim)) { b.site = null; b.done = t; p.loose = null; return; }
+      if (b.shown >= 1 && t - site.born[groups.length - 1] >= POP && !groups.some(g => g[0].anim)) { b.site = null; b.done = t; p.loose = null; if (b.body.shades.length) want(p, [shown(p, b.box)]); return; } // its small shadows come with the last wall
       // The builders work while the user does, sit down when nobody is there and go home after a while.
       const T = p.T, crew = it.design.sort === 'house' ? 1 : 3, [fx, fy] = T.front(it), [dx, dy] = [[0, 1], [-1, 0], [0, -1], [1, 0]][it.k], [vx, vy] = quarter(dx, dy, p.q);
       for (let k = 0; k < crew; k++) {
@@ -216,6 +216,20 @@
         sprites.push({ ...root.Folk.person(s.who, x, y, { pose: work ? hit ? 'down' : 'up' : 'rest', left, weather: p.sc.weather }), bias: 2 });
         if (work && hit) sprites.push({ type: 'px', x: x + (left ? -1.8 : 1.8), y: y - (left ? -1.8 : 1.8), z: 6, col: C('glow', 3), lit: 1, bias: 3 });
       }
+    }
+    // What was taken down goes on standing as a picture until the ground behind it is drawn. Then it sinks into its own dust.
+    function fallen(p, { it, box }) {
+      const { sc, rr } = p, r = shown(p, box), dots = [], foot = new Map(); // the lowest pixel of every column
+      for (let y = r[1]; y < r[3]; y++) for (let x = r[0]; x < r[2]; x++) { const i = y * sc.w + x; if (rr.bid[i] === it.id && rr.cls[i] === 2) { dots.push([x - sc.ox, y - sc.oy, rr.final[i]]); foot.set(x - sc.ox, y - sc.oy); } }
+      return { it, dots, foot, since: null };
+    }
+    function sink(p, f, t, buf) {
+      const { sc } = p, tall = 1 - ((t - (f.since ?? t)) / FALL) ** 2; if (tall <= 0) return;
+      for (const [a, b, c] of f.dots) { const low = f.foot.get(a), x = a + sc.ox, y = Math.round(low - (low - b) * tall) + sc.oy; if (x >= 0 && y >= 0 && x < sc.w && y < sc.h) buf[y * sc.w + x] = c; }
+    }
+    function dust({ it }, age, q, sprites) {
+      const [x, y] = quarter(it.X + it.W / 2, it.Y + it.D / 2, q), f = Math.min(1, age / FALL), [w, d] = it.k + q & 1 ? [it.d, it.w] : [it.w, it.d];
+      for (let k = 0; k < 14; k++) { const ang = k / 14 * Math.PI * 2 + it.id, far = .15 + ihash(it.id, k, 41) * .3 + f * .25; sprites.push({ type: 'puff', x: x + Math.cos(ang) * w * far, y: y + Math.sin(ang) * d * far, z: 1 + f * 5, r: 2 + f * 3, a: f < .6 ? 1 : 1 - (f - .6) * 2, c: C('cream', 4), c2: C('path', 3), bias: 2 }); }
     }
     // How high a building is. A tree has hardly any solids: its crown is a picture.
     const summit = b => b.top ??= Math.max(around(b.pieces)[5], b.it.design.sort === 'tree' ? 62 : 0);
@@ -272,32 +286,40 @@
     }
 
     // --- marks for editing
-    function outline(p, buf, id) {
+    function outline(p, buf, id, ramp = 'gold') {
       const b = p.bodies.get(id); if (!b) return; const { W: w, H: h, bid } = p.rr, r = reach(p, [b.it.X, b.it.Y, b.it.W, b.it.D]);
-      ground(p, buf, b.it, 'gold', false);
+      ground(p, buf, b.it, ramp, false, ramp === 'gold');
       for (let y = r[1]; y < r[3]; y++) for (let x = r[0]; x < r[2]; x++) {
         const i = y * w + x; if (bid[i] !== id) continue;
-        if (bid[i - 1] !== id || bid[i + 1] !== id || bid[i - w] !== id || bid[i + w] !== id) buf[i] = C('gold', 3);
-        else if (bid[i - 2] !== id || bid[i + 2] !== id || bid[i - 2 * w] !== id || bid[i + 2 * w] !== id) buf[i] = C('cream', 4);
+        if (bid[i - 1] !== id || bid[i + 1] !== id || bid[i - w] !== id || bid[i + w] !== id) buf[i] = C(ramp, 3);
+        else if (ramp === 'gold' && bid[i - 2] !== id || bid[i + 2] !== id || bid[i - 2 * w] !== id || bid[i + 2 * w] !== id) buf[i] = C('cream', 4);
       }
     }
-    function ground(p, buf, { X, Y, W: w, D: d }, ramp, over) { // a lot drawn on the ground, or over everything
+    function ground(p, buf, { X, Y, W: w, D: d }, ramp, over, full = true) { // a lot drawn on the ground, or over everything
       const { sc } = p, r = reach(p, [X, Y, w, d]), light = C(ramp, 3), soft = C(ramp, 2);
       for (let py = r[1]; py < r[3]; py++) for (let px = r[0]; px < r[2]; px++) {
         const i = py * sc.w + px; if (!over && p.rr.cls[i] !== 1) continue;
         const [x, y] = spot(p, px, py), e = Math.min(x - X, X + w - x, y - Y, Y + d - y); if (e < 0) continue;
-        if (e < .8) buf[i] = light; else if ((px + py) % 2 === 0) buf[i] = soft;
+        if (e < .8) buf[i] = light; else if (full && (px + py) % 2 === 0) buf[i] = soft;
+      }
+    }
+    // What is being set down, as it will look there, with every fourth pixel left out so that it is not taken for a building.
+    function sketch(p, buf, { id, form, X, Y, W: w, D: d, k }, dusk) {
+      const { sc } = p, it = p.T.items.get(id), key = [id, form, k, p.q].join(); if (draft.key !== key) draft = { key, ...sample(form ? village.design(form) : it.design, k + p.q & 3) };
+      const [u, v] = quarter(X + (k === 1 || k === 2 ? w : 0), Y + (k > 1 ? d : 0), p.q), x0 = 2 * (u - v) + sc.ox - draft.ox, y0 = u + v + sc.oy - draft.oy;
+      for (let j = Math.max(0, -y0); j < Math.min(draft.h, sc.h - y0); j++) for (let i = Math.max(0, -x0); i < Math.min(draft.w, sc.w - x0); i++) {
+        const n = j * draft.w + i, x = x0 + i, y = y0 + j; if (draft.own[n] && (x & 1 || y & 1)) buf[y * sc.w + x] = dusk ? P.NIGHT[draft.pixels[n]] : draft.pixels[n];
       }
     }
     const spot = (p, px, py) => { const a = (px + .5 - p.sc.ox) / 2, b = py + .5 - p.sc.oy; return unturn((a + b) / 2, (b - a) / 2, p.q); };
 
     // --- one frame
     /* `o`: w and h of the picture wanted; cam { q, x, y }, the corner it is seen from and the ground in its middle; now in
-     * seconds; dusk, reduce, resting, busy; climate and ripe; select an id, plan a lot to show; budget in ms, or none for a
+     * seconds; dusk, reduce, resting, busy; climate and ripe; select an id, plan a spot of `Village` to show; budget in ms, or none for a
      * picture that has to be finished at once. */
     V.frame = o => {
       const until = o.budget ? Date.now() + o.budget : Infinity, t = o.now, step = seen === null ? 0 : Math.max(0, Math.min(.25, t - seen)), key = o.cam.q + (o.dusk ? 'n' : 'd');
-      if (seen === null) first = t; lapse = seen !== null && t - seen > 5; seen = t; V.rest(!!o.resting, t); wake = o.reduce ? +!o.resting : level(t);
+      if (seen === null) first = t; lapse = seen !== null && t - seen > 5; seen = t; calm = !!o.reduce; V.rest(!!o.resting, t); wake = o.reduce ? +!o.resting : level(t);
       const climate = o.climate, weather = climate ? { umbrella: climate.rain > .15, scarf: climate.cover > .3 || (climate.mix > .5 ? climate.to : climate.from) === 'winter' } : {};
       const right = p => p && p.key === key && p.T === village.town;
       if (right(pic)) next = null;
@@ -310,19 +332,20 @@
       if (!p.loose) furnish(p);
       if (!next) bake(p, until);
       if (p.band !== null) { const tall = until === Infinity || o.reduce ? sc.h : Math.ceil(sc.h / 16), y = p.band; P.post(sc, p.rr, { region: [0, y, sc.w, y + tall], sprites: false }); p.stale = true; p.band = y + tall < sc.h ? y + tall : null; }
+      p.falls = p.falls.filter(f => t - (f.since ?? t) < FALL); for (const f of p.falls) { rising = true; if (!p.todo.length) f.since ??= t; if (f.since !== null) dust(f, t - f.since, p.q, sc.sprites); }
       // While the picture moves its trees and lamps are drawn one by one; once it rests, as one list of pixels.
       const list = standing(p, o), near = s => inSight(sc, s, 60, 4, 130), gliding = t - p.moved < .3 && !o.reduce; if (!gliding) { if (!p.still) { p.still = P.fixedPixels(sc, p.rr, list.filter(near)); p.stale = true; } } else for (const s of list) if (near(s)) sc.sprites.push(s);
       for (const s of p.movers) if (inSight(sc, s, 30, 20, 60)) live(sc.sprites, s, o.reduce ? 3 : t, o.dusk);
       mingle(p, t, step, o, sc.sprites); stroll(p, step, o, sc.sprites); sc.sprites.sort(byDepth);
       const buf = out && out.length === sc.w * sc.h ? out : out = new Uint8Array(sc.w * sc.h); // `quiet` is the picture with everything on it that stands still.
       if (!gliding && p.stale) { if (p.quiet?.length !== buf.length) p.quiet = new Uint8Array(buf.length); p.quiet.set(p.rr.final); P.paintFixed(p.still, p.rr, p.quiet); p.stale = false; }
-      const under = gliding ? p.rr.final : p.quiet; buf.set(under);
+      const under = gliding ? p.rr.final : p.quiet; buf.set(under); for (const f of p.falls) sink(p, f, t, buf);
       if (!o.reduce && !gliding) glitter(p, buf, t);
       if (o.dusk && wake < .75) for (const i of p.rr.windows) { const pc = p.rr.pcs[p.rr.pid[i]]; if (pc && dark(pc.home) && under[i] === p.rr.final[i]) buf[i] = C('ink', 1); }
       P.overlay(sc, p.rr, buf, gliding ? null : p.still.foot);
       if (climate) { if (gliding) p.rr.eaves = []; else if (climate.rain > .04) p.eaves ||= p.rr.eaves = W.eaves(p.rr); W.paint(sc, p.rr, buf, climate, t, o.reduce); }
       if (o.select) outline(p, buf, o.select);
-      if (o.plan) ground(p, buf, o.plan, o.plan.free ? 'glow' : 'red', true);
+      if (o.plan) { if (o.plan.free) sketch(p, buf, o.plan, o.dusk); ground(p, buf, o.plan, o.plan.free ? 'glow' : 'red', true, !o.plan.free); for (const id of o.plan.falls) outline(p, buf, id, 'red'); }
       signs(p, o, buf); coins(p, o, buf);
       if (p.log !== p.known) { p.known = p.log; top = newest(village.town); }
       V.width = sc.w; V.height = sc.h; V.baking = !!next || p.todo.length > 0 || p.band !== null; V.rising = rising; V.asleep = wake === 0;
@@ -413,7 +436,10 @@
     const sc = new P.Scene(Math.ceil(b[2] - b[0]) + 16, Math.ceil(b[3] - b[1]) + 14, 0, 0); sc.ox = Math.round(8 - b[0]); sc.oy = Math.round(8 - b[1]); sc.turn = q; sc.weather = {};
     sc.ground = (x, y, px, py) => { const c = it.ground ? it.ground(x, y, px - sc.ox, py - sc.oy) : -1; return c < 0 ? lawn(x, y) : c; };
     sc.add(pieces); sc.sprites = []; for (const s of stands) if (moves(s)) live(sc.sprites, s, 3, false); else sc.sprites.push(dressed(s, sc));
-    sc.sprites.sort(byDepth); shadows(sc, it.shades.map(s => cast(s, q)), [0, 0, sc.w, sc.h]); return { w: sc.w, h: sc.h, pixels: P.post(sc, P.render(sc)) };
+    sc.sprites.sort(byDepth); shadows(sc, it.shades.map(s => cast(s, q)), [0, 0, sc.w, sc.h]); const rr = P.render(sc), pixels = P.post(sc, rr), own = new Uint8Array(pixels.length);
+    // `own` is all but the lawn round it. The picture counts from (ox, oy), the corner of the design.
+    for (let i = 0; i < own.length; i++) { const a = (i % sc.w + .5 - sc.ox) / 2, c = Math.floor(i / sc.w) + .5 - sc.oy, [x, y] = unturn((a + c) / 2, (c - a) / 2, q); own[i] = +(rr.cls[i] !== 1 || pixels[i] !== rr.out[i] || x >= 0 && y >= 0 && x < it.w && y < it.d); }
+    return { w: sc.w, h: sc.h, ox: sc.ox, oy: sc.oy, pixels, own };
   }
 
   root.Sprout = { View, fit, sample, open: root.Village.open, shelves: root.Village.SHELVES, palette: () => P.RGB };

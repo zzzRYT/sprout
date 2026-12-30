@@ -148,10 +148,12 @@
     // --- setting down. `log` keeps every patch of ground that has to be drawn again, for whoever draws the town.
     const patch = (x0, y0, x1, y1) => log.push([x0, y0, x1 - x0, y1 - y0]), mark = it => patch(it.X - 3, it.Y - 3, it.X + it.W + 3, it.Y + it.D + 3);
     const fill = (it, v) => { for (let y = it.Y; y < it.Y + it.D; y++) for (let x = it.X; x < it.X + it.W; x++) { const c = cell(x, y); if (c >= 0 && (v || occ[c] === it.id)) occ[c] = v; } };
-    const room = (X, Y, W, D, me, open) => { for (let y = Y; y < Y + D; y++) for (let x = X; x < X + W; x++) { const c = cell(x, y); if (c < 0 || road[c] < .3 || occ[c] && occ[c] !== me || leafAt[c] === middle.id && !open) return false; } return true; };
+    const room = (X, Y, W, D) => { for (let y = Y; y < Y + D; y++) for (let x = X; x < X + W; x++) { const c = cell(x, y); if (c < 0 || road[c] < .3 || occ[c] || leafAt[c] === middle.id) return false; } return true; };
+    // Only what was bought may stand on a street. Everybody looks for a way round it then, and for the old one once it is gone.
+    const bought = d => SOLD.includes(d.sort), built = n => occ[cell(n.x, n.y)] !== 0, detour = d => { if (bought(d)) for (const it of items.values()) it.way = it.lanes = null; };
     /// Sets a design down with its corner at (X, Y), turned by k quarters.
     T.put = (d, X, Y, k, id) => {
-      const [w, deep] = plot(d), it = { id, design: d, X, Y, k, w, d: deep, W: k & 1 ? deep : w, D: k & 1 ? w : deep, part: 1, fixed: !!d.heart }; fill(it, id); items.set(id, it); mark(it); return it;
+      const [w, deep] = plot(d), it = { id, design: d, X, Y, k, w, d: deep, W: k & 1 ? deep : w, D: k & 1 ? w : deep, part: 1, fixed: !!d.heart }; fill(it, id); items.set(id, it); mark(it); detour(d); return it;
     };
     /// Everything that is drawn of a building, in the town's own space, made when somebody first looks.
     T.body = it => {
@@ -176,7 +178,7 @@
         for (let i = 0; i < way.length; i += 24) { const run = way.slice(i, i + 24), xs = run.map(m => m.x), ys = run.map(m => m.y); patch(least(xs) - 5, least(ys) - 5, most(xs) + 5, most(ys) + 5); }
       }
     };
-    T.remove = it => { fill(it, 0); items.delete(it.id); mark(it); for (const l of L.leaves) { l.full = false; for (const s of l.sides) for (const n of s.list) n.shut = null; } };
+    T.remove = it => { fill(it, 0); items.delete(it.id); mark(it); detour(it.design); for (const l of L.leaves) { l.full = false; for (const s of l.sides) for (const n of s.list) n.shut = null; } };
     T.replace = (it, d, X, Y, k) => { fill(it, 0); mark(it); return Object.assign(T.put(d, X, Y, k, it.id), { part: it.part, raw: it.raw }); };
     /// Building work goes from 0 to 1. The ground of a square or a lake is laid a little after the start (`raw` until then).
     T.build = (it, part) => { it.part = part; const raw = part < .3; if (!!it.raw !== raw) { it.raw = raw; mark(it); } };
@@ -207,7 +209,7 @@
         if (l === middle || l.full) continue;
         if (l.place && !l.built) { if (!wish) continue; const c = choose(l, wish); T.open(l); if (room(c.X, c.Y, c.W, c.D)) return T.put(c.d, c.X, c.Y, c.k, id); }
         for (const side of l.sides) for (const n of side.list) {
-          if (n.shut && n.shut.has(l.id)) continue;
+          if (n.shut && n.shut.has(l.id) || built(n)) continue;
           const q = rng((seed * 131 + n.x * 7919 + n.y * 104729 + l.id) >>> 0), size = l.score < 70 ? q.pick(['M', 'L', 'L']) : l.score < 130 ? q.pick(['S', 'M', 'L']) : q.pick(['S', 'S', 'M']), back = q.pick([0, 0, 0, 1]);
           let spot = null, w, deep; if (!q.chance(.02)) for (w of [q.int(13, 17), 13, 11]) { for (deep of [15, 12]) if ((spot = lot(l, side, n, w, deep, back))) break; if (spot) break; }
           if (!spot) { (n.shut ||= new Set()).add(l.id); continue; }
@@ -219,19 +221,18 @@
       }
       return null;
     };
-    /* Something bought, on the free ground beside a street nearest to (x, y) and with its front to whoever looks from corner
-     * `q`, or null when there is none. Blocks kept for a big thing stay kept. */
-    T.place = (d, x, y, q, id) => {
-      const [w, deep] = plot(d), off = l => Math.hypot(l.X + l.w / 2 - x, l.Y + l.h / 2 - y), shows = ({ in: [a, b] }) => { const [u, v] = quarter(-a, -b, q); return u + v; };
-      for (const l of L.leaves.filter(l => l !== middle && (l.built || !l.place) && Math.min(l.w, l.h) >= Math.min(w, deep)).sort((a, b) => off(a) - off(b)))
-        for (const side of l.sides.slice().sort((a, b) => shows(b) - shows(a))) for (const n of side.list) { const spot = lot(l, side, n, w, deep, 0); if (spot) { T.open(l); return T.put(d, spot.X, spot.Y, spot.k, id); } }
-      return null;
-    };
     /// The square of a new town: a fountain or a great tree in the middle of its block.
     T.heart = id => { const l = middle, d = rng(seed * 77 + 5).chance(.5) ? { sort: 'tree', seed: seed % 9999 + 1, heart: 1 } : { sort: 'heart', seed, heart: 1 }; T.open(l); if (d.sort === 'tree') d.form = root.Places.make('tree', d.seed).form; return T.put(d, l.X + (l.w - 20 >> 1), l.Y + (l.h - 20 >> 1), 0, id); };
 
-    // --- editing: any clear ground will do
-    T.fits = (it, X, Y, k = it.k) => room(X, Y, k & 1 ? it.d : it.w, k & 1 ? it.w : it.d, it.id);
+    // --- editing
+    /* The buildings on a piece of ground where something is to stand, or null when nothing can: on the square, past the rim of
+     * the land, where something is going up and, unless `street`, on a street. `me` does not count. */
+    T.below = (X, Y, W, D, me, street) => {
+      const ids = new Set(); for (let y = Y; y < Y + D; y++) for (let x = X; x < X + W; x++) { const c = cell(x, y); if (c < 0 || leafAt[c] === middle.id || !street && road[c] < .3) return null; if (occ[c] && occ[c] !== me) ids.add(occ[c]); }
+      const all = [...ids].map(id => items.get(id)); return all.some(it => it.part < 1) ? null : all;
+    };
+    /// Brings the streets to something bought. A block kept for a big thing stays kept when another has them.
+    T.reach = it => { const on = L.leaves.filter(l => l.X < it.X + it.W && l.R > it.X && l.Y < it.Y + it.D && l.B > it.Y); for (const l of on) if (!l.place) T.open(l); if (!on.some(l => l.built)) T.open(on[0]); };
     T.under = (x, y) => { const c = cell(x, y); return c < 0 ? null : items.get(occ[c]) || null; };
 
     // ================================================================ the ground
@@ -240,7 +241,7 @@
     T.ground = (x, y, px, py) => {
       const c = cell(x, y); if (c < 0) return lawn(x, y);
       const it = occ[c] && items.get(occ[c]);
-      if (it && it.design.sort !== 'house' && !it.fixed && !it.raw) { const { ground } = T.body(it), [a, b] = it.local(x, y), g = ground ? ground(a, b, px, py) : -1; if (g >= 0) return g; }
+      if (it && it.design.sort !== 'house' && !it.fixed && !it.raw) { const { ground } = T.body(it), [a, b] = it.local(x, y), g = ground ? ground(a, b, px, py) : -1; if (g >= 0) return g; if (bought(it.design)) return lawn(x, y); }
       const p = at(paved, x, y); if (p < 0) return p > -.4 ? C('stone', 2) : cobble(x, y);
       if (leafAt[c] === middle.id && middle.built) return flags(x, y);
       if (at(track, x, y) < 0) return C('path', ihash(Math.floor(x * 1.4), Math.floor(y * 1.4), 4) < .16 ? 1 : 2);
@@ -270,7 +271,7 @@
     T.loose = () => {
       const sprites = [], lights = [], shades = [];
       for (const t of wood) { if (t.home && t.home.built ? t.fir || t.roll > .75 : t.dense < .72 && t.roll > .14) continue; if (!clear(t.x, t.y, 2.4) || crop(t.x, t.y)) continue; sprites.push(...t.sprites); shades.push(...t.shades); }
-      for (const l of lamps) if (l.n.open && clear(l.n.x, l.n.y, 0)) { sprites.push(...l.sprites); lights.push(...l.lights); }
+      for (const l of lamps) if (l.n.open && clear(l.lights[0][0], l.lights[0][1], 0)) { sprites.push(...l.sprites); lights.push(...l.lights); }
       return { sprites, lights, shades };
     };
 
@@ -317,13 +318,27 @@
       const ways = found.sort((a, b) => a.i + a.j - b.i - b.j).slice(0, 6).map(({ way, i, j }) => from.slice(0, j + 1).concat(way.slice(0, i).reverse()));
       it.doors = { log: log.length, ways: ways.length ? ways : [from] }; return it.doors.ways;
     };
-    /* The way somebody takes from their own door towards the square, as steps of the streets. They keep to it for good. */
+    // The step of the streets after `n` on the way to the square, or the ones round what was built on it.
+    function onward(n) {
+      if (!n.back || !built(n.back)) return n.back ? [n.back] : [];
+      const from = new Map([[n, null]]);
+      for (let edge = [n]; edge.length;) {
+        const more = [];
+        for (const a of edge) for (const b of a.next) if (b.open && !from.has(b) && !built(b)) {
+          from.set(b, a); more.push(b); if (b.far >= n.far) continue;
+          const way = []; for (let m = b; m !== n; m = from.get(m)) way.unshift(m); return way;
+        }
+        edge = more;
+      }
+      return []; // no way round: they turn back there
+    }
+    /* The way somebody takes from their own door towards the square, as steps of the streets. They keep to it until something is built on a street. */
     T.walk = it => {
       if (it.way) return it.way;
       const [x, y] = T.front(it), [nx, ny] = quarter(0, 1.6, it.k); let n = null, gap = 14;
-      for (let j = -12; j <= 12; j++) for (let i = -12; i <= 12; i++) { const m = L.byPlace.get(Math.round(x + i) + ',' + Math.round(y + j)), g = Math.hypot(i, j); if (m && m.open && g < gap) { gap = g; n = m; } }
+      for (let j = -12; j <= 12; j++) for (let i = -12; i <= 12; i++) { const m = L.byPlace.get(Math.round(x + i) + ',' + Math.round(y + j)), g = Math.hypot(i, j); if (m && m.open && g < gap && !built(m)) { gap = g; n = m; } }
       const way = [], long = 24 + ihash(it.id, 5, seed & 255) * 90, steps = n ? Math.ceil(Math.hypot(n.x - x + nx, n.y - y + ny)) : 0; for (let i = 0; i < steps; i++) way.push({ x: x - nx + (n.x - x + nx) * i / steps, y: y - ny + (n.y - y + ny) * i / steps, h: 0 });
-      for (; n && way.length < long; n = n.back) way.push(n);
+      for (let next = n ? [n] : []; next.length && way.length < long; next = onward(next[next.length - 1])) way.push(...next);
       return it.way = way;
     };
     return T;

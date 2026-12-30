@@ -42,6 +42,7 @@ const type = async (css, text) => call('POST', await find(css) + '/value', { tex
 /// A hand on the picture; from a place to itself is a click.
 const drag = ([x, y], to) => call('POST', '/actions', { actions: [{ type: 'pointer', id: 'hand', parameters: { pointerType: 'mouse' }, actions: [
   { type: 'pointerMove', x, y, duration: 0 }, { type: 'pointerDown', button: 0 }, { type: 'pointerMove', x: to[0], y: to[1], duration: 300 }, { type: 'pointerUp', button: 0 }] }] });
+const move = (x, y) => call('POST', '/actions', { actions: [{ type: 'pointer', id: 'hand', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x, y, duration: 0 }] }] });
 const picture = async label => writeFileSync(new URL(`${name}-${label}.png`, dist), Buffer.from(await call('GET', '/screenshot'), 'base64'));
 const saved = `JSON.parse(localStorage.getItem('sprout.village'))`;
 /// Counts the time up to now, as coming back into sight does; by itself it counts twice a minute.
@@ -103,7 +104,7 @@ try {
   await click('#shop');
   await until(`document.querySelectorAll('#wares canvas').length === 9 && /28닢 더/.test(${text('wares')})`);
   await picture('shop');
-  await click('#shelves button:nth-child(5)');
+  await click('#shelves button:nth-child(6)');
   await until(`document.querySelectorAll('#wares canvas').length === 14 && ${text('wares')}.includes('파르테논')`);
   await picture('shop-europe');
   await run(`(() => { const t = ${saved}; t.purse = 200; localStorage.setItem('sprout.village', JSON.stringify(t)); })()`);
@@ -115,7 +116,23 @@ try {
   await click('#shop');
   await until(`document.querySelectorAll('#wares button').length === 8`); // all but the dearest
   await click('#wares article:nth-child(7) button');
-  await until(`${saved}.purse === 40 && ${text('hint')}.includes('용이 잠든 탑')`);
+  await until(`${saved}.purse === 40 && ${text('hint')}.includes('보관함에 넣었어요') && document.querySelector('#shelves button').textContent === '보관함 1'`);
+  // It waits in store until the hand says where, on top of a house if need be.
+  await click('#shelves button:nth-child(1)');
+  await until(`document.querySelectorAll('#wares article').length === 1`);
+  await picture('store');
+  await click('#wares button');
+  await until(`document.getElementById('wares').hidden && !document.getElementById('cancel').hidden`);
+  // Every town is another one, and in one so young there may be nothing that could fall: then it is free ground.
+  let over = null, free = null;
+  for (let i = 0; !over && i < 40; i++) {
+    const at = [400 + 70 * (i % 8), 180 + 70 * Math.floor(i / 8)]; await move(...at); await sleep(80); const hint = await run(text('hint'));
+    if (hint.includes('무너져요')) over = at; else if (!hint.includes('놓을 수 없어요')) free ||= at;
+  }
+  over ||= free; assert.ok(over, 'no ground anywhere'); await move(...over); await sleep(300);
+  await picture('placing');
+  await drag(over, over);
+  await until(`${text('hint')}.includes('공사를 시작했어요') && ${saved}.items.some(it => it.d.form === 'dragon')`);
   await sleep(2000);
   await picture('bought');
   await click('#done'); await click('#whole');

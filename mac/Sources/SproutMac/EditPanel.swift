@@ -44,8 +44,13 @@ struct EditPanel: View {
     let tall: Bool
 
     private var hint: String {
+        if let placing = screen.placing { return "\(placing.name): 원하는 자리를 누르면 지어요. 다른 건물이 있던 자리도 돼요.\n" + (screen.plan.map(\.note).flatMap { $0.isEmpty ? nil : $0 } ?? " ") } // two lines in any case, so that nothing jumps
+        if let note = screen.plan?.note, !note.isEmpty { return note }
         if let message = screen.message { return message }
-        if screen.shopping { return "옛이야기와 세계 문화유산에서 본뜬 곳들이에요. 한 마을에 한 채씩 세울 수 있어요." }
+        if screen.shopping {
+            if screen.shelf != TownScreen.store { return "옛이야기와 세계 문화유산에서 본뜬 곳들이에요. 한 마을에 한 채씩, 사면 보관함으로 가요." }
+            return screen.wares().isEmpty ? "아직 비어 있어요. 상점에서 산 건물이 여기로 와요." : "사 둔 건물이에요. 「놓기」를 누르고 원하는 자리를 고르세요."
+        }
         guard let chosen = screen.selected else { return "바꿀 건물을 고르세요. 다른 곳을 끌면 마을을 둘러볼 수 있어요." }
         if chosen.fixed { return "\(chosen.name)은 마을의 한가운데라 그대로 있어요." }
         return (chosen.sort.isEmpty ? "" : chosen.sort + " · ") + chosen.name + " · " + chosen.story + "\n끌어서 옮기거나 \(screen.offers.isEmpty ? "돌려" : "다른 모습을 골라") 보세요."
@@ -61,10 +66,11 @@ struct EditPanel: View {
                 Spacer(minLength: 8)
                 if let chosen = screen.selected, !chosen.fixed {
                     Button("돌리기") { screen.turnBuilding() }
-                    Button("허물기") { screen.remove() }.disabled(chosen.building)
+                    Button(chosen.bought ? "보관하기" : "허물기") { screen.remove() }.disabled(chosen.building)
                 }
+                if screen.placing != nil { Button("돌리기") { screen.turnBuilding() } }
                 Button("되돌리기") { screen.undo() }.disabled(town.status.undo == 0)
-                Button("완료") { screen.exit?() }.keyboardShortcut(.cancelAction)
+                if screen.placing != nil { Button("그만두기") { screen.shop(true) }.keyboardShortcut(.cancelAction) } else { Button("완료") { screen.exit?() }.keyboardShortcut(.cancelAction) }
             }
             if !screen.offers.isEmpty {
                 HStack(alignment: .bottom, spacing: 8) {
@@ -86,17 +92,17 @@ struct EditPanel: View {
             if screen.shopping {
                 let all = town.village.shop()
                 HStack(spacing: 6) {
-                    ForEach(all.map(\.shelf).reduce(into: [String]()) { if $0.last != $1 { $0.append($1) } }, id: \.self) { shelf in
+                    ForEach(all.map(\.shelf).reduce(into: [TownScreen.store]) { if $0.last != $1 { $0.append($1) } }, id: \.self) { shelf in
                         let on = shelf == screen.shelf
                         Button { screen.shop(true, shelf: shelf) } label: {
-                            Text(shelf).foregroundColor(on ? night : .white).padding(.horizontal, 8).padding(.vertical, 3)
+                            Text(shelf == TownScreen.store ? "\(shelf) \(all.filter(\.stored).count)" : shelf).foregroundColor(on ? night : .white).padding(.horizontal, 8).padding(.vertical, 3)
                                 .background(on ? gold : Color.white.opacity(0.2), in: RoundedRectangle(cornerRadius: 5))
                         }
                         .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
                 ScrollView {
-                    let wares = all.filter { $0.shelf == screen.shelf }
+                    let wares = screen.wares()
                     Grid(horizontalSpacing: 8, verticalSpacing: 8) {
                         ForEach(Array(stride(from: 0, to: wares.count, by: 4)), id: \.self) { row in
                             GridRow { ForEach(wares[row..<min(row + 4, wares.count)]) { WareCard(screen: screen, ware: $0) } }
@@ -104,7 +110,7 @@ struct EditPanel: View {
                     }
                 }
                 .id(screen.shelf) // a new shelf is read from its top
-                .frame(height: tall ? 502 : 236)
+                .frame(height: tall && screen.wares().count > 4 ? 502 : 236)
             }
         }
         .foregroundColor(.white).environment(\.colorScheme, .dark)
@@ -125,12 +131,12 @@ private struct WareCard: View {
             Text(ware.name).font(.system(size: 13, weight: .bold))
             Text(ware.tale + ".").font(.system(size: 11)).foregroundColor(.white.opacity(0.8)).frame(maxWidth: .infinity, minHeight: 56, alignment: .topLeading)
             HStack {
-                Text("\(ware.price)닢").font(.system(size: 13, weight: .bold)).foregroundColor(gold)
+                Text(ware.owned ? "" : "\(ware.price)닢").font(.system(size: 13, weight: .bold)).foregroundColor(gold)
                 Spacer()
                 if ware.here || !ware.owned && ware.short > 0 {
                     Text(ware.here ? "마을에 있어요" : "\(ware.short)닢 더 모으면").font(.system(size: 11, weight: .medium))
                 } else {
-                    Button(ware.owned ? "다시 세우기" : "세우기") { screen.buy(ware) }.accessibilityLabel("\(ware.name) \(ware.owned ? "다시 세우기" : "세우기")")
+                    Button(ware.owned ? "놓기" : "사기") { ware.owned ? screen.place(ware) : screen.buy(ware) }.accessibilityLabel("\(ware.name) \(ware.owned ? "놓기" : "사기")")
                 }
             }
             .frame(height: 22)

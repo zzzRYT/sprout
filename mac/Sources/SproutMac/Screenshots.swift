@@ -23,7 +23,7 @@ enum Screenshots {
             }
         }
 
-        func shoot(_ name: String, _ model: TownModel, open: Bool = false, dusk: Bool = false, choosing: Bool = false, shelf: String? = nil, scenery: Scenery = Scenery(season: .off),
+        func shoot(_ name: String, _ model: TownModel, open: Bool = false, dusk: Bool = false, choosing: Bool = false, shelf: String? = nil, putting: Bool = false, scenery: Scenery = Scenery(season: .off),
                    camera: Camera = Camera(), place: TownView.Place = .desktop, size: CGSize = CGSize(width: 1512, height: 982)) throws {
             model.journalOpen = open
             model.scenery = scenery
@@ -46,6 +46,10 @@ enum Screenshots {
             if let shelf {
                 view.setEditing {}
                 view.screen.shop(true, shelf: shelf)
+            }
+            if putting, let ware = model.village.shop().last(where: \.stored) {
+                view.setEditing {}
+                view.screen.place(ware)
             }
             window.layoutIfNeeded()
             // SwiftUI lays its panels out on the next turn of the run loop.
@@ -75,7 +79,14 @@ enum Screenshots {
         _ = grown.collect(nil)
         let bought = TownView(grown, place: .window).screen
         for ware in grown.village.shop().prefix(3) { bought.buy(ware) }
-        try shoot("bought", grown, camera: bought.camera)
+        try shoot("shop-store", grown, shelf: TownScreen.store)
+        try shoot("placing", grown, putting: true, camera: Camera(x: -40, y: 40, near: 1))
+        for (ware, x) in zip(grown.village.shop().prefix(3), [-90.0, -40, 10]) {
+            bought.place(ware)
+            bought.aim(x: x, y: 50)
+            bought.put()
+        }
+        try shoot("bought", grown, camera: Camera(x: -40, y: 50, near: 1))
         try shoot("window", grown, open: true, place: .window, size: CGSize(width: 1220, height: 800))
         try shoot("window-editing", grown, choosing: true, place: .window, size: CGSize(width: 1220, height: 800))
     }

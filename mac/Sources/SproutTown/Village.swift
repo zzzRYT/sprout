@@ -99,6 +99,8 @@ public final class Village {
         public let fixed: Bool
         /// Coins lying on it.
         public let coins: Int
+        /// From the shop: it goes back into store instead of being torn down.
+        public let bought: Bool
         public let building: Bool
         /// Why it was built and what went into it.
         public let story: String
@@ -106,18 +108,24 @@ public final class Village {
         public let x: Double, y: Double
     }
 
-    /// Ground for a building somebody is moving.
-    public struct Spot: Codable, Equatable {
+    /// Ground for a building somebody is moving, or for one from the store.
+    public struct Spot: Decodable, Equatable {
+        public let id: Int?, form: String?
         public let X: Int, Y: Int, W: Int, D: Int, k: Int
         public let free: Bool
+        /// What would make way for it there, and that in words.
+        public let falls: [Int], note: String
+        /// Its middle on the ground.
+        public var middle: (x: Double, y: Double) { (Double(X) + Double(W) / 2, Double(Y) + Double(D) / 2) }
     }
 
     /// Something only the shop has, one of each for a town.
     public struct Ware: Decodable, Equatable, Identifiable {
         /// `shelf` is the part of the shop it lies in.
         public let form: String, shelf: String, name: String, tale: String, price: Int
-        /// It stands in the town; it was paid for once and costs nothing to put up again.
+        /// It stands in the town; it was paid for once, and is in store while it stands nowhere.
         public let here: Bool, owned: Bool
+        public var stored: Bool { owned && !here }
         /// Coins still missing.
         public let short: Int
         public var id: String { form }
@@ -269,7 +277,7 @@ public final class Village {
     }
 
     public func reshape(_ id: Int, as offer: Offer) -> Bool { ask("reshape", id, offer.design) ?? false }
-    /// The free ground nearest to where the middle of a building would be.
+    /// The ground nearest to where the middle of a building would be.
     public func spot(for id: Int, x: Double, y: Double) -> Spot? { ask("spot", id, x, y) }
     public func move(_ id: Int, to spot: Spot) -> Bool { ask("move", id, ["X": spot.X, "Y": spot.Y, "k": spot.k]) ?? false }
     public func turn(_ id: Int) -> Bool { ask("turn", id) ?? false }
@@ -284,10 +292,12 @@ public final class Village {
 
     public func shop() -> [Ware] { ask("shop") ?? [] }
 
-    /// Puts one up near the middle of the picture. Returns its number, or nil when it can't be had.
-    public func buy(_ ware: Ware, near camera: Camera) -> Int? {
-        ask("buy", ware.form, ["x": camera.x, "y": camera.y, "q": camera.turn & 3]).flatMap { $0 == 0 ? nil : $0 }
-    }
+    /// Pays for one and puts it in store.
+    public func buy(_ ware: Ware) -> Bool { ask("buy", ware.form) ?? false }
+    /// The ground for one in store, turned by `k` quarters, that is nearest to there.
+    public func spot(for ware: Ware, x: Double, y: Double, k: Int) -> Spot? { ask("spot", ware.form, x, y, k) }
+    /// Puts up one from the store, on top of whatever is there. Returns its number, or nil when it can't be.
+    public func place(_ ware: Ware, at spot: Spot) -> Int? { ask("place", ware.form, ["X": spot.X, "Y": spot.Y, "k": spot.k]).flatMap { $0 == 0 ? nil : $0 } }
 
     public func sample(_ ware: Ware, turn: Int = 0) -> PixelImage? { sample(of: core.invokeMethod("design", withArguments: [ware.form]), turn: turn) }
 
@@ -397,7 +407,7 @@ public final class TownPicture {
             "w": width, "h": height, "cam": ["q": camera.turn & 3, "x": camera.x, "y": camera.y], "now": now.timeIntervalSince1970,
             "dusk": dusk, "reduce": reduceMotion, "resting": resting, "busy": !resting, "climate": climate?.input ?? NSNull(),
             "ripe": ripe.share, "select": selected ?? 0, "signs": signs, "budget": (budget ?? 0) * 1000,
-            "plan": plan.map { ["X": $0.X, "Y": $0.Y, "W": $0.W, "D": $0.D, "free": $0.free] as Any } ?? NSNull(),
+            "plan": plan.map { ["id": $0.id ?? 0, "form": $0.form ?? "", "X": $0.X, "Y": $0.Y, "W": $0.W, "D": $0.D, "k": $0.k, "free": $0.free, "falls": $0.falls] as Any } ?? NSNull(),
         ]
         return town.frame(view.invokeMethod("frame", withArguments: [input]), width, height)
     }

@@ -306,7 +306,7 @@ final class EditingTests: XCTestCase {
         XCTAssertEqual(view.screen.camera, Camera())
     }
 
-    func testCoinsArePickedUpWhileEditingAndBuyWhatTheShopHas() throws {
+    func testCoinsArePickedUpWhileEditingAndWhatTheyBuyGoesUpWhereTheHandIs() throws {
         try open()
         let lying = model.status.coins, marked = try XCTUnwrap(stride(from: 60.0, to: 540, by: 4).lazy.flatMap { y in stride(from: 40.0, to: 760, by: 4).map { CGPoint(x: $0, y: y) } }.first { (self.view.building(at: $0)?.coins ?? 0) > 0 })
         XCTAssertGreaterThan(lying, 0)
@@ -329,15 +329,41 @@ final class EditingTests: XCTestCase {
         XCTAssertNotNil(view.screen.pictures[wares[58].form])
         XCTAssertEqual(first.short, 0)
         view.screen.buy(first)
-        XCTAssertFalse(view.screen.shopping)
-        XCTAssertEqual(view.screen.selected?.name, first.name)
-        XCTAssertEqual(view.screen.camera.x, view.screen.selected?.x)
-        XCTAssertTrue(view.screen.offers.isEmpty)
+        XCTAssertTrue(view.screen.shopping, "there may be more to buy")
+        XCTAssertTrue(model.village.shop()[0].stored)
         XCTAssertEqual(model.status.purse, lying - first.price)
-        XCTAssertTrue(model.village.shop()[0].here)
         XCTAssertEqual(Village.load(from: try XCTUnwrap(saved))?.status(at: morning).purse, lying - first.price, "it is on disk")
         view.screen.buy(first)
-        XCTAssertEqual(model.status.purse, lying - first.price)
+        XCTAssertEqual(model.status.purse, lying - first.price, "one is enough")
+
+        view.screen.shop(true, shelf: TownScreen.store)
+        XCTAssertEqual(view.screen.wares().map(\.form), [first.form])
+        view.screen.place(first)
+        XCTAssertFalse(view.screen.shopping)
+        let there = model.status.homes + model.status.big, before = try XCTUnwrap(view.screen.plan)
+        view.screen.turnBuilding()
+        XCTAssertEqual(view.screen.plan?.k, (before.k + 1) & 3)
+        // Dragging looks around and builds nothing.
+        view.press(at: marked)
+        view.pull(to: CGPoint(x: marked.x + 40, y: marked.y))
+        view.pull(to: marked)
+        view.release()
+        XCTAssertNotNil(view.screen.placing)
+        view.aim(at: marked)
+        let falls = try XCTUnwrap(view.screen.plan?.falls)
+        XCTAssertFalse(falls.isEmpty)
+        view.press(at: marked)
+        view.release()
+        XCTAssertEqual(view.screen.selected?.name, first.name)
+        XCTAssertNil(view.screen.placing)
+        XCTAssertTrue(view.screen.offers.isEmpty)
+        XCTAssertEqual(model.status.homes + model.status.big, there - falls.count + 1)
+        view.screen.remove()
+        XCTAssertTrue(model.village.shop()[0].stored)
+        view.screen.undo()
+        view.screen.undo()
+        XCTAssertEqual(model.status.homes + model.status.big, there)
+        XCTAssertTrue(model.village.shop()[0].stored)
     }
 
     func testAHouseIsMovedChangedTurnedAndTornDownAndAllOfItTakenBack() throws {

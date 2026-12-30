@@ -130,7 +130,7 @@ $('journal-fold').onclick = () => { unfolded = !unfolded; store.set('journal', u
 
 function show() {
   if (!notes) return;
-  const { first, sites, editing, chosen } = notes, plays = first === 'done' && !hidden;
+  const { first, sites, editing, chosen, placing } = notes, plays = first === 'done' && !hidden;
   $('journal').hidden = $('tools').hidden = !plays;
   $('show').hidden = !hidden;
   if (hidden) $('settings').hidden = true;
@@ -156,10 +156,11 @@ function show() {
   $('purse').textContent = `금화 ${notes.purse}닢`;
   $('collect').hidden = !notes.coins; $('collect').textContent = `모두 받기 ${notes.coins}닢`;
   $('shop').setAttribute('aria-pressed', !!notes.shop);
-  $('wares').hidden = $('shelves').hidden = !notes.shop; if (notes.shop) { shelve(notes.shop); for (const tab of $('shelves').children) tab.setAttribute('aria-pressed', tab.textContent === notes.shelf); }
-  $('hint').textContent = notes.message || (notes.shop ? '옛이야기와 세계 문화유산에서 본뜬 곳들이에요. 한 마을에 한 채씩 세울 수 있어요.' : !chosen ? '바꿀 건물을 고르세요. 다른 곳을 끌면 마을을 둘러볼 수 있어요.' : chosen.fixed ? `${chosen.name}은 마을의 한가운데라 그대로 있어요.`
+  $('wares').hidden = $('shelves').hidden = !notes.shop; if (notes.shop) { shelve(notes.shop); for (const tab of $('shelves').children) { tab.setAttribute('aria-pressed', tab.value === notes.shelf); if (tab === $('shelves').firstChild) tab.textContent = `${tab.value} ${notes.kept}`; } }
+  $('hint').textContent = placing ? `${placing}: 원하는 자리를 ${matchMedia('(hover: none)').matches ? '누르고 한 번 더 누르면' : '누르면'} 지어요. 다른 건물이 있던 자리도 돼요.\n${notes.message}`
+    : notes.message || (notes.shop ? notes.shelf !== notes.shelves[0] ? '옛이야기와 세계 문화유산에서 본뜬 곳들이에요. 한 마을에 한 채씩, 사면 보관함으로 가요.' : notes.kept ? '사 둔 건물이에요. 「놓기」를 누르고 원하는 자리를 고르세요.' : '아직 비어 있어요. 상점에서 산 건물이 여기로 와요.' : !chosen ? '바꿀 건물을 고르세요. 다른 곳을 끌면 마을을 둘러볼 수 있어요.' : chosen.fixed ? `${chosen.name}은 마을의 한가운데라 그대로 있어요.`
     : `${chosen.sort ? chosen.sort + ' · ' : ''}${chosen.name} · ${chosen.story}\n끌어서 옮기거나 ${$('offers').hidden ? '돌려' : '다른 모습을 골라'} 보세요.`);
-  $('turn-building').hidden = $('remove').hidden = !free;
+  $('turn-building').hidden = !free && !placing; $('remove').hidden = !free; $('remove').textContent = free && chosen.bought ? '보관하기' : '허물기'; $('cancel').hidden = !placing;
   $('remove').disabled = free && chosen.building;
   $('undo').disabled = !notes.undo;
 
@@ -217,7 +218,9 @@ addEventListener('keydown', event => {
   if (event.key.toLowerCase() === 'h' || event.key === 'ㅗ') hide(!hidden);
   if (keys[event.key]) $(keys[event.key]).click();
   if (arrows[event.key]) { event.preventDefault(); const [right, down] = arrows[event.key]; act('pan', { right, down }); }
-  if (event.key === 'Escape') { edit(false); $('settings').hidden = true; $('settings-open').setAttribute('aria-expanded', false); }
+  if (event.key === 'Enter' && notes.placing && event.target.tagName !== 'BUTTON') act('put');
+  if (event.key === 'Escape' && notes.placing) $('cancel').click();
+  else if (event.key === 'Escape') { edit(false); $('settings').hidden = true; $('settings-open').setAttribute('aria-expanded', false); }
 });
 
 const edit = on => act('edit', { on });
@@ -225,6 +228,7 @@ $('edit').onclick = () => edit(!notes.editing);
 $('done').onclick = () => { edit(false); $('edit').focus(); };
 $('turn-building').onclick = () => act('turnBuilding');
 $('remove').onclick = () => act('remove');
+$('cancel').onclick = () => { act('shop', { on: true }); $('shop').focus(); };
 $('undo').onclick = () => act('undo');
 $('collect').onclick = () => act('collect');
 $('shop').onclick = () => act('shop', { on: !notes.shop });
@@ -234,10 +238,14 @@ function painted({ w, h, pixels }) {
 let pictures = {}, shelf = '';
 /// What the shop has. Again only when something about it changed, so that a button stays under the hand.
 function shelve(wares) {
-  if (!$('shelves').children.length) $('shelves').append(...notes.shelves.map(name => element('button', { onclick: () => act('shop', { on: true, shelf: name }) }, name)));
-  const now = JSON.stringify(wares); if (now === shelf) return; shelf = now;
+  if (!$('shelves').children.length) $('shelves').append(...notes.shelves.map(name => element('button', { value: name, onclick: () => act('shop', { on: true, shelf: name }) }, name)));
+  const now = JSON.stringify(wares); if (now === shelf) return; shelf = now; const { form: at } = document.activeElement.dataset;
   $('wares').replaceChildren(...wares.map(({ form, name, tale, price, here, owned, short }) => element('article', {}, pictures[form], element('b', {}, name), element('p', {}, tale + '.'),
-    element('span', {}, element('b', {}, price + '닢'), here ? '마을에 있어요' : !owned && short ? short + '닢 더 모으면' : element('button', { className: 'main', ariaLabel: `${name} 세우기`, onclick: () => act('buy', { form }) }, owned ? '다시 세우기' : '세우기')))));
+    element('span', {}, element('b', {}, owned ? '' : price + '닢'), here ? '마을에 있어요' : !owned && short ? short + '닢 더 모으면' : ware(form, name, owned)))));
+  for (const b of $('wares').querySelectorAll('button')) if (b.dataset.form === at) b.focus();
+}
+function ware(form, name, owned) {
+  const word = owned ? '놓기' : '사기', b = element('button', { className: 'main', ariaLabel: `${name} ${word}`, onclick: () => act(owned ? 'place' : 'buy', { form }) }, word); b.dataset.form = form; return b;
 }
 function offered(offers) {
   $('offers').hidden = !offers.length;
@@ -303,7 +311,7 @@ worker.onmessage = ({ data }) => ({
   pointed(d) {
     pointing = false;
     if (fingers.size) return;
-    view.style.cursor = notes.editing && d.name ? d.chosen ? 'grab' : 'pointer' : '';
+    view.style.cursor = notes.placing ? 'crosshair' : notes.editing && d.name ? d.chosen ? 'grab' : 'pointer' : '';
     view.title = notes.editing ? '' : [d.name, d.story].filter(Boolean).join('\n');
   },
 })[data.type](data);

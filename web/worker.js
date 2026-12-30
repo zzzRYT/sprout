@@ -53,13 +53,14 @@
     const notes = {
       first: !state.done && !state.sites.length ? 'none' : at < building ? 'building' : 'done', news, detecting: !!detector, buildings: state.homes + state.big, people: state.people,
       sites: state.sites.map(o => `${o.name} ${Math.floor(o.part * 100)}% ${o.left}`), next: state.next, seconds: state.today.habits.working || 0, breaks: state.today.habits.resting || 0,
-      built: state.today.built, editing, chosen, message, undo: state.undo > 0, purse: state.purse, coins: state.coins, shop: shopping ? shelved() : null, shelves: Sprout.shelves, shelf,
+      built: state.today.built, editing, chosen, placing: placing && placing.name, message: plan && plan.note || message, undo: state.undo > 0, purse: state.purse, coins: state.coins, shop: shopping ? shelved() : null, shelves: [KEPT, ...Sprout.shelves], shelf, kept: stored().length,
     };
     const text = JSON.stringify(notes);
     if (text !== told) { told = text; self.postMessage({ type: 'notes', notes }); }
   }
 
-  const shelved = () => town.shop().filter(ware => ware.shelf === shelf);
+  // What was bought waits in store until it is put up somewhere, on a shelf of its own.
+  const KEPT = '보관함', stored = () => town.shop().filter(ware => ware.owned && !ware.here), shelved = () => shelf === KEPT ? stored() : town.shop().filter(ware => ware.shelf === shelf);
 
   // ---- looking around: TownScreen in TownModel.swift
 
@@ -81,9 +82,9 @@
 
   // ---- changing the town
 
-  let editing = false, shopping = false, shelf = Sprout.shelves[0], chosen = null, offers = [], message = '', plan = null, held = null;
+  let editing = false, shopping = false, shelf = Sprout.shelves[0], chosen = null, offers = [], message = '', plan = null, held = null, placing = null; // `placing` is what a spot is being looked for, as { form, name, k }
   function select(id) {
-    plan = null; message = ''; chosen = id ? town.select(id) : null; if (chosen) shopping = false;
+    plan = placing = null; message = ''; chosen = id ? town.select(id) : null; if (chosen) shopping = false;
     offer();
   }
   function pictured(design) { const { w, h, pixels } = Sprout.sample(design, cam.q); return { w, h, pixels: Uint32Array.from(pixels, c => palette[c]).buffer }; }
@@ -92,7 +93,15 @@
     self.postMessage({ type: 'offers', offers: offers.map(({ design, name }) => ({ name, ...pictured(design) })) });
     tell(true);
   }
+  /// What is being put up would stand here, with its middle on this ground.
+  function aimed(x, y) { plan = town.spot(placing.form, x, y, placing.k); touched = wall(); tell(true); }
   function collect(id) { const n = town.collect(id); if (!n) return; message = `금화 ${n}닢을 받았어요.`; save(); }
+  /// Puts it up when the hand is on the spot that is shown. A finger, which can't point before it presses, shows it first.
+  function put(x, y) {
+    if (!(x >= plan.X && y >= plan.Y && x < plan.X + plan.W && y < plan.Y + plan.D)) return aimed(x, y);
+    const { form, name } = placing, id = town.place(form, plan); if (!id) return tell(true);
+    const fell = plan.falls.length; select(id); message = `${name} 공사를 시작했어요. 끌어서 옮길 수 있어요.${fell ? ' 되돌리기를 누르면 무너진 건물도 돌아와요.' : ''}`; save();
+  }
   function change(failure, make) {
     if (!chosen) return;
     const done = make(chosen.id);
@@ -157,24 +166,30 @@
       if (scale !== before) pan(x / scale - x / before, y / scale - y / before);
     },
     whole() { aim({ x: 0, y: 0, near: 0 }); },
-    pan({ right, down }) { pan(right, down); },
+    /// By the keys: what is being put up keeps to the middle.
+    pan({ right, down }) { pan(right, down); if (placing) aimed(cam.x, cam.y); },
 
     edit(message) { editing = message.on; shopping = false; held = null; select(0); },
     collect() { collect(); },
     /// Only the shelf that is being looked at is drawn.
     shop({ on, shelf: at = shelf }) { shopping = on; shelf = at; if (on) self.postMessage({ type: 'wares', wares: shelved().map(({ form }) => ({ form, ...pictured(town.design(form)) })) }); select(0); },
     buy({ form }) {
-      const id = town.buy(form, cam); if (!id) { message = '세울 자리를 찾지 못했어요.'; return tell(true); }
-      select(id); aim({ x: chosen.x, y: chosen.y }); message = `${chosen.name} 완성! 끌어서 원하는 자리로 옮길 수 있어요.`; save();
+      if (!town.buy(form)) return;
+      message = `${town.shop().find(w => w.form === form).name}: 보관함에 넣었어요. 「놓기」를 누르면 자리를 고를 수 있어요.`; save();
     },
+    place({ form }) {
+      const ware = stored().find(w => w.form === form); if (!ware) return;
+      select(0); shopping = false; placing = { form, name: ware.name, k: 4 - cam.q & 3 }; aimed(cam.x, cam.y); // its front to whoever looks
+    },
+    put() { if (placing) put(plan.X, plan.Y); },
     more() { offer(); },
     reshape({ which }) { if (offers[which]) change('그 모습은 이 땅에 맞지 않아요.', id => town.reshape(id, offers[which].design)); },
-    turnBuilding() { change('여기서는 돌릴 자리가 없어요. 넓은 곳으로 옮긴 뒤 돌려 보세요.', id => town.turn(id)); },
+    turnBuilding() { if (placing) { placing.k = placing.k + 1 & 3; return aimed(plan.X + plan.W / 2, plan.Y + plan.D / 2); } change('여기서는 돌릴 자리가 없어요. 넓은 곳으로 옮긴 뒤 돌려 보세요.', id => town.turn(id)); },
     remove() {
       if (!chosen) return;
-      const { id, name } = chosen;
+      const { id, name, bought } = chosen;
       if (!town.remove(id)) { message = '짓고 있는 건물은 허물 수 없어요.'; return tell(true); }
-      select(0); message = `${name} 자리를 비웠어요. 되돌리기로 다시 세울 수 있어요.`; save();
+      select(0); message = bought ? `${name}: 보관함에 넣었어요. 언제든 다시 놓을 수 있어요.` : `${name} 자리를 비웠어요. 되돌리기로 다시 세울 수 있어요.`; save();
     },
     undo() {
       if (!town.undo()) { message = '그 자리에 다른 건물이 있어서 되돌릴 수 없어요.'; return tell(true); }
@@ -183,23 +198,23 @@
 
     // The hand on the picture, in pixels of it. It moves the chosen building or else the ground.
     down({ x, y }) {
-      const hand = view.ground(x, y), mine = editing && chosen && !chosen.fixed && view.pick(x, y) === chosen.id;
+      const hand = view.ground(x, y), mine = editing && !placing && chosen && !chosen.fixed && view.pick(x, y) === chosen.id;
       held = { x, y, moved: false, carry: mine ? [chosen.x - hand[0], chosen.y - hand[1]] : null };
     },
     drag({ x, y }) {
       if (!held) return;
-      if (held.carry) { const [a, b] = view.ground(x, y); plan = town.spot(chosen.id, a + held.carry[0], b + held.carry[1]); touched = wall(); } else pan(x - held.x, y - held.y);
+      if (held.carry) { const [a, b] = view.ground(x, y); plan = town.spot(chosen.id, a + held.carry[0], b + held.carry[1]); touched = wall(); tell(true); } else pan(x - held.x, y - held.y);
       held = { ...held, x, y, moved: true };
     },
     up({ x, y }) {
-      const was = held, to = plan; held = plan = null;
-      if (!was) return;
+      const was = held, to = plan; held = null; if (placing) { if (was && !was.moved) put(...view.ground(x, y)); return; }
+      plan = null; if (!was) return;
       if (!was.moved) { if (editing) { const id = view.pick(x, y); if (town.coins[id]) collect(id); else select(id); } return; }
-      if (to && !to.free) { message = '그 자리에는 놓을 수 없어요. 빈 땅으로 끌어 주세요.'; tell(true); } else if (to) change('그 자리에는 놓을 수 없어요.', id => town.move(id, to));
+      if (to && !to.free) { message = to.note; tell(true); } else if (to) change('그 자리에는 놓을 수 없어요.', id => town.move(id, to));
     },
     /// Taken away by a second finger or by the system: nothing is let go anywhere.
-    lost() { held = plan = null; },
-    over({ x, y }) { const id = view.pick(x, y), it = id ? town.select(id) : null; self.postMessage({ type: 'pointed', name: it ? it.name : '', story: it ? it.story : '', chosen: !!it && !!chosen && it.id === chosen.id }); },
+    lost() { held = null; if (!placing) plan = null; },
+    over({ x, y }) { if (placing) aimed(...view.ground(x, y)); const id = placing ? 0 : view.pick(x, y), it = id ? town.select(id) : null; self.postMessage({ type: 'pointed', name: it ? it.name : '', story: it ? it.story : '', chosen: !!it && !!chosen && it.id === chosen.id }); },
 
     /// `spent` is what the page took to show the last frame. The buffer comes back to be filled again.
     frame({ pw, ph, reduce, dots, spent, buffer }) {
