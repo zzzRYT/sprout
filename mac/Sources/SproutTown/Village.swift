@@ -14,15 +14,15 @@ public enum Habit: String, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .working: return "업무 시간"
-        case .typing: return "타자"
-        case .clicking: return "클릭"
-        case .scrolling: return "스크롤"
-        case .switching: return "화면 전환"
-        case .copying: return "복사"
-        case .pasting: return "붙여넣기"
-        case .capturing: return "캡처"
-        case .resting: return "휴식"
+        case .working: return say("업무 시간")
+        case .typing: return say("타자")
+        case .clicking: return say("클릭")
+        case .scrolling: return say("스크롤")
+        case .switching: return say("화면 전환")
+        case .copying: return say("복사")
+        case .pasting: return say("붙여넣기")
+        case .capturing: return say("캡처")
+        case .resting: return say("휴식")
         }
     }
 
@@ -149,7 +149,7 @@ public final class Village {
     }
 
     /// Every script, in the order they need each other. web/build.mjs reads this list too.
-    static let scripts = ["pixelgen", "house", "folk", "weather", "places", "places1", "places2", "places3", "places4", "places5", "places6", "places7", "quarters", "shop", "village", "view"]
+    static let scripts = ["words", "pixelgen", "house", "folk", "weather", "places", "places1", "places2", "places3", "places4", "places5", "places6", "places7", "quarters", "shop", "shopwords", "village", "view"]
 
     let context = JSContext()!
     private let sprout: JSValue
@@ -170,6 +170,7 @@ public final class Village {
             self?.failure = error?.toString() ?? "unknown error"
             NSLog("Sprout town: \(self?.failure ?? "")")
         }
+        speak()
     }
 
     /// A new town. Its key makes it unlike any other; `old` is the town its owner had before.
@@ -195,6 +196,9 @@ public final class Village {
         try? FileManager.default.moveItem(at: url, to: url.appendingPathExtension("unreadable-\(Int(Date().timeIntervalSince1970))"))
         return nil
     }
+
+    /// Names and stories in the language that is chosen now.
+    public func speak() { context.objectForKeyedSubscript("Words").invokeMethod("speak", withArguments: [Language.current.rawValue]) }
 
     public var save: Data { Data(core.invokeMethod("save", withArguments: []).toString().utf8) }
 

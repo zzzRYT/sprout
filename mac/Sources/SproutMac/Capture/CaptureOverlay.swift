@@ -103,7 +103,7 @@ final class OverlayView: NSView {
         self.candidates = candidates.map { (window: $0.0, frame: $0.1) }
         self.done = done
         super.init(frame: .zero)
-        setAccessibilityLabel(mode == .area ? "캡처할 영역을 드래그하세요. Esc로 취소해요." : "캡처할 창을 클릭하세요. Esc로 취소해요.")
+        setAccessibilityLabel(mode == .area ? say("캡처할 영역을 드래그하세요. Esc로 취소해요.") : say("캡처할 창을 클릭하세요. Esc로 취소해요."))
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -200,7 +200,7 @@ final class OverlayView: NSView {
         if let focus { ctx.addRect(focus) }
         ctx.fillPath(using: .evenOdd)
         guard let focus else {
-            label(mode == .area ? "드래그해서 영역 선택  ·  Shift 정사각형  ·  Esc 취소" : "창을 클릭해서 캡처  ·  Esc 취소",
+            label(mode == .area ? say("드래그해서 영역 선택  ·  Shift 정사각형  ·  Esc 취소") : say("창을 클릭해서 캡처  ·  Esc 취소"),
                   at: CGPoint(x: bounds.midX, y: bounds.maxY - 90), centered: true)
             return
         }

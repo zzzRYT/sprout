@@ -69,6 +69,15 @@ final class AppModel: ObservableObject {
         }
     }
 
+    @Published var language = Language.chosen {
+        didSet {
+            Language.choose(language)
+            mine.speak()
+            demo.speak()
+            if let large { large.window.title = Self.title(large.id) }
+        }
+    }
+
     private lazy var wallpaper = WallpaperController { [unowned self] in town(wallpaperTown) }
     private var large: (window: NSWindow, id: TownID)?
 
@@ -84,13 +93,14 @@ final class AppModel: ObservableObject {
                 window.contentMinSize = NSSize(width: 800, height: 540)
                 window.center()
             }
-            window.title = id == .mine ? "Sprout 마을" : "Sprout 예시 마을"
+            window.title = Self.title(id)
             window.contentView = TownView(town(id), memory: id.rawValue + ".large")
             large = (window, id)
         }
         NSApp.activate(ignoringOtherApps: true)
         large?.window.makeKeyAndOrderFront(nil)
     }
+    private static func title(_ id: TownID) -> String { id == .mine ? say("Sprout 마을") : say("Sprout 예시 마을") }
     /// Brings up the window with the settings and the first lesson.
     var openTown: () -> Void = {}
     /// Which page of that window is open.
@@ -112,7 +122,7 @@ final class AppModel: ObservableObject {
     private func captured(_ shot: CaptureFeatures) -> Int {
         guard let landing = mine.capture(shot) else { return 0 }
         sites = [landing.shot: landing.id]
-        wallpaper.showFeedback(landing.now ? "캡처  ·  \(landing.name) 모습으로 짓고 있어요" : "캡처  ·  다음에 \(landing.name) 모습의 집이 들어서요")
+        wallpaper.showFeedback(landing.now ? say("캡처  ·  {0} 모습으로 짓고 있어요", landing.name) : say("캡처  ·  다음에 {0} 모습의 집이 들어서요", landing.name))
         wallpaper.refresh()
         return landing.shot
     }
@@ -122,8 +132,8 @@ final class AppModel: ObservableObject {
     }
 
     var wallpaperStatus: String {
-        guard wallpaperOn else { return "배경화면 꺼짐" }
-        return wallpaperTown == .mine ? "내 마을 표시 중" : "예시 마을 표시 중"
+        guard wallpaperOn else { return say("배경화면 꺼짐") }
+        return wallpaperTown == .mine ? say("내 마을 표시 중") : say("예시 마을 표시 중")
     }
 
     func beginTutorial() {
@@ -171,7 +181,7 @@ final class AppModel: ObservableObject {
             do {
                 if launchAtLogin { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
             } catch {
-                alert("로그인 시 시작을 바꾸지 못했어요. 앱 번들(scripts/bundle.sh)로 실행했는지 확인해 주세요.\n\(error.localizedDescription)")
+                alert(say("로그인 시 시작을 바꾸지 못했어요. 앱 번들(scripts/bundle.sh)로 실행했는지 확인해 주세요.") + "\n" + error.localizedDescription)
             }
             launchAtLogin = SMAppService.mainApp.status == .enabled
         }
@@ -209,7 +219,7 @@ final class AppModel: ObservableObject {
     func exportStill() {
         let town = town(wallpaperTown)
         do { try WallpaperController.exportStill(town) } catch {
-            alert("배경화면 이미지를 설정하지 못했어요.\n\(error.localizedDescription)")
+            alert(say("배경화면 이미지를 설정하지 못했어요.") + "\n" + error.localizedDescription)
         }
     }
 
@@ -273,6 +283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 enum Main {
     @MainActor
     static func main() {
+        Language.current = .preferred
         let args = CommandLine.arguments
         guard let i = args.firstIndex(where: { ["--screenshots", "--record-captures"].contains($0) }) else {
             return SproutApp.main()
@@ -309,20 +320,20 @@ struct MenuContent: View {
     let openTown: () -> Void
 
     var body: some View {
-        Button("마을 창 열기", action: openTown)
-        Button("큰 창으로 보기") { model.show(model.wallpaperTown) }
-        if !model.needsTutorial { Button("지은 건물 보기") { model.showBuilt() } }
+        Button(say("마을 창 열기"), action: openTown)
+        Button(say("큰 창으로 보기")) { model.show(model.wallpaperTown) }
+        if !model.needsTutorial { Button(say("지은 건물 보기")) { model.showBuilt() } }
         if !model.needsTutorial && !model.trackingHands {
-            Button(model.tracking ? ActivityConsent.more : "활동 감지 켜기…") { model.askToCount() }
+            Button(model.tracking ? ActivityConsent.more : say("활동 감지 켜기…")) { model.askToCount() }
         }
         Text(model.wallpaperStatus)
         Divider()
-        CaptureMenu(capture: model.capture)
+        CaptureMenu(capture: model.capture).id(Language.current)
         Divider()
         WallpaperControls()
         Divider()
         if let updater {
-            Button("업데이트 확인…") { updater.checkForUpdates(nil) }
+            Button(say("업데이트 확인…")) { updater.checkForUpdates(nil) }
         }
         AppOptions()
     }
@@ -344,12 +355,12 @@ struct WallpaperControls: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        Toggle("움직이는 배경화면", isOn: $model.wallpaperOn)
-        Picker("배경화면에 보일 마을", selection: $model.wallpaperTown) {
-            Text("예시 마을").tag(TownID.demo)
-            Text("내 마을").tag(TownID.mine)
+        Toggle(say("움직이는 배경화면"), isOn: $model.wallpaperOn)
+        Picker(say("배경화면에 보일 마을"), selection: $model.wallpaperTown) {
+            Text(say("예시 마을")).tag(TownID.demo)
+            Text(say("내 마을")).tag(TownID.mine)
         }
-        Toggle("배경화면 편집 모드", isOn: $model.editingWallpaper)
+        Toggle(say("배경화면 편집 모드"), isOn: $model.editingWallpaper)
             .disabled(!model.wallpaperOn)
     }
 }
@@ -358,18 +369,22 @@ struct AppOptions: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        Menu("마을 모습") {
-            Picker("계절", selection: $model.scenery.season) {
+        Menu(say("마을 모습")) {
+            Picker(say("계절"), selection: $model.scenery.season) {
                 ForEach(Scenery.Season.allCases, id: \.self) { Text($0.displayName) }
             }
-            Picker("날씨", selection: $model.scenery.weather) {
+            Picker(say("날씨"), selection: $model.scenery.weather) {
                 ForEach(Scenery.Weather.allCases, id: \.self) { Text($0.displayName) }
             }
             .disabled(model.scenery.season == .off)
         }
-        Button("지금 모습을 배경화면 이미지로 설정") { model.exportStill() }
-        Toggle("로그인 시 시작", isOn: $model.launchAtLogin)
+        Button(say("지금 모습을 배경화면 이미지로 설정")) { model.exportStill() }
+        Toggle(say("로그인 시 시작"), isOn: $model.launchAtLogin)
+        Picker(say("언어 (Language)"), selection: $model.language) {
+            Text(say("Mac 설정과 같게")).tag(Language?.none)
+            ForEach(Language.allCases, id: \.self) { Text($0.name).tag(Language?.some($0)) }
+        }
         Divider()
-        Button("Sprout 종료") { NSApp.terminate(nil) }
+        Button(say("Sprout 종료")) { NSApp.terminate(nil) }
     }
 }

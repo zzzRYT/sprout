@@ -110,7 +110,7 @@ open mac/.build/Sprout.app      # 마을 창과 메뉴 막대의 집 아이콘
 - **권한**: 처음 캡처할 때 안내가 뜬다. 시스템 설정 › 개인정보 보호 및 보안 › **화면 및 시스템 오디오 녹화**에서 Sprout을 켜고 Sprout을 다시 실행한다. 권한은 앱 사본 하나에만 붙으므로 새 빌드로 바꾸면 예전 항목을 지우고 다시 허용한다.
 - **단축키**: 캡처 탭에서 동작별 칸을 누르고 조합을 누르면 저장된다. ✕나 Delete로 지우고 Esc로 그만둔다. ⌘·⌃·⌥ 중 하나가 들어가야 하고(기능 키는 단독 가능) 다른 동작과 같은 조합은 받지 않는다. 기본값은 영역 ⌃⌥⌘4, 창 ⌃⌥⌘5, 전체 화면 ⌃⌥⌘3, 텍스트 인식 ⌃⌥⌘T다. Carbon 키 코드와 수정자 마스크(`{"carbonKeyCode", "carbonModifiers"}`)로 저장한다. macOS 기본 스크린샷 단축키와 같은 조합을 쓰려면 시스템 설정 › 키보드 › 키보드 단축키 › 스크린샷에서 먼저 끈다.
 - **영역·창·전체 화면**: 단축키를 누른 순간의 화면을 얼려 놓고 고른다. 영역은 드래그(Shift 정사각형), 창은 커서 아래 창을 클릭, 전체 화면은 마우스가 있는 화면이다. Esc로 취소한다.
-- **텍스트 인식**: 고른 영역의 글자(한국어·영어)를 Vision으로 이 Mac에서 읽어 클립보드에 넣는다.
+- **텍스트 인식**: 고른 영역의 글자(앱에서 쓰는 언어와 영어)를 Vision으로 이 Mac에서 읽어 클립보드에 넣는다.
 - **편집기**: 화살표, 사각형, 텍스트, 형광펜, 모자이크, 자르기. ⌘Z 되돌리기, ⌘C 복사, ⌘S 저장(처음에 폴더를 묻고 이후 그 폴더에 `Sprout 날짜 시각.png`), 글자 복사, 고정, 공유(macOS 공유 시트로 주석까지 담긴 그림을 보낸다). 모자이크는 항상 원본에서 다시 만들어 덮는다.
 - **고정**: 항상 위에 뜨는 테두리 없는 창. 드래그로 옮기고 스크롤로 크기를 바꾸고 더블클릭으로 닫는다.
 - **캡처한 뒤**: 편집기 열기, 클립보드에 복사, 폴더에 저장을 캡처 탭에서 따로 켜고 끈다.
@@ -134,9 +134,18 @@ open mac/.build/Sprout.app      # 마을 창과 메뉴 막대의 집 아이콘
 - `Sources/SproutTown/JS/`
   - 규칙: `village.js`(행동이 건물이 되는 규칙, 편집, 되돌리기, 저장), `quarters.js`(땅을 크기가 다른 구역으로 나누고 건물 자리를 찾는다)
   - 그림: `view.js`(보는 방향 · 자리 · 배율에 맞는 그림 한 장), `pixelgen.js`(입체를 픽셀로), `house.js`(집 29가지 형태), `places.js` · `places1.js`–`places3.js`(집이 아닌 7종 46가지 형태), `folk.js`(주민), `weather.js`(계절과 날씨)
+  - 글: `words.js` · `words-mac.js` · `shopwords.js`(아래 [언어](#언어))
 - `Sources/SproutTown/`: 위 규칙을 부르는 `Village.swift`, 계절과 날씨(`Scenery.swift`), 컴퓨터에 맞춘 그리는 속도(`Pace.swift`), 캡처에서 집의 모습 뽑기(`Capture.swift`, `CaptureClassifier.swift`, `CaptureTag.swift`, `TextShape.swift`), 집의 종류와 크기(`Kind.swift`)
 - `Sources/SproutMac/`: 마을을 보여 주고 만지는 화면(`TownView.swift`, `TownModel.swift`), 둘러보기 도구와 편집 판(`EditPanel.swift`), 마을 창(`ContentView.swift`), 첫 안내(`FirstRunView.swift`), 메뉴 막대(`SproutApp.swift`), 배경화면 창(`Wallpaper.swift`), 활동 감지(`ActivityMonitor.swift`), 작업 일지(`WorkJournal.swift`)
 - `Sources/SproutMac/Capture/`: 단축키 저장·등록·기록 칸(`Hotkeys.swift`), 화면 찍기·글자 읽기·기록·고정 창(`ScreenGrab.swift`), 얼린 화면 위 선택(`CaptureOverlay.swift`), 주석과 내보내기(`Sketch.swift`), 편집기(`CaptureEditor.swift`), 빨려 들어가는 연출(`Suck.swift`), 흐름과 캡처 탭(`CaptureController.swift`)
+
+## 언어
+
+한국어, 영어, 일본어, 중국어 간체로 쓸 수 있다. Mac의 언어를 따르고, 네 언어에 없으면 영어다. **설정 › 언어 (Language)**나 시스템 설정의 앱별 언어에서 바꾼다. 둘은 같은 값이다.
+
+- 코드에는 한국어 문장을 쓰고 `say("건물 {0}채", 수)`처럼 감싼다. 번역은 한국어 문장을 열쇠로 `words.js`(Mac과 브라우저), `words-mac.js`(Mac만), `shopwords.js`(상점 건물)에 영어 · 일본어 · 중국어 순서로 적는다. 영어의 단수와 복수는 `{0|building|buildings}`로 나눈다.
+- 빠진 번역, 감싸지 않은 한국어, 맞지 않는 자리 표시는 `node --test web/test.mjs`가 잡는다.
+- 다른 언어로 잠깐 열어 보기: `mac/.build/Sprout.app/Contents/MacOS/Sprout --screenshots <폴더> -AppleLanguages '(ja)'`
 
 ## 동작과 경계
 

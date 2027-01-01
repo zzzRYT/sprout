@@ -59,6 +59,10 @@ try {
     catch (error) { if (i > 50 || !/fetch failed/.test(error)) throw error; await sleep(100); }
   }
   await call('POST', '/url', { url: page });
+  // The town is played in Korean, whatever this computer speaks.
+  await until(`document.documentElement.lang`);
+  await run(`localStorage.setItem('sprout.language', 'ko')`);
+  await call('POST', '/refresh', {});
   await until(`${text('card-title')}.includes('첫 집') && ${colours} > 20`);
   await picture('start');
   await click('#card-buttons .main');
@@ -209,6 +213,16 @@ try {
   assert.equal(await run(`document.getElementById('journal').hidden && document.getElementById('tools').hidden`), true);
   await click('#show');
   await until(`!document.getElementById('journal').hidden`);
+
+  // The same town in the other languages.
+  for (const [language, tag] of [['en', 'en'], ['ja', 'ja'], ['zh', 'zh-Hans']]) {
+    await click('#settings-open');
+    await click(`#language option[value=${language}]`);
+    await until(`document.documentElement.lang === '${tag}' && parseInt(${text('buildings')}.match(/\\d+/)) === ${parseInt(mine)}`);
+    await until(`${colours} > 20`);
+    assert.doesNotMatch(await run('document.body.innerText'), /[가-힣]/);
+    await picture(language);
+  }
   console.log(`${name}: played on ${process.platform}. A town of eighty took ${cost.toFixed(1)} ms a frame, shown ${rate} times a second.`);
 } catch (error) {
   await picture('failed').catch(() => {});

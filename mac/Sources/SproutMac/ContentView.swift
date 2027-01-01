@@ -13,31 +13,32 @@ struct ContentView: View {
                 HStack(spacing: 18) {
                     WallpaperControls()
                     Spacer()
-                    Menu("설정") { AppOptions() }
+                    Menu(say("설정")) { AppOptions() }
                         .fixedSize()
                 }
                 HStack {
                     Label(model.wallpaperStatus, systemImage: "desktopcomputer")
                     Spacer()
-                    Text("창을 닫아도 계속 실행돼요. Sprout을 다시 열면 이 창이 나타나요.")
+                    Text(say("창을 닫아도 계속 실행돼요. Sprout을 다시 열면 이 창이 나타나요."))
                 }
                 .font(.callout).foregroundStyle(.secondary)
                 TabView(selection: $model.tab) {
-                    TownTab(town: model.mine, isDemo: false).tabItem { Text("내 마을") }.tag(AppModel.Tab.mine)
-                    BuiltTab(town: model.mine).tabItem { Text("지은 건물") }.tag(AppModel.Tab.built)
-                    TownTab(town: model.demo, isDemo: true).tabItem { Text("예시 마을") }.tag(AppModel.Tab.demo)
-                    CaptureTab(capture: model.capture, history: model.capture.history).tabItem { Text("캡처") }.tag(AppModel.Tab.capture)
+                    TownTab(town: model.mine, isDemo: false).tabItem { Text(say("내 마을")) }.tag(AppModel.Tab.mine)
+                    BuiltTab(town: model.mine).tabItem { Text(say("지은 건물")) }.tag(AppModel.Tab.built)
+                    TownTab(town: model.demo, isDemo: true).tabItem { Text(say("예시 마을")) }.tag(AppModel.Tab.demo)
+                    CaptureTab(capture: model.capture, history: model.capture.history).tabItem { Text(say("화면 캡처")) }.tag(AppModel.Tab.capture)
                 }
             }
         }
         .padding()
         .frame(minWidth: 700, minHeight: 520)
+        .id(Language.current) // every word anew when another one is chosen
         // On the whole window, so the menu bar can ask whichever tab is open.
-        .confirmationDialog("컴퓨터를 쓰는 만큼 마을이 자라게 할까요?", isPresented: $model.askingConsent) {
-            Button("활동 감지 켜기") { model.track(true) }
-            Button("취소", role: .cancel) {}
+        .confirmationDialog(say("컴퓨터를 쓰는 만큼 마을이 자라게 할까요?"), isPresented: $model.askingConsent) {
+            Button(say("활동 감지 켜기")) { model.track(true) }
+            Button(say("취소"), role: .cancel) {}
         } message: {
-            Text(ActivityConsent.text + " 다른 앱에서 붙여넣었는지는 알 수 없어서, 복사한 뒤 처음 키보드를 쓴 때를 한 번으로 세요.")
+            Text(ActivityConsent.text + " " + say("다른 앱에서 붙여넣었는지는 알 수 없어서, 복사한 뒤 처음 키보드를 쓴 때를 한 번으로 세요."))
         }
     }
 }
@@ -65,14 +66,14 @@ struct TownTab: View {
                 Text(town.summary).font(.headline)
                 if let news = town.latestNews { Text(news).font(.callout).foregroundStyle(.secondary) }
                 Spacer()
-                Button("큰 창으로 보기") { model.show(isDemo ? .demo : .mine) }
+                Button(say("큰 창으로 보기")) { model.show(isDemo ? .demo : .mine) }
             }
-            Text(isDemo ? "예시 마을은 내 화면과 연결되지 않아요. 지어낸 하루로만 자라요."
-                        : "복사, 타자, 클릭, 스크롤, 화면 전환, 붙여넣기, 캡처, 휴식이 섞여 마을이 저절로 자라요. 여러 가지를 고루 할수록 빨리 자라고, 많이 하는 일에 따라 다른 건물이 들어서요. 땅이 차면 마을이 더 넓어져요. 캡처한 화면의 내용과 색은 집의 모습이 되고, 사진은 저장하지 않아요.")
+            Text(isDemo ? say("예시 마을은 내 화면과 연결되지 않아요. 지어낸 하루로만 자라요.")
+                        : say("복사, 타자, 클릭, 스크롤, 화면 전환, 붙여넣기, 캡처, 휴식이 섞여 마을이 저절로 자라요. 여러 가지를 고루 할수록 빨리 자라고, 많이 하는 일에 따라 다른 건물이 들어서요. 땅이 차면 마을이 더 넓어져요. 캡처한 화면의 내용과 색은 집의 모습이 되고, 사진은 저장하지 않아요."))
                 .foregroundStyle(.secondary)
             if !isDemo {
                 HStack {
-                    Toggle("활동 감지", isOn: Binding(get: { model.tracking }, set: {
+                    Toggle(say("활동 감지"), isOn: Binding(get: { model.tracking }, set: {
                         if $0 { model.askingConsent = true } else { model.track(false) }
                     }))
                     if model.tracking && !model.trackingHands {
@@ -84,12 +85,12 @@ struct TownTab: View {
             }
             if isDemo {
                 HStack {
-                    Button("예시 하루 반영") {
+                    Button(say("예시 하루 반영")) {
                         let before = town.status.done
                         town.example()
-                        result = "지어낸 하루 동안 건물 \(town.status.done - before)채가 올라갔어요."
+                        result = say("지어낸 하루 동안 건물 {0}채가 올라갔어요.", town.status.done - before)
                     }
-                    Button("예시 마을 처음부터") {
+                    Button(say("예시 마을 처음부터")) {
                         town.reset()
                         result = nil
                     }
@@ -106,24 +107,24 @@ struct BuiltTab: View {
     @State private var days: [(day: Int?, built: [Village.Built])] = []
 
     static func title(_ day: Int?, today: Int) -> String {
-        guard let day else { return "날짜를 적어 두기 전" }
-        if day >= today - 1 { return day == today - 1 ? "어제" : "오늘" }
+        guard let day else { return say("날짜를 적어 두기 전") }
+        if day >= today - 1 { return day == today - 1 ? say("어제") : say("오늘") }
         let words = DateFormatter()
-        words.locale = Locale(identifier: "ko_KR")
+        words.locale = Locale(identifier: Language.current.code)
         words.timeZone = TimeZone(identifier: "UTC")
-        words.dateFormat = "yyyy년 M월 d일 EEEE"
+        words.setLocalizedDateFormatFromTemplate("yMMMMdEEEE")
         return words.string(from: Date(timeIntervalSince1970: Double(day) * 86400))
     }
 
     var body: some View {
         List {
             ForEach(days, id: \.day) { day, built in
-                Section("\(Self.title(day, today: Village.day(Date()))) · \(built.count)채") {
+                Section(Self.title(day, today: Village.day(Date())) + " · " + say("{0}채", built.count)) {
                     ForEach(built) { BuiltRow(village: town.village, built: $0) }
                 }
             }
         }
-        .overlay { if days.isEmpty { Text("아직 지은 건물이 없어요").foregroundStyle(.secondary) } }
+        .overlay { if days.isEmpty { Text(say("아직 지은 건물이 없어요")).foregroundStyle(.secondary) } }
         // Again when one is finished, torn down or given another look, not with every count.
         .task(id: [town.status.done, town.status.homes + town.status.big, town.status.undo]) {
             days = Dictionary(grouping: town.village.history(), by: \.day).map { ($0.key, $0.value) }.sorted { $0.day ?? -1 > $1.day ?? -1 }
@@ -157,6 +158,6 @@ private struct BuiltRow: View {
 /// What is counted and what never is, before anything is.
 enum ActivityConsent {
     /// For whoever agreed before typing, clicks and scrolling were counted.
-    static let more = "타자 · 클릭 · 스크롤도 세기…"
-    static let text = "컴퓨터 앞에 있던 시간과 쉰 시간, 키보드 · 클릭 · 스크롤을 쓴 시간, 복사 · 붙여넣기 · 앱 전환 횟수만 세어 이 Mac에 저장해요. 어떤 키를 눌렀는지, 무엇을 쓰고 복사했는지, 파일과 앱의 이름은 읽지 않아요. 언제든 끌 수 있어요."
+    static var more: String { say("타자 · 클릭 · 스크롤도 세기…") }
+    static var text: String { say("컴퓨터 앞에 있던 시간과 쉰 시간, 키보드 · 클릭 · 스크롤을 쓴 시간, 복사 · 붙여넣기 · 앱 전환 횟수만 세어 이 Mac에 저장해요. 어떤 키를 눌렀는지, 무엇을 쓰고 복사했는지, 파일과 앱의 이름은 읽지 않아요. 언제든 끌 수 있어요.") }
 }

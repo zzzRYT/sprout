@@ -3,7 +3,7 @@
  * why it was built, and leaves a coin or a few when it is done, which buy what only the shop has. The Mac app and the browser version run this same file; both only tell it what was done and when. */
 (function (root) {
   'use strict';
-  const P = root.PixelGen, Q = root.Quarters, { rng } = P;
+  const P = root.PixelGen, Q = root.Quarters, { rng } = P, { say } = root.Words;
 
   /* What a habit is worth and how much of it an ordinary day has. Work, typing, clicks and scrolling come in seconds,
    * the rest in times. A minute at the computer is worth 1. */
@@ -23,12 +23,15 @@
   const usual = seconds => Object.fromEntries(NAMES.filter(h => h !== 'resting').map(h => [h, HABITS[h].day * seconds / HABITS.working.day]));
   /// Seconds or times of a habit in words.
   const amount = (h, n) => {
-    if (!TIMED.includes(h)) return `${Math.max(1, Math.round(n))}번`;
-    const m = Math.max(1, Math.round(n / 60)); return m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}`;
+    if (!TIMED.includes(h)) return say('{0}번', Math.max(1, Math.round(n)));
+    const m = Math.max(1, Math.round(n / 60)), hours = Math.floor(m / 60); return !hours ? say('{0}분', m) : m % 60 ? say('{0}시간 {1}분', hours, m % 60) : say('{0}시간', hours);
   };
   // Why a building is there when no habit decided it.
   const CAUSE = { first: '마을에 아직 없던 곳이라서', room: '넓은 땅이 비어 있어서', time: '함께한 시간이 쌓여서', shot: '캡처한 화면을 닮은 집이에요', gift: '마을을 시작할 때 받은 첫 집이에요', bought: '금화를 모아 세웠어요', moved: '예전 마을에서 이사 온 집이에요' };
-  const cause = ({ by, n }, now) => !by ? '' : has(HABITS, by) || by === 'first' || by === 'room' || by === 'time' ? `${CAUSE[by] || `${HABITS[by].title} ${amount(by, n)}이 쌓여서`} ${now ? '짓고 있어요' : '들어섰어요'}` : CAUSE[by];
+  const cause = ({ by, n }, now) => {
+    const done = now ? ' 짓고 있어요' : ' 들어섰어요';
+    return !by ? '' : has(HABITS, by) ? say('{0} {1}이 쌓여서' + done, say(HABITS[by].title), amount(by, n)) : say(CAUSE[by] + (by === 'first' || by === 'room' || by === 'time' ? done : ''));
+  };
   // A break is this long away, after this long at work since the last one.
   const PAUSE = 300, STRETCH = 1500, FULL_DAY = 28800;
   // So many buildings go up side by side, and one of them is always a cottage, for the time at work and the breaks.
@@ -55,7 +58,7 @@
   const RINGS = 6;
   // Coins lie on this many buildings at most, so that a town left alone does not fill up with them.
   const MARKS = 12;
-  const nameOf = d => d.heart ? '마을 광장' : d.sort === 'house' ? TAG[d.look && d.look.tag] || HOUSE[d.kind] || '집' : FORM[d.sort][d.form];
+  const nameOf = d => say(d.heart ? '마을 광장' : d.sort === 'house' ? TAG[d.look && d.look.tag] || HOUSE[d.kind] || '집' : FORM[d.sort][d.form]);
 
   const kinds = Object.keys(HOUSE), sorts = Object.keys(Q.SIZE), sizes = ['S', 'M', 'L'];
   const number = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi, whole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
@@ -129,7 +132,7 @@
     /// Finds ground for something, with more land laid round the town when there is none left.
     function roomy(find) {
       const it = find(); if (it || s.rings === RINGS) return it;
-      keep(); s.rings++; lay(); said.push({ text: '빈 땅이 없어서 마을이 더 넓어졌어요', grown: true }); return find();
+      keep(); s.rings++; lay(); said.push({ text: say('빈 땅이 없어서 마을이 더 넓어졌어요'), grown: true }); return find();
     }
     /// Begins another building. A cottage leaves the big things and what a capture decided for the one after it.
     function begin(cottage = lacking(s.sites)) {
@@ -171,13 +174,13 @@
     /// The same as how much more there will be of the habit it is built for. Breaks and captures are too few to count down by.
     function left(id) {
       const site = s.sites.find(o => o.id === id); if (!site) return '';
-      const { by } = note(site), h = has(HABITS, by) && by !== 'resting' && by !== 'capturing' ? by : 'working'; return `${HABITS[h].title} ${amount(h, wait(site) * pace(h))} 더`;
+      const { by } = note(site), h = has(HABITS, by) && by !== 'resting' && by !== 'capturing' ? by : 'working'; return say('{0} {1} 더', say(HABITS[h].title), amount(h, wait(site) * pace(h)));
     }
     /// Why it is there, in words.
     function story(id) {
-      const now = s.sites.find(o => o.id === id), w = now ? note(now) : s.why[id]; if (!w) return '이유를 적어 두기 전에 지은 건물이에요.';
-      const parts = Object.entries(w.mix || {}).map(([h, n]) => `${HABITS[h].title} ${amount(h, n)}`).join(' · ');
-      const { design: d } = T.items.get(id); return [bought(d) && SHOP[d.form].tale, cause(w, now), now ? `${parts && `지금까지 ${parts}이 들었고, `}지금처럼 일하면 ${amount('working', wait(now))}쯤 뒤에 완성돼요` : parts && `짓는 데 ${parts}이 들었어요`].filter(Boolean).map(line => line + '.').join('\n');
+      const now = s.sites.find(o => o.id === id), w = now ? note(now) : s.why[id]; if (!w) return say('이유를 적어 두기 전에 지은 건물이에요.');
+      const parts = Object.entries(w.mix || {}).map(([h, n]) => `${say(HABITS[h].title)} ${amount(h, n)}`).join(' · '), left = now && amount('working', wait(now));
+      const { design: d } = T.items.get(id); return [bought(d) && say(SHOP[d.form].tale), cause(w, now), !now ? parts && say('짓는 데 {0}이 들었어요', parts) : parts ? say('지금까지 {0}이 들었고, 지금처럼 일하면 {1}쯤 뒤에 완성돼요', parts, left) : say('지금처럼 일하면 {0}쯤 뒤에 완성돼요', left)].filter(Boolean).map(line => say('{0}.', line)).join('\n');
     }
     let said = [];
     function finish(site) {
@@ -185,7 +188,7 @@
       if (undone.length && undone[undone.length - 1][0].id === it.id) undone.pop();
       s.coins[it.id] = it.design.sort === 'house' ? 1 : 3; const [last, next] = Object.keys(s.coins); // the oldest hands its own on, so none is ever lost
       if (Object.keys(s.coins).length > MARKS) { s.coins[next] += s.coins[last]; delete s.coins[last]; }
-      said.push({ text: `${nameOf(it.design)} 완성!`, id: it.id, why: cause(why) });
+      said.push({ text: say('{0} 완성!', nameOf(it.design)), id: it.id, why: cause(why) });
     }
     /* Everything that is done goes to all that is going up, most to the one begun first (3 : 2 : 1), so that they are
      * finished one after another. Past half of what a building takes, one habit alone counts half, so that a mixture is
@@ -250,7 +253,7 @@
       gift() { if (s.done || s.sites.length) return []; const site = begin(true); site.by = 'gift'; delete site.n; finish(site); return news(); },
 
       // --- editing. Every change can be taken back, latest first, as long as its ground is still free.
-      select(id) { const it = T.items.get(id); return it ? { id, name: nameOf(it.design), sort: it.design.sort === 'house' ? '' : SORT[it.design.sort], fixed: it.fixed, coins: s.coins[id] || 0, bought: bought(it.design), building: s.sites.some(o => o.id === id), story: it.fixed ? '' : story(id), x: it.X + it.W / 2, y: it.Y + it.D / 2 } : null; },
+      select(id) { const it = T.items.get(id); return it ? { id, name: nameOf(it.design), sort: it.design.sort === 'house' ? '' : say(SORT[it.design.sort]), fixed: it.fixed, coins: s.coins[id] || 0, bought: bought(it.design), building: s.sites.some(o => o.id === id), story: it.fixed ? '' : story(id), x: it.X + it.W / 2, y: it.Y + it.D / 2 } : null; },
       /// Four other looks for a building.
       offers(id) {
         const it = T.items.get(id); if (!it || it.fixed || bought(it.design)) return [];
@@ -268,8 +271,8 @@
         for (const [street, full] of bought(it.design) ? [[false, false], [false, true], [true, true]] : [[false, false]])
           if ((to = NEAR.find(([a, b]) => (under = T.below(X + a, Y + b, W, D, it.id, street)) && (full || !under.length)))) break;
         const kept = to ? under.filter(o => bought(o.design)) : [], lost = to ? under.length - kept.length : 0;
-        const note = to ? [lost && `여기에 지으면 건물 ${lost}채가 무너져요.`, kept.length && `보관함으로 돌아가는 건물: ${kept.map(o => nameOf(o.design)).join(', ')}.`].filter(Boolean).join(' ')
-          : bought(it.design) ? '광장, 땅 밖, 짓고 있는 건물 위에는 놓을 수 없어요.' : '그 자리에는 놓을 수 없어요. 빈 땅으로 끌어 주세요.';
+        const note = to ? [lost && say('여기에 지으면 건물 {0}채가 무너져요.', lost), kept.length && say('보관함으로 돌아가는 건물: {0}.', kept.map(o => nameOf(o.design)).join(say(', ')))].filter(Boolean).join(' ')
+          : bought(it.design) ? say('광장, 땅 밖, 짓고 있는 건물 위에는 놓을 수 없어요.') : say('그 자리에는 놓을 수 없어요. 빈 땅으로 끌어 주세요.');
         return { ...(it.id ? { id: it.id } : { form: what }), X: X + (to ? to[0] : 0), Y: Y + (to ? to[1] : 0), W, D, k, free: !!to, falls: to ? under.map(o => o.id) : [], note };
       },
       move(id, { X, Y, k }) {
@@ -296,7 +299,7 @@
       collect(id) { let n = 0; for (const from of id === undefined ? Object.keys(s.coins) : [id]) if (has(s.coins, String(from))) { n += s.coins[from]; delete s.coins[from]; } s.purse += n; return n; },
       design: form => ({ sort: SOLD[form], form, seed: seed % 9999 + 1 }),
       /// `here` stands in the town; `owned` was paid for once, and is in store while it does not stand anywhere.
-      shop() { const here = new Set([...T.items.values()].map(it => it.design.form)); return Object.entries(SHOP).map(([form, it]) => ({ form, ...it, here: here.has(form), owned: s.owned.includes(form), short: Math.max(0, it.price - s.purse) })); },
+      shop() { const here = new Set([...T.items.values()].map(it => it.design.form)); return Object.entries(SHOP).map(([form, it]) => ({ form, ...it, name: say(it.name), tale: say(it.tale), here: here.has(form), owned: s.owned.includes(form), short: Math.max(0, it.price - s.purse) })); },
       /// Pays for one and puts it in store.
       buy(form) { const ware = V.shop().find(w => w.form === form); if (!ware || ware.owned || ware.short) return false; s.purse -= ware.price; s.owned.push(form); return true; },
       /// Puts up something from the store, on top of whatever is there. Answers with its number, or 0 when it can't be.
@@ -312,12 +315,12 @@
         let homes = 0, big = 0; for (const b of T.items.values()) if (b.part === 1 && !b.fixed) b.design.sort === 'house' ? homes++ : big++;
         // The next one begins when the first of these is done.
         const wait = s.sites.map((o, i) => (o.need - o.got) / share(i)), first = s.sites.length < SITES ? null : s.sites[wait.indexOf(Math.min(...wait))], cottage = lacking(s.sites.filter(o => o !== first));
-        const lead = furthest(cottage ? STEADY : NAMES), most = Math.max(...NAMES.map(due)), kind = HOUSE[HABITS[lead].kind];
+        const lead = furthest(cottage ? STEADY : NAMES), most = Math.max(...NAMES.map(due)), kind = say(HOUSE[HABITS[lead].kind]);
         return {
           done: s.done, homes, big, people: homes * 2, rings: s.rings, purse: s.purse, coins: Object.values(s.coins).reduce((a, b) => a + b, 0), undo: undone.length, today: { ...d, ripe: Math.min(1, (d.habits.working || 0) / FULL_DAY) },
           sites: s.sites.map(o => ({ id: o.id, name: nameOf(T.items.get(o.id).design), part: o.got / o.need, left: left(o.id) })),
           // What the next house will be as things are, and how far each habit is on the way to deciding it.
-          next: !cottage && s.orders.length ? '캡처한 화면을 닮은 집' : !most ? '' : s.sites.some(o => o.guess) ? kind : `${kind} · ${HABITS[lead].title} 차례`,
+          next: !cottage && s.orders.length ? say('캡처한 화면을 닮은 집') : !most ? '' : s.sites.some(o => o.guess) ? kind : say('{0} · {1} 차례', kind, say(HABITS[lead].title)),
           progress: progress()
         };
       },
@@ -356,6 +359,6 @@
   const NEAR = Array.from({ length: 121 }, (_, i) => [i % 11 - 5, Math.floor(i / 11) - 5]).sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
 
   /// What somebody who does much of this sees more of, for the day's journal.
-  const leads = h => `${SORT[HABITS[h].sort]} · ${HOUSE[HABITS[h].kind]}`;
+  const leads = h => `${say(SORT[HABITS[h].sort])} · ${say(HOUSE[HABITS[h].kind])}`;
   root.Village = { open, usual, HABITS, NAMES, SHOP, SHELVES, leads, nameOf, need };
 })(this);

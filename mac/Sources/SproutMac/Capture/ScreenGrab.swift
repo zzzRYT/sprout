@@ -58,7 +58,7 @@ enum ScreenGrab {
     static func recognize(_ image: CGImage, scale: CGFloat) -> ([TextLine], TextShape.Pixels) {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
-        request.recognitionLanguages = ["ko-KR", "en-US"]
+        request.recognitionLanguages = [Language.current.script, "en-US"]
         request.usesLanguageCorrection = true
         // Text from a 1x display is misread at its own size and reads well at twice that.
         try? VNImageRequestHandler(cgImage: scale < 2 ? image.doubled ?? image : image).perform([request])
@@ -145,10 +145,10 @@ final class PinWindow: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         let view = PinImageView(image: NSImage(cgImage: image, size: size))
         view.imageScaling = .scaleAxesIndependently
-        view.setAccessibilityLabel("고정한 캡처")
+        view.setAccessibilityLabel(say("고정한 캡처"))
         let menu = NSMenu()
-        menu.addItem(withTitle: "복사", action: #selector(copyImage), keyEquivalent: "")
-        menu.addItem(withTitle: "닫기", action: #selector(closePin), keyEquivalent: "")
+        menu.addItem(withTitle: say("복사하기"), action: #selector(copyImage), keyEquivalent: "")
+        menu.addItem(withTitle: say("닫기"), action: #selector(closePin), keyEquivalent: "")
         menu.items.forEach { $0.target = self }
         view.menu = menu
         contentView = view
