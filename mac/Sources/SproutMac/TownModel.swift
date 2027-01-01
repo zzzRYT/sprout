@@ -118,7 +118,11 @@ final class TownScreen: ObservableObject {
     @Published private(set) var offers: [Village.Offer] = []
     @Published private(set) var message: String?
     @Published private(set) var shopping = false
+    /// Where what was bought waits until it is put up somewhere.
+    static let store = "보관함"
     @Published private(set) var shelf = "이야기"
+    /// What a spot is being looked for, from the store.
+    @Published private(set) var placing: Village.Ware?
     /// What the open shelf of the shop has, drawn when somebody looks at it.
     private(set) var pictures: [String: CGImage] = [:]
     /// Where the chosen building would stand if it were let go now.
@@ -185,21 +189,44 @@ final class TownScreen: ObservableObject {
         select(nil)
         self.shelf = shelf ?? self.shelf
         if open {
-            for ware in town.village.shop() where ware.shelf == self.shelf { pictures[ware.form] = town.village.sample(ware, turn: camera.turn).flatMap(TownView.cgImage) }
+            for ware in wares() { pictures[ware.form] = town.village.sample(ware, turn: camera.turn).flatMap(TownView.cgImage) }
         }
         shopping = open
     }
 
+    /// What lies on the shelf that is being looked at.
+    func wares() -> [Village.Ware] { town.village.shop().filter { shelf == Self.store ? $0.stored : $0.shelf == shelf } }
+
     func buy(_ ware: Village.Ware) {
+        guard town.edit({ $0.buy(ware) }) else { return }
+        message = "\(ware.name): 보관함에 넣었어요. 「놓기」를 누르면 자리를 고를 수 있어요."
+    }
+
+    /// Begins to look for a spot, with its front to whoever looks.
+    func place(_ ware: Village.Ware) {
+        select(nil)
+        shopping = false
+        placing = ware
+        plan = town.village.spot(for: ware, x: camera.x, y: camera.y, k: (4 - camera.turn) & 3)
+    }
+
+    /// It would stand with its middle here.
+    func aim(x: Double, y: Double) {
+        guard let placing, let plan else { return }
+        self.plan = town.village.spot(for: placing, x: x, y: y, k: plan.k)
+    }
+
+    /// Puts it up on the spot that is shown.
+    func put() {
+        guard let placing, let plan else { return }
         var id: Int?
-        guard town.edit({ id = $0.buy(ware, near: camera); return id != nil }) else { return message = "세울 자리를 찾지 못했어요." }
+        guard town.edit({ id = $0.place(placing, at: plan); return id != nil }) else { return }
         select(id)
-        guard let selected else { return }
-        look { ($0.x, $0.y) = (selected.x, selected.y) }
-        message = "\(ware.name) 완성! 끌어서 원하는 자리로 옮길 수 있어요."
+        message = "\(placing.name) 공사를 시작했어요. 끌어서 옮길 수 있어요." + (plan.falls.isEmpty ? "" : " 되돌리기를 누르면 무너진 건물도 돌아와요.")
     }
 
     func select(_ id: Int?) {
+        placing = nil
         plan = nil
         message = nil
         selected = id.flatMap(town.village.building)
@@ -215,12 +242,15 @@ final class TownScreen: ObservableObject {
         change("그 모습은 이 땅에 맞지 않아요.") { $1.reshape($0, as: offer) }
     }
 
-    func turnBuilding() { change("여기서는 돌릴 자리가 없어요. 넓은 곳으로 옮긴 뒤 돌려 보세요.") { $1.turn($0) } }
+    func turnBuilding() {
+        if let placing, let plan { return self.plan = town.village.spot(for: placing, x: plan.middle.x, y: plan.middle.y, k: (plan.k + 1) & 3) }
+        change("여기서는 돌릴 자리가 없어요. 넓은 곳으로 옮긴 뒤 돌려 보세요.") { $1.turn($0) }
+    }
 
     func remove() {
         guard let selected, town.edit({ $0.remove(selected.id) }) else { return message = "짓고 있는 건물은 허물 수 없어요." }
         select(nil)
-        message = "\(selected.name) 자리를 비웠어요. 되돌리기로 다시 세울 수 있어요."
+        message = selected.bought ? "\(selected.name): 보관함에 넣었어요. 언제든 다시 놓을 수 있어요." : "\(selected.name) 자리를 비웠어요. 되돌리기로 다시 세울 수 있어요."
     }
 
     func undo() {
@@ -237,7 +267,7 @@ final class TownScreen: ObservableObject {
     func drop() {
         guard let plan else { return }
         self.plan = nil
-        guard plan.free else { return message = "그 자리에는 놓을 수 없어요. 빈 땅으로 끌어 주세요." }
+        guard plan.free else { return message = plan.note }
         change("그 자리에는 놓을 수 없어요.") { $1.move($0, to: plan) }
     }
 

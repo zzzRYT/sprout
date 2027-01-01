@@ -177,12 +177,12 @@
     function story(id) {
       const now = s.sites.find(o => o.id === id), w = now ? note(now) : s.why[id]; if (!w) return '이유를 적어 두기 전에 지은 건물이에요.';
       const parts = Object.entries(w.mix || {}).map(([h, n]) => `${HABITS[h].title} ${amount(h, n)}`).join(' · ');
-      const { design: d } = T.items.get(id); return [Q.SOLD.includes(d.sort) && SHOP[d.form].tale, cause(w, now), now ? `${parts && `지금까지 ${parts}이 들었고, `}지금처럼 일하면 ${amount('working', wait(now))}쯤 뒤에 완성돼요` : parts && `짓는 데 ${parts}이 들었어요`].filter(Boolean).map(line => line + '.').join('\n');
+      const { design: d } = T.items.get(id); return [bought(d) && SHOP[d.form].tale, cause(w, now), now ? `${parts && `지금까지 ${parts}이 들었고, `}지금처럼 일하면 ${amount('working', wait(now))}쯤 뒤에 완성돼요` : parts && `짓는 데 ${parts}이 들었어요`].filter(Boolean).map(line => line + '.').join('\n');
     }
     let said = [];
     function finish(site) {
       const it = T.items.get(site.id), why = s.why[it.id] = { ...note(site), nth: ++s.done, ...(s.day && { day: s.day.day }) }; T.build(it, 1); s.sites = s.sites.filter(o => o !== site); if (s.day) s.day.built++;
-      if (undone.length && undone[undone.length - 1].id === it.id) undone.pop();
+      if (undone.length && undone[undone.length - 1][0].id === it.id) undone.pop();
       s.coins[it.id] = it.design.sort === 'house' ? 1 : 3; const [last, next] = Object.keys(s.coins); // the oldest hands its own on, so none is ever lost
       if (Object.keys(s.coins).length > MARKS) { s.coins[next] += s.coins[last]; delete s.coins[last]; }
       said.push({ text: `${nameOf(it.design)} 완성!`, id: it.id, why: cause(why) });
@@ -250,47 +250,60 @@
       gift() { if (s.done || s.sites.length) return []; const site = begin(true); site.by = 'gift'; delete site.n; finish(site); return news(); },
 
       // --- editing. Every change can be taken back, latest first, as long as its ground is still free.
-      select(id) { const it = T.items.get(id); return it ? { id, name: nameOf(it.design), sort: it.design.sort === 'house' ? '' : SORT[it.design.sort], fixed: it.fixed, coins: s.coins[id] || 0, building: s.sites.some(o => o.id === id), story: it.fixed ? '' : story(id), x: it.X + it.W / 2, y: it.Y + it.D / 2 } : null; },
+      select(id) { const it = T.items.get(id); return it ? { id, name: nameOf(it.design), sort: it.design.sort === 'house' ? '' : SORT[it.design.sort], fixed: it.fixed, coins: s.coins[id] || 0, bought: bought(it.design), building: s.sites.some(o => o.id === id), story: it.fixed ? '' : story(id), x: it.X + it.W / 2, y: it.Y + it.D / 2 } : null; },
       /// Four other looks for a building.
       offers(id) {
-        const it = T.items.get(id); if (!it || it.fixed || Q.SOLD.includes(it.design.sort)) return [];
+        const it = T.items.get(id); if (!it || it.fixed || bought(it.design)) return [];
         const d = it.design, q = rng((seed + id * 7919 + ++s.asked * 104729) >>> 0), any = list => list.splice(q.int(0, list.length - 1), 1)[0];
         const pool = d.sort === 'house' ? kinds.slice() : Object.keys(root.Places.MAKE[d.sort].forms).filter(f => f !== d.form);
         return [0, 1, 2, 3].map(() => { const one = any(pool), seed = q.int(1, 1e6); return d.sort === 'house' ? { sort: 'house', w: d.w, d: it.d, kind: one, size: q.pick(sizes), seed } : { sort: d.sort, form: one, seed: seed % 9999 + 1 }; }).map(d => ({ design: d, name: nameOf(d) }));
       },
       reshape(id, d) { const it = T.items.get(id); if (!it || it.fixed) return false; sound(d); const [w, deep] = Q.plot(d); if (w > it.w || deep > it.d) return false; remember(it); T.replace(it, d, it.X, it.Y, it.k); return true; },
-      /// The free spot nearest to where the middle of a building was let go, within a few steps; `free` is false when there is none.
-      spot(id, x, y, k) {
-        const it = T.items.get(id); if (!it) return null;
-        k = k === undefined ? it.k : k; const W = k & 1 ? it.d : it.w, D = k & 1 ? it.w : it.d, X = Math.round(x - W / 2), Y = Math.round(y - D / 2), at = NEAR.find(([a, b]) => T.fits(it, X + a, Y + b, k));
-        return { X: X + (at ? at[0] : 0), Y: Y + (at ? at[1] : 0), W, D, k, free: !!at };
+      /* The spot nearest to where the middle of a building was let go, within a few steps. `what` is its number, or the form of
+       * something in store. `free` is false when there is none. What was bought may also stand on streets and on what is built
+       * there when no other ground is so near: `falls` are the buildings that would make way, and `note` says so. */
+      spot(what, x, y, k) {
+        const it = typeof what === 'string' ? stored(what) : T.items.get(what); if (!it) return null;
+        k = k === undefined ? it.k : k; const W = k & 1 ? it.d : it.w, D = k & 1 ? it.w : it.d, X = Math.round(x - W / 2), Y = Math.round(y - D / 2); let to, under = [];
+        for (const [street, full] of bought(it.design) ? [[false, false], [false, true], [true, true]] : [[false, false]])
+          if ((to = NEAR.find(([a, b]) => (under = T.below(X + a, Y + b, W, D, it.id, street)) && (full || !under.length)))) break;
+        const kept = to ? under.filter(o => bought(o.design)) : [], lost = to ? under.length - kept.length : 0;
+        const note = to ? [lost && `여기에 지으면 건물 ${lost}채가 무너져요.`, kept.length && `보관함으로 돌아가는 건물: ${kept.map(o => nameOf(o.design)).join(', ')}.`].filter(Boolean).join(' ')
+          : bought(it.design) ? '광장, 땅 밖, 짓고 있는 건물 위에는 놓을 수 없어요.' : '그 자리에는 놓을 수 없어요. 빈 땅으로 끌어 주세요.';
+        return { ...(it.id ? { id: it.id } : { form: what }), X: X + (to ? to[0] : 0), Y: Y + (to ? to[1] : 0), W, D, k, free: !!to, falls: to ? under.map(o => o.id) : [], note };
       },
-      move(id, { X, Y, k }) { const it = T.items.get(id); if (!it || it.fixed || !T.fits(it, X, Y, k)) return false; remember(it); T.replace(it, exact(it), X, Y, k); return true; },
+      move(id, { X, Y, k }) {
+        const it = T.items.get(id), under = it && !it.fixed && way(it, X, Y, k); if (!under) return false;
+        remember(it, ...under); under.forEach(clear); const now = T.replace(it, exact(it), X, Y, k); if (bought(now.design)) T.reach(now); return true;
+      },
       turn(id) {
         const it = T.items.get(id); if (!it || it.fixed) return false;
+        if (bought(it.design)) return V.move(id, { X: it.X, Y: it.Y, k: it.k + 1 & 3 }); // all of them are as wide as they are deep
         const x = it.X + it.W / 2, y = it.Y + it.D / 2; for (const k of [it.k + 1 & 3, it.k + 2 & 3]) { const to = V.spot(id, x, y, k); if (to.free) return V.move(id, to); }
         return false;
       },
       remove(id) { const it = T.items.get(id); if (!it || it.fixed || s.sites.some(o => o.id === id)) return false; V.collect(id); remember(it); T.remove(it); return true; },
       undo() {
-        const was = undone.pop(); if (!was) return false;
-        const it = T.items.get(was.id), [w, d] = Q.plot(was.d); if (!T.fits({ id: was.id, w, d }, was.X, was.Y, was.k)) return false;
-        if (it) T.replace(it, was.d, was.X, was.Y, was.k); else T.put(was.d, was.X, was.Y, was.k, was.id); return was.id;
+        const [was, ...fell] = undone.pop() || []; if (!was) return false;
+        const it = T.items.get(was.id), back = o => { const [w, d] = Q.plot(o.d), under = way({ id: o.id, design: o.d, w, d }, o.X, o.Y, o.k); return !!under && !under.length; };
+        if (was.d ? !back(was) : !it) return false;
+        if (!was.d) T.remove(it); else if (it) T.replace(it, was.d, was.X, was.Y, was.k); else T.put(was.d, was.X, was.Y, was.k, was.id);
+        for (const o of fell) if (back(o)) T.put(o.d, o.X, o.Y, o.k, o.id); return was.id;
       },
 
       // --- coins, and what they are for
       /// Takes the coins lying on a building, or on all of them. Answers with how many there were.
       collect(id) { let n = 0; for (const from of id === undefined ? Object.keys(s.coins) : [id]) if (has(s.coins, String(from))) { n += s.coins[from]; delete s.coins[from]; } s.purse += n; return n; },
       design: form => ({ sort: SOLD[form], form, seed: seed % 9999 + 1 }),
-      /// `here` stands in the town; `owned` was paid for once and costs nothing to put up again.
+      /// `here` stands in the town; `owned` was paid for once, and is in store while it does not stand anywhere.
       shop() { const here = new Set([...T.items.values()].map(it => it.design.form)); return Object.entries(SHOP).map(([form, it]) => ({ form, ...it, here: here.has(form), owned: s.owned.includes(form), short: Math.max(0, it.price - s.purse) })); },
-      /// Puts one up near the ground (x, y), as somebody at corner `q` sees it. Answers with its number, or 0 when it can't be had.
-      buy(form, { x = 0, y = 0, q = 0 } = {}) {
-        const ware = V.shop().find(w => w.form === form); if (!ware || ware.here || !ware.owned && ware.short) return 0;
-        const id = s.ids + 1, it = roomy(() => T.place(V.design(form), x, y, q, id)); if (!it) return 0;
-        s.ids = id; s.why[id] = { by: 'bought', nth: s.done, ...(s.day && { day: s.day.day }) }; if (!ware.owned) { s.purse -= ware.price; s.owned.push(form); }
-        for (let i = undone.length; i--;) if (undone[i].d.form === form) undone.splice(i, 1); // or taking a change back would make a second one
-        return id;
+      /// Pays for one and puts it in store.
+      buy(form) { const ware = V.shop().find(w => w.form === form); if (!ware || ware.owned || ware.short) return false; s.purse -= ware.price; s.owned.push(form); return true; },
+      /// Puts up something from the store, on top of whatever is there. Answers with its number, or 0 when it can't be.
+      place(form, { X, Y, k }) {
+        const it = stored(form), under = it && way(it, X, Y, k); if (!under) return 0;
+        const id = s.ids + 1; remember({ id }, ...under); under.forEach(clear); s.ids = id; s.why[id] = { by: 'bought', nth: s.done, ...(s.day && { day: s.day.day }) };
+        T.reach(T.put(it.design, X, Y, k, id)); return id;
       },
 
       // --- what others may know and keep
@@ -319,7 +332,14 @@
     function reshape(it, style) { T.build(T.replace(it, { ...exact(it), ...style }, it.X, it.Y, it.k), it.part); }
     // The design as it stands: a house given a deeper lot than it uses must not grow into it when it moves.
     const exact = it => it.design.sort === 'house' ? { ...it.design, d: it.d } : it.design;
-    const remember = it => { undone.push({ id: it.id, d: exact(it), X: it.X, Y: it.Y, k: it.k }); if (undone.length > 30) undone.shift(); };
+    /// Keeps how a building was, or that there was none yet, and what is about to make way for it.
+    const remember = (...all) => { undone.push(all.map(it => it.design ? { id: it.id, d: exact(it), X: it.X, Y: it.Y, k: it.k } : { id: it.id })); if (undone.length > 30) undone.shift(); };
+    const bought = d => Q.SOLD.includes(d.sort);
+    /// Something that was paid for and stands nowhere, or null.
+    const stored = form => { if (!s.owned.includes(form) || [...T.items.values()].some(it => it.design.form === form)) return null; const design = V.design(form), [w, d] = Q.plot(design); return { design, w, d, k: 0 }; };
+    /// What makes way for a building that is set down there, or null when it can't be: nothing falls but for what was bought.
+    const way = (it, X, Y, k) => { const all = T.below(X, Y, k & 1 ? it.d : it.w, k & 1 ? it.w : it.d, it.id, bought(it.design)); return all && (!all.length || bought(it.design)) ? all : null; };
+    const clear = it => { V.collect(it.id); T.remove(it); };
 
     lay();
     if (!T.items.size) {

@@ -119,7 +119,7 @@ final class TownView: NSView {
 
     func press(at point: CGPoint) {
         var what = Drag.ground
-        if let chosen = screen.selected, !chosen.fixed, building(at: point)?.id == chosen.id {
+        if screen.placing == nil, let chosen = screen.selected, !chosen.fixed, building(at: point)?.id == chosen.id {
             let hand = ground(at: point)
             what = .building(dx: chosen.x - hand.x, dy: chosen.y - hand.y)
         }
@@ -142,11 +142,18 @@ final class TownView: NSView {
         awaken()
     }
 
+    /// What is being put up follows the hand.
+    func aim(at point: CGPoint) {
+        let hand = ground(at: point)
+        screen.aim(x: hand.x, y: hand.y)
+        awaken()
+    }
+
     func release() {
         guard let held = drag else { return }
         drag = nil
         if !held.moved {
-            if screen.editing { screen.tap(building(at: held.from)) }
+            if screen.placing != nil { aim(at: held.from); screen.put() } else if screen.editing { screen.tap(building(at: held.from)) }
         } else if case .building = held.what { screen.drop() }
         awaken()
     }
@@ -201,10 +208,11 @@ final class TownView: NSView {
     override func keyDown(with event: NSEvent) {
         guard place != .lesson else { return super.keyDown(with: event) }
         switch event.specialKey {
-        case .leftArrow: screen.pan(right: 24, down: 0)
-        case .rightArrow: screen.pan(right: -24, down: 0)
-        case .upArrow: screen.pan(right: 0, down: 24)
-        case .downArrow: screen.pan(right: 0, down: -24)
+        case .leftArrow: step(right: 24, down: 0)
+        case .rightArrow: step(right: -24, down: 0)
+        case .upArrow: step(right: 0, down: 24)
+        case .downArrow: step(right: 0, down: -24)
+        case .carriageReturn where screen.placing != nil, .enter where screen.placing != nil: screen.put()
         default:
             switch event.charactersIgnoringModifiers {
             case "+", "=": zoom(by: 1)
@@ -218,6 +226,12 @@ final class TownView: NSView {
         awaken()
     }
 
+    /// By the keys: what is being put up keeps to the middle.
+    private func step(right: Double, down: Double) {
+        screen.pan(right: right, down: down)
+        screen.aim(x: screen.camera.x, y: screen.camera.y)
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.filter { $0.owner === self }.forEach(removeTrackingArea)
@@ -227,7 +241,9 @@ final class TownView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        let hit = building(at: convert(event.locationInWindow, from: nil))
+        let point = convert(event.locationInWindow, from: nil)
+        guard screen.placing == nil else { NSCursor.crosshair.set(); return aim(at: point) }
+        let hit = building(at: point)
         (screen.editing && hit != nil ? hit?.id == screen.selected?.id ? NSCursor.openHand : .pointingHand : .arrow).set()
         toolTip = screen.editing ? nil : hit.map { $0.story.isEmpty ? $0.name : $0.name + "\n" + $0.story }
     }
