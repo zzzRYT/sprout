@@ -97,13 +97,13 @@ public enum ContentCategory: String, Codable, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .code: return "코딩"
-        case .document: return "문서"
-        case .table: return "표"
-        case .chat: return "채팅"
-        case .design: return "그림·디자인"
-        case .media: return "사진·영상"
-        case .other: return "기타"
+        case .code: return say("코딩")
+        case .document: return say("문서")
+        case .table: return say("표")
+        case .chat: return say("채팅")
+        case .design: return say("그림·디자인")
+        case .media: return say("사진·영상")
+        case .other: return say("기타")
         }
     }
 

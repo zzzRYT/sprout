@@ -46,8 +46,8 @@ Sprout is a live wallpaper for the Mac. Type, click, scroll, copy, take a break:
 A gauge above each site says what is still needed, like "24 more minutes at the computer". The journal keeps count of the day, and every finished building remembers what it was built from.
 
 <p>
-<img src="docs/readme/gauges.png" alt="Three buildings going up, each with a gauge and the amount left above it" width="66%">
-<img src="docs/readme/journal.png" alt="The parchment journal listing nine habits, how much is done, how much is needed and what each one builds" width="29%">
+<img src="docs/readme/gauges.png" alt="Three buildings going up, each with a gauge and the amount left above it" width="61%">
+<img src="docs/readme/journal.png" alt="The parchment journal listing nine habits, how much is done, how much is needed and what each one builds" width="33%">
 </p>
 
 ### Seasons, weather and nightfall
@@ -84,7 +84,7 @@ The full text is in the [privacy policy](https://sprout.jinjinstar.com/privacy) 
 
 ## Try it
 
-The first public release is on its way, and the download will open on [sprout.jinjinstar.com](https://sprout.jinjinstar.com). Until then you can build it yourself. The app speaks Korean only for now.
+The first public release is on its way, and the download will open on [sprout.jinjinstar.com](https://sprout.jinjinstar.com). Until then you can build it yourself. The app speaks English, Korean, Japanese and Simplified Chinese. It follows your system, and you can pick another language in the settings.
 
 |  | How it looks | What makes it grow |
 | --- | --- | --- |

@@ -2,7 +2,7 @@
  * for a frame: a hidden page asks for none and costs nothing. */
 (function (self) {
   'use strict';
-  const { Village, Sprout, Sky, PixelGen } = self;
+  const { Village, Sprout, Sky, PixelGen, Words: { say, speak } } = self;
   const wall = () => Date.now() / 1000;
   /// Days since 1970 on this computer's own calendar.
   const day = now => Math.floor(now / 86400 - new Date(now * 1000).getTimezoneOffset() / 1440);
@@ -95,12 +95,12 @@
   }
   /// What is being put up would stand here, with its middle on this ground.
   function aimed(x, y) { plan = town.spot(placing.form, x, y, placing.k); touched = wall(); tell(true); }
-  function collect(id) { const n = town.collect(id); if (!n) return; message = `금화 ${n}닢을 받았어요.`; save(); }
+  function collect(id) { const n = town.collect(id); if (!n) return; message = say('금화 {0}닢을 받았어요.', n); save(); }
   /// Puts it up when the hand is on the spot that is shown. A finger, which can't point before it presses, shows it first.
   function put(x, y) {
     if (!(x >= plan.X && y >= plan.Y && x < plan.X + plan.W && y < plan.Y + plan.D)) return aimed(x, y);
     const { form, name } = placing, id = town.place(form, plan); if (!id) return tell(true);
-    const fell = plan.falls.length; select(id); message = `${name} 공사를 시작했어요. 끌어서 옮길 수 있어요.${fell ? ' 되돌리기를 누르면 무너진 건물도 돌아와요.' : ''}`; save();
+    const fell = plan.falls.length; select(id); message = say('{0} 공사를 시작했어요. 끌어서 옮길 수 있어요.', name) + (fell ? ' ' + say('되돌리기를 누르면 무너진 건물도 돌아와요.') : ''); save();
   }
   function change(failure, make) {
     if (!chosen) return;
@@ -140,6 +140,7 @@
       self.postMessage({ type: 'opened', imported, moved: !!town.moved });
       save();
     },
+    speak({ language }) { speak(language); },
     look(message) { look = message.look; sky = null; },
     /// The first house is a present; the picture takes this long to put it up.
     first({ reduce }) { town.gift(); since = wall(); building = reduce ? 0 : since + 8; save(); },
@@ -175,7 +176,7 @@
     shop({ on, shelf: at = shelf }) { shopping = on; shelf = at; if (on) self.postMessage({ type: 'wares', wares: shelved().map(({ form }) => ({ form, ...pictured(town.design(form)) })) }); select(0); },
     buy({ form }) {
       if (!town.buy(form)) return;
-      message = `${town.shop().find(w => w.form === form).name}: 보관함에 넣었어요. 「놓기」를 누르면 자리를 고를 수 있어요.`; save();
+      message = say('{0}: 보관함에 넣었어요. 「놓기」를 누르면 자리를 고를 수 있어요.', town.shop().find(w => w.form === form).name); save();
     },
     place({ form }) {
       const ware = stored().find(w => w.form === form); if (!ware) return;
@@ -183,16 +184,16 @@
     },
     put() { if (placing) put(plan.X, plan.Y); },
     more() { offer(); },
-    reshape({ which }) { if (offers[which]) change('그 모습은 이 땅에 맞지 않아요.', id => town.reshape(id, offers[which].design)); },
-    turnBuilding() { if (placing) { placing.k = placing.k + 1 & 3; return aimed(plan.X + plan.W / 2, plan.Y + plan.D / 2); } change('여기서는 돌릴 자리가 없어요. 넓은 곳으로 옮긴 뒤 돌려 보세요.', id => town.turn(id)); },
+    reshape({ which }) { if (offers[which]) change(say('그 모습은 이 땅에 맞지 않아요.'), id => town.reshape(id, offers[which].design)); },
+    turnBuilding() { if (placing) { placing.k = placing.k + 1 & 3; return aimed(plan.X + plan.W / 2, plan.Y + plan.D / 2); } change(say('여기서는 돌릴 자리가 없어요. 넓은 곳으로 옮긴 뒤 돌려 보세요.'), id => town.turn(id)); },
     remove() {
       if (!chosen) return;
       const { id, name, bought } = chosen;
-      if (!town.remove(id)) { message = '짓고 있는 건물은 허물 수 없어요.'; return tell(true); }
-      select(0); message = bought ? `${name}: 보관함에 넣었어요. 언제든 다시 놓을 수 있어요.` : `${name} 자리를 비웠어요. 되돌리기로 다시 세울 수 있어요.`; save();
+      if (!town.remove(id)) { message = say('짓고 있는 건물은 허물 수 없어요.'); return tell(true); }
+      select(0); message = bought ? say('{0}: 보관함에 넣었어요. 언제든 다시 놓을 수 있어요.', name) : say('{0} 자리를 비웠어요. 되돌리기로 다시 세울 수 있어요.', name); save();
     },
     undo() {
-      if (!town.undo()) { message = '그 자리에 다른 건물이 있어서 되돌릴 수 없어요.'; return tell(true); }
+      if (!town.undo()) { message = say('그 자리에 다른 건물이 있어서 되돌릴 수 없어요.'); return tell(true); }
       select(0); save();
     },
 
@@ -210,7 +211,7 @@
       const was = held, to = plan; held = null; if (placing) { if (was && !was.moved) put(...view.ground(x, y)); return; }
       plan = null; if (!was) return;
       if (!was.moved) { if (editing) { const id = view.pick(x, y); if (town.coins[id]) collect(id); else select(id); } return; }
-      if (to && !to.free) { message = to.note; tell(true); } else if (to) change('그 자리에는 놓을 수 없어요.', id => town.move(id, to));
+      if (to && !to.free) { message = to.note; tell(true); } else if (to) change(say('그 자리에는 놓을 수 없어요.'), id => town.move(id, to));
     },
     /// Taken away by a second finger or by the system: nothing is let go anywhere.
     lost() { held = null; if (!placing) plan = null; },

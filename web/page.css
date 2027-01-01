@@ -1,8 +1,13 @@
-:root { --ink: #462b20; --rust: #883719; --rule: #bc803d; --leaf: #48601f; --night: #1a213b; --gold: #ffd675; color-scheme: light; }
+:root { --ink: #462b20; --rust: #883719; --rule: #bc803d; --leaf: #48601f; --night: #1a213b; --gold: #ffd675; color-scheme: light;
+  --text: system-ui, "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; --heading: "Batang", "AppleMyungjo", "Noto Serif KR", "Noto Serif CJK KR", serif; }
+/* Korean fonts draw some Chinese characters the Korean way, so the others bring their own. */
+:root:lang(en) { --heading: Georgia, "Times New Roman", serif; }
+:root:lang(ja) { --text: system-ui, "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", sans-serif; --heading: "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif JP", "Noto Serif CJK JP", serif; }
+:root:lang(zh) { --text: system-ui, "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", "Noto Sans CJK SC", sans-serif; --heading: "SimSun", "Songti SC", "Noto Serif SC", "Noto Serif CJK SC", serif; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #1a213b; }
-body { font: 500 13px/1.35 system-ui, "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; color: var(--ink); font-variant-numeric: tabular-nums; }
+body { font: 500 13px/1.35 var(--text); color: var(--ink); font-variant-numeric: tabular-nums; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; border: 0; background: none; padding: 0; }
 button:disabled { cursor: default; }
@@ -20,7 +25,7 @@ button:disabled { cursor: default; }
 .fold::before { content: ""; position: absolute; left: 9px; top: -2px; width: 13px; height: 25px; background: var(--ribbon) 0 0 / 100% 100%; }
 .paper:not(.open) .fold::after { content: "▾"; }
 .fold::after { content: "▴"; position: absolute; right: 10px; color: var(--rust); }
-.title { font-family: "Batang", "AppleMyungjo", "Noto Serif KR", "Noto Serif CJK KR", serif; font-weight: 700; }
+.title { font-family: var(--heading); font-weight: 700; }
 .title { font-size: 15px; }
 .paper:not(.open) .sheet { display: none; }
 .sheet { min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }

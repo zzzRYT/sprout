@@ -1,6 +1,7 @@
 import AppKit
 import CoreText
 import ImageIO
+import SproutTown
 import UniformTypeIdentifiers
 
 enum Tool: String, CaseIterable, Identifiable {
@@ -10,12 +11,12 @@ enum Tool: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .arrow: return "화살표"
-        case .rectangle: return "사각형"
-        case .text: return "텍스트"
-        case .highlight: return "형광펜"
-        case .pixelate: return "모자이크"
-        case .crop: return "자르기"
+        case .arrow: return say("화살표")
+        case .rectangle: return say("사각형")
+        case .text: return say("텍스트")
+        case .highlight: return say("형광펜")
+        case .pixelate: return say("모자이크")
+        case .crop: return say("자르기")
         }
     }
 

@@ -143,7 +143,7 @@ final class CaptureController: ObservableObject {
                 pending -= 1
                 guard pending == 0, let self else { return }
                 self.busy = false
-                guard !frozen.isEmpty else { return self.notify("화면을 찍지 못했어요. 화면 기록 권한을 확인해 주세요.") }
+                guard !frozen.isEmpty else { return self.notify(say("화면을 찍지 못했어요. 화면 기록 권한을 확인해 주세요.")) }
                 self.choose(action, frozen: frozen, front: front)
             }
         }
@@ -166,7 +166,7 @@ final class CaptureController: ObservableObject {
             }
             if let window = selection.window {
                 ScreenGrab.window(window.id) { image in
-                    guard let image else { return self.notify("창을 찍지 못했어요.") }
+                    guard let image else { return self.notify(say("창을 찍지 못했어요.")) }
                     self.finish(action, Sketch(image: image, scale: selection.scale), frame: selection.frame, on: selection.screen,
                                 owners: selection.owners, front: front)
                 }
@@ -216,9 +216,9 @@ final class CaptureController: ObservableObject {
 
     private func copyText(_ lines: [TextLine]) {
         let text = lines.map(\.text).joined(separator: "\n")
-        if text.isEmpty { notify("읽을 글자를 찾지 못했어요") } else {
+        if text.isEmpty { notify(say("읽을 글자를 찾지 못했어요")) } else {
             Clipboard.copy(text)
-            notify("글자 \(text.count)자를 클립보드에 복사했어요")
+            notify(say("글자 {0}자를 클립보드에 복사했어요", text.count))
         }
     }
 
@@ -276,7 +276,7 @@ final class CaptureController: ObservableObject {
     }
 
     func reopen(_ url: URL) {
-        guard let image = CGImage.load(url) else { return notify("기록에서 이 캡처를 열지 못했어요.") }
+        guard let image = CGImage.load(url) else { return notify(say("기록에서 이 캡처를 열지 못했어요.")) }
         edit(Sketch(image: image, scale: NSScreen.main?.backingScaleFactor ?? 2))
     }
 
@@ -291,7 +291,7 @@ final class CaptureController: ObservableObject {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
-        panel.prompt = "여기에 저장"
+        panel.prompt = say("여기에 저장")
         panel.directoryURL = folder ?? FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
         folder = url
@@ -301,7 +301,7 @@ final class CaptureController: ObservableObject {
     /// Writes a PNG into the chosen folder and returns what to tell the user.
     func save(_ image: CGImage, askingForFolder: Bool) -> String {
         guard let folder = folder ?? (askingForFolder ? chooseFolder() : nil) else {
-            return askingForFolder ? "저장하지 않았어요" : "저장할 폴더를 캡처 탭에서 골라 주세요"
+            return askingForFolder ? say("저장하지 않았어요") : say("저장할 폴더를 캡처 탭에서 골라 주세요")
         }
         let name = DateFormatter()
         name.dateFormat = "yyyy-MM-dd HH.mm.ss"
@@ -310,26 +310,24 @@ final class CaptureController: ObservableObject {
         // Two captures in one second get a suffix instead of replacing each other.
         let url = (0...99).lazy.map { folder.appendingPathComponent($0 == 0 ? "\(base).png" : "\(base) \($0).png") }
             .first { !FileManager.default.fileExists(atPath: $0.path) }
-        guard let url, let png = image.png else { return "저장하지 못했어요" }
+        guard let url, let png = image.png else { return say("저장하지 못했어요") }
         do {
             try png.write(to: url, options: .withoutOverwriting)
-            return "\(url.lastPathComponent) 저장"
+            return say("{0} 저장", url.lastPathComponent)
         } catch {
-            return "저장하지 못했어요: \(error.localizedDescription)"
+            return say("저장하지 못했어요: {0}", error.localizedDescription)
         }
     }
 
     private func explainPermission() {
         ScreenGrab.request()
         let alert = NSAlert()
-        alert.messageText = "화면 기록 권한이 필요해요"
-        alert.informativeText = """
-        시스템 설정 › 개인정보 보호 및 보안 › 화면 및 시스템 오디오 녹화에서 Sprout을 켠 뒤, Sprout을 종료했다가 다시 열어 주세요.
-        같은 이름의 예전 항목이 남아 있으면 지우고 지금 실행 중인 앱을 다시 추가해 주세요.
-        캡처한 화면은 이 Mac 밖으로 나가지 않아요.
-        """
-        alert.addButton(withTitle: "시스템 설정 열기")
-        alert.addButton(withTitle: "닫기")
+        alert.messageText = say("화면 기록 권한이 필요해요")
+        alert.informativeText = [say("시스템 설정 › 개인정보 보호 및 보안 › 화면 및 시스템 오디오 녹화에서 Sprout을 켠 뒤, Sprout을 종료했다가 다시 열어 주세요."),
+                                 say("같은 이름의 예전 항목이 남아 있으면 지우고 지금 실행 중인 앱을 다시 추가해 주세요."),
+                                 say("캡처한 화면은 이 Mac 밖으로 나가지 않아요.")].joined(separator: "\n")
+        alert.addButton(withTitle: say("시스템 설정 열기"))
+        alert.addButton(withTitle: say("닫기"))
         NSApp.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertFirstButtonReturn { ScreenGrab.openSettings() }
     }
@@ -341,14 +339,14 @@ struct CapturePermission: View {
 
     var body: some View {
         if capture.permitted {
-            Label("화면 기록 허용됨", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            Label(say("화면 기록 허용됨"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
         } else {
-            Label("화면 기록 권한 필요", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-            Button("화면 기록 권한 열기") {
+            Label(say("화면 기록 권한 필요"), systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            Button(say("화면 기록 권한 열기")) {
                 ScreenGrab.request()
                 ScreenGrab.openSettings()
             }
-            Button("다시 확인", action: capture.refreshPermission)
+            Button(say("다시 확인"), action: capture.refreshPermission)
         }
     }
 }
@@ -368,13 +366,13 @@ struct CaptureTab: View {
                     }
                 }
                 if !capture.permitted {
-                    Text("화면 및 시스템 오디오 녹화에서 Sprout을 켠 뒤 Sprout을 다시 실행해야 적용돼요. 새 빌드로 바꾼 뒤에는 예전 항목을 지우고 다시 허용해 주세요.")
+                    Text(say("화면 및 시스템 오디오 녹화에서 Sprout을 켠 뒤 Sprout을 다시 실행해야 적용돼요. 새 빌드로 바꾼 뒤에는 예전 항목을 지우고 다시 허용해 주세요."))
                         .foregroundStyle(.secondary)
                 }
-                Text("캡처도 타자나 클릭처럼 마을을 키워요. 캡처를 마을에 보내면 그림이 공사 중인 집으로 빨려 들어가고, 집이 캡처를 닮은 모습이 돼요. 절반이 안 된 집이 없으면 다음 집이 그 모습으로 지어져요. 캡처에 담긴 내용(코딩·문서·표·채팅·그림·영상)이 집의 종류를, 화면의 색이 벽과 지붕을, 캡처한 크기가 집의 크기를, 캡처한 자리가 문 위치를 정해요. 글자를 더 봐야 하면 이 Mac에서 읽어 공사 중에 고쳐요. 마을에는 이 값만 남고 사진은 저장하지 않아요.")
+                Text(say("캡처도 타자나 클릭처럼 마을을 키워요. 캡처를 마을에 보내면 그림이 공사 중인 집으로 빨려 들어가고, 집이 캡처를 닮은 모습이 돼요. 절반이 안 된 집이 없으면 다음 집이 그 모습으로 지어져요. 캡처에 담긴 내용(코딩·문서·표·채팅·그림·영상)이 집의 종류를, 화면의 색이 벽과 지붕을, 캡처한 크기가 집의 크기를, 캡처한 자리가 문 위치를 정해요. 글자를 더 봐야 하면 이 Mac에서 읽어 공사 중에 고쳐요. 마을에는 이 값만 남고 사진은 저장하지 않아요."))
                     .foregroundStyle(.secondary)
                 Divider()
-                Text("단축키").font(.headline)
+                Text(say("단축키")).font(.headline)
                 Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 8) {
                     ForEach(CaptureAction.allCases) { action in
                         GridRow {
@@ -383,49 +381,49 @@ struct CaptureTab: View {
                                              onChange: { capture.setShortcut($0, for: action) }, onRecording: capture.recording)
                                 .frame(width: 170, height: 26)
                             if capture.failedHotkeys.contains(action) {
-                                Text("등록하지 못했어요. 다른 조합을 써 주세요.").foregroundStyle(.orange)
+                                Text(say("등록하지 못했어요. 다른 조합을 써 주세요.")).foregroundStyle(.orange)
                             } else {
                                 Text("")
                             }
                         }
                     }
                 }
-                Text("칸을 누르고 조합을 누르면 저장돼요. ✕나 Delete로 지우고 Esc로 그만둬요. macOS 기본 스크린샷 단축키와 같은 조합을 쓰려면 시스템 설정 › 키보드 › 키보드 단축키 › 스크린샷에서 먼저 꺼 주세요.")
+                Text(say("칸을 누르고 조합을 누르면 저장돼요. ✕나 Delete로 지우고 Esc로 그만둬요. macOS 기본 스크린샷 단축키와 같은 조합을 쓰려면 시스템 설정 › 키보드 › 키보드 단축키 › 스크린샷에서 먼저 꺼 주세요."))
                     .foregroundStyle(.secondary)
                 Divider()
-                Text("캡처한 뒤").font(.headline)
+                Text(say("캡처한 뒤")).font(.headline)
                 HStack(spacing: 18) {
-                    Toggle("편집기 열기", isOn: Binding(get: { capture.showEditor }, set: { capture.showEditor = $0 }))
-                    Toggle("클립보드에 복사", isOn: Binding(get: { capture.autoCopy }, set: { capture.autoCopy = $0 }))
-                    Toggle("폴더에 저장", isOn: Binding(get: { capture.autoSave }, set: { capture.autoSave = $0 }))
+                    Toggle(say("편집기 열기"), isOn: Binding(get: { capture.showEditor }, set: { capture.showEditor = $0 }))
+                    Toggle(say("클립보드에 복사"), isOn: Binding(get: { capture.autoCopy }, set: { capture.autoCopy = $0 }))
+                    Toggle(say("폴더에 저장"), isOn: Binding(get: { capture.autoSave }, set: { capture.autoSave = $0 }))
                 }
-                Toggle("캡처를 자동으로 마을에 보내기", isOn: Binding(get: { capture.autoAdd }, set: { capture.autoAdd = $0 }))
+                Toggle(say("캡처를 자동으로 마을에 보내기"), isOn: Binding(get: { capture.autoAdd }, set: { capture.autoAdd = $0 }))
                 Text(capture.autoAdd
-                     ? (capture.showEditor ? "편집기를 완료 · 닫기 · Esc 어느 쪽으로 닫아도 마을로 보내요." : "캡처하자마자 캡처한 자리에서 마을로 빨려 들어가요.")
-                     : (capture.showEditor ? "꺼 두면 편집기에서 「마을에 보내기」를 누른 캡처만 집의 모습이 돼요. 그냥 닫으면 보내지 않아요." : "편집기를 열지 않으면 켜야 캡처를 닮은 집이 지어져요."))
+                     ? (capture.showEditor ? say("편집기를 완료 · 닫기 · Esc 어느 쪽으로 닫아도 마을로 보내요.") : say("캡처하자마자 캡처한 자리에서 마을로 빨려 들어가요."))
+                     : (capture.showEditor ? say("꺼 두면 편집기에서 「마을에 보내기」를 누른 캡처만 집의 모습이 돼요. 그냥 닫으면 보내지 않아요.") : say("편집기를 열지 않으면 켜야 캡처를 닮은 집이 지어져요.")))
                     .foregroundStyle(capture.autoAdd || capture.showEditor ? Color.secondary : Color.orange)
                 HStack {
-                    Picker("빨려 들어가는 연출", selection: Binding(get: { capture.effect }, set: { capture.effect = $0 })) {
+                    Picker(say("빨려 들어가는 연출"), selection: Binding(get: { capture.effect }, set: { capture.effect = $0 })) {
                         ForEach(SuckEffect.allCases) { Text($0.title).tag($0) }
                     }
                     .fixedSize()
-                    Button("미리 보기", action: capture.previewEffect)
-                    Text("동작 줄이기가 켜져 있으면 옅어지기만 해요.").foregroundStyle(.secondary)
+                    Button(say("미리 보기"), action: capture.previewEffect)
+                    Text(say("동작 줄이기가 켜져 있으면 옅어지기만 해요.")).foregroundStyle(.secondary)
                 }
                 HStack {
-                    Button("저장 폴더 선택…") { _ = capture.chooseFolder() }
-                    Text(capture.folder?.path ?? "아직 고르지 않았어요. 처음 저장할 때 물어봐요.")
+                    Button(say("저장 폴더 선택…")) { _ = capture.chooseFolder() }
+                    Text(capture.folder?.path ?? say("아직 고르지 않았어요. 처음 저장할 때 물어봐요."))
                         .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
                 Divider()
                 HStack {
-                    Text("캡처 기록").font(.headline)
-                    Stepper("최근 \(history.cap)장 보관", value: Binding(get: { history.cap }, set: { history.cap = $0 }), in: 0...50)
+                    Text(say("캡처 기록")).font(.headline)
+                    Stepper(say("최근 {0}장 보관", history.cap), value: Binding(get: { history.cap }, set: { history.cap = $0 }), in: 0...50)
                         .fixedSize()
                     Spacer()
-                    Button("기록 지우기", action: history.clear).disabled(history.items.isEmpty)
+                    Button(say("기록 지우기"), action: history.clear).disabled(history.items.isEmpty)
                 }
-                Text("기록은 다시 열어 보려고 이 Mac의 Sprout 폴더에만 원본 그대로 보관해요. 0장으로 두면 보관하지 않아요.")
+                Text(say("기록은 다시 열어 보려고 이 Mac의 Sprout 폴더에만 원본 그대로 보관해요. 0장으로 두면 보관하지 않아요."))
                     .foregroundStyle(.secondary)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
                     ForEach(history.items, id: \.self) { url in
@@ -433,8 +431,8 @@ struct CaptureTab: View {
                             HistoryThumbnail(url: url).frame(height: 96)
                         }
                         .buttonStyle(.plain)
-                        .help("편집기에서 열기")
-                        .accessibilityLabel("캡처 다시 열기")
+                        .help(say("편집기에서 열기"))
+                        .accessibilityLabel(say("캡처 다시 열기"))
                     }
                 }
             }

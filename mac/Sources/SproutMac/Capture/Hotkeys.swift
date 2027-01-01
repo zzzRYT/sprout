@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import SproutTown
 import SwiftUI
 
 enum CaptureAction: String, CaseIterable, Identifiable {
@@ -9,10 +10,10 @@ enum CaptureAction: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .area: return "영역 캡처"
-        case .window: return "창 캡처"
-        case .fullscreen: return "전체 화면 캡처"
-        case .text: return "텍스트 인식"
+        case .area: return say("영역 캡처")
+        case .window: return say("창 캡처")
+        case .fullscreen: return say("전체 화면 캡처")
+        case .text: return say("텍스트 인식")
         }
     }
 
@@ -52,7 +53,7 @@ struct Shortcut: Codable, Equatable {
         if carbonModifiers & optionKey != 0 { text += "⌥" }
         if carbonModifiers & shiftKey != 0 { text += "⇧" }
         if carbonModifiers & cmdKey != 0 { text += "⌘" }
-        return text + (Self.names[carbonKeyCode] ?? "키 \(carbonKeyCode)")
+        return text + (Self.names[carbonKeyCode] ?? say("키 {0}", Int(carbonKeyCode)))
     }
 
     private static let functionKeys: Set<Int> = [kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10, kVK_F11, kVK_F12]
@@ -169,7 +170,7 @@ final class RecorderField: NSView {
         clear.isBordered = false
         clear.target = self
         clear.action = #selector(clearShortcut)
-        clear.setAccessibilityLabel("단축키 지우기")
+        clear.setAccessibilityLabel(say("단축키 지우기"))
         for view in [label, clear] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
@@ -189,7 +190,7 @@ final class RecorderField: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     private func refresh() {
-        label.stringValue = recording ? (note ?? "단축키를 누르세요") : shortcut?.display ?? "단축키 기록"
+        label.stringValue = recording ? (note ?? say("단축키를 누르세요")) : shortcut?.display ?? say("단축키 기록")
         label.textColor = recording ? .controlAccentColor : shortcut == nil ? .secondaryLabelColor : .labelColor
         clear.isHidden = shortcut == nil || recording
         // Layer colours don't follow the appearance by themselves.
@@ -197,7 +198,7 @@ final class RecorderField: NSView {
             layer?.borderColor = (recording ? NSColor.controlAccentColor : .separatorColor).cgColor
             layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
         }
-        setAccessibilityLabel(shortcut?.display ?? "단축키 없음")
+        setAccessibilityLabel(shortcut?.display ?? say("단축키 없음"))
     }
 
     override func viewDidChangeEffectiveAppearance() { refresh() }
@@ -238,12 +239,12 @@ final class RecorderField: NSView {
                 shortcut = next
                 window?.makeFirstResponder(nil)
             } else {
-                note = "다른 동작이 쓰는 조합이에요"
+                note = say("다른 동작이 쓰는 조합이에요")
                 refresh()
                 NSSound.beep()
             }
         } else {
-            note = "⌘ ⌃ ⌥ 중 하나와 함께 누르세요"
+            note = say("⌘ ⌃ ⌥ 중 하나와 함께 누르세요")
             refresh()
             NSSound.beep()
         }

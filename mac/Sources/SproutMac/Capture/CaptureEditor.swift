@@ -1,4 +1,5 @@
 import AppKit
+import SproutTown
 import SwiftUI
 
 /// One open capture: the picture, its marks and what can be done with them.
@@ -48,11 +49,11 @@ final class EditorModel: ObservableObject {
     func copy() {
         guard let image = sketch.flattened() else { return }
         Clipboard.copy(image, pointSize: sketch.pointSize)
-        say("클립보드에 복사했어요")
+        tell(say("클립보드에 복사했어요"))
     }
 
     func saveImage() {
-        if let image = sketch.flattened() { say(save(image)) }
+        if let image = sketch.flattened() { tell(save(image)) }
     }
 
     /// The picture as edited, the way the share sheet takes it.
@@ -71,17 +72,17 @@ final class EditorModel: ObservableObject {
     }
 
     func recogniseText() {
-        say("글자를 읽는 중…")
+        tell(say("글자를 읽는 중…"))
         ScreenGrab.read(sketch.image, scale: sketch.scale) { [weak self] lines, _ in
             let text = lines.map(\.text).joined(separator: "\n")
-            if text.isEmpty { self?.say("읽을 글자를 찾지 못했어요") } else {
+            if text.isEmpty { self?.tell(say("읽을 글자를 찾지 못했어요")) } else {
                 Clipboard.copy(text)
-                self?.say("글자 \(text.count)자를 복사했어요")
+                self?.tell(say("글자 {0}자를 복사했어요", text.count))
             }
         }
     }
 
-    private func say(_ text: String) {
+    private func tell(_ text: String) {
         status = text
         statusReset?.cancel()
         let reset = DispatchWorkItem { [weak self] in self?.status = nil }
@@ -98,7 +99,7 @@ struct EditorView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Picker("도구", selection: $model.tool) {
+                Picker(say("도구"), selection: $model.tool) {
                     ForEach(Tool.allCases) { tool in
                         Image(systemName: tool.symbol).help(tool.title).accessibilityLabel(tool.title).tag(tool)
                     }
@@ -106,30 +107,33 @@ struct EditorView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(width: 252)
-                ColorPicker("색", selection: $model.color, supportsOpacity: false).labelsHidden()
+                ColorPicker(say("색"), selection: $model.color, supportsOpacity: false).labelsHidden()
                 Button(action: model.undo) { Image(systemName: "arrow.uturn.backward") }
-                    .keyboardShortcut("z", modifiers: .command).disabled(!model.canUndo).help("되돌리기 ⌘Z")
-                    .accessibilityLabel("되돌리기")
+                    .keyboardShortcut("z", modifiers: .command).disabled(!model.canUndo).help(say("되돌리기 ⌘Z"))
+                    .accessibilityLabel(say("되돌리기"))
                 Spacer(minLength: 8)
                 Text(model.status ?? "\(model.sketch.image.width) × \(model.sketch.image.height)")
                     .font(.callout.monospacedDigit()).foregroundStyle(model.status == nil ? Color.white.opacity(0.6) : gold)
-                    .lineLimit(1)
-                Button("글자 복사", action: model.recogniseText).help("사진 속 글자를 읽어 클립보드에 복사해요")
-                Button("고정", action: model.pinImage).help("항상 위에 떠 있는 창으로 고정해요")
-                Button("저장", action: model.saveImage).keyboardShortcut("s", modifiers: .command).help("저장 ⌘S")
-                Button(action: model.share) { Image(systemName: "square.and.arrow.up") }
-                    .help("공유: AirDrop, 메시지, 메일 등으로 보내요").accessibilityLabel("공유")
-                Button(action: model.copy) { Text("복사").bold() }
-                    .keyboardShortcut("c", modifiers: .command).help("복사 ⌘C").tint(gold)
-                if model.adding == .button {
-                    Button { model.leave(true) } label: { Label("마을에 보내기", systemImage: "house.fill").bold() }
-                        .keyboardShortcut(.return, modifiers: .command).buttonStyle(.borderedProminent).tint(gold)
-                        .help("이 캡처를 닮은 집을 지어요 ⌘↩. 그냥 닫으면 보내지 않아요.")
-                } else if model.adding == .always {
-                    Button { model.leave(true) } label: { Text("완료").bold() }
-                        .keyboardShortcut(.return, modifiers: .command).buttonStyle(.borderedProminent).tint(gold)
-                        .help("닫으면 마을로 보내요 ⌘↩")
+                    .lineLimit(1).help(model.status ?? "")
+                HStack(spacing: 10) {
+                    Button(say("글자 복사"), action: model.recogniseText).help(say("사진 속 글자를 읽어 클립보드에 복사해요"))
+                    Button(say("고정"), action: model.pinImage).help(say("항상 위에 떠 있는 창으로 고정해요"))
+                    Button(say("저장"), action: model.saveImage).keyboardShortcut("s", modifiers: .command).help(say("저장 ⌘S"))
+                    Button(action: model.share) { Image(systemName: "square.and.arrow.up") }
+                        .help(say("공유: AirDrop, 메시지, 메일 등으로 보내요")).accessibilityLabel(say("공유"))
+                    Button(action: model.copy) { Text(say("복사하기")).bold() }
+                        .keyboardShortcut("c", modifiers: .command).help(say("복사 ⌘C")).tint(gold)
+                    if model.adding == .button {
+                        Button { model.leave(true) } label: { Label(say("마을에 보내기"), systemImage: "house.fill").bold() }
+                            .keyboardShortcut(.return, modifiers: .command).buttonStyle(.borderedProminent).tint(gold)
+                            .help(say("이 캡처를 닮은 집을 지어요 ⌘↩. 그냥 닫으면 보내지 않아요."))
+                    } else if model.adding == .always {
+                        Button { model.leave(true) } label: { Text(say("완료")).bold() }
+                            .keyboardShortcut(.return, modifiers: .command).buttonStyle(.borderedProminent).tint(gold)
+                            .help(say("닫으면 마을로 보내요 ⌘↩"))
+                    }
                 }
+                .fixedSize()
             }
             .padding(.horizontal, 12).padding(.vertical, 9)
             Rectangle().fill(gold).frame(height: 2)
@@ -164,7 +168,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
-        setAccessibilityLabel("캡처 편집 영역")
+        setAccessibilityLabel(say("캡처 편집 영역"))
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -248,7 +252,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     private func beginText(at point: CGPoint, viewPoint: CGPoint, color: CGColor) {
         let input = NSTextField(frame: CGRect(x: viewPoint.x, y: viewPoint.y, width: 260, height: 26))
-        input.placeholderString = "글자를 쓰고 Enter"
+        input.placeholderString = say("글자를 쓰고 Enter")
         input.delegate = self
         input.focusRingType = .none
         addSubview(input)
@@ -284,14 +288,14 @@ final class EditorWindow: NSWindow, NSWindowDelegate {
         model = EditorModel(sketch, adding: adding, save: save, pin: pin)
         self.add = add
         let visible = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1280, height: 800)
-        let size = CGSize(width: min(max(sketch.pointSize.width + 32, 860), visible.width * 0.9),
+        let size = CGSize(width: min(max(sketch.pointSize.width + 32, 960), visible.width * 0.9),
                           height: min(max(sketch.pointSize.height + 80, 420), visible.height * 0.9))
         super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable],
                    backing: .buffered, defer: false)
         isReleasedWhenClosed = false
-        title = adding == .always ? "Sprout 캡처  ·  닫으면 마을로" : "Sprout 캡처"
+        title = adding == .always ? say("Sprout 캡처  ·  닫으면 마을로") : say("Sprout 캡처")
         contentView = NSHostingView(rootView: EditorView(model: model))
-        contentMinSize = CGSize(width: 860, height: 320)
+        contentMinSize = CGSize(width: 960, height: 320)
         center()
         delegate = self
         model.leave = { [weak self] adding in self?.leave(adding: adding) }

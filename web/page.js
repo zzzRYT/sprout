@@ -1,6 +1,6 @@
 /* The papers and tools over the town. The rules and the picture live in the worker; this shows what it says and passes on what is pressed. */
 'use strict';
-const $ = id => document.getElementById(id);
+const $ = id => document.getElementById(id), { say } = Words;
 const worker = new Worker(URL.createObjectURL(new Blob([$('engine').textContent], { type: 'text/javascript' })));
 const send = (type, rest) => worker.postMessage({ type, ...rest });
 
@@ -15,6 +15,18 @@ const store = {
 // A town from before the quarters keeps its own name, so it is never written over.
 let notes = null, saved = store.get('village') ?? store.get('town'), before = null;
 const me = String(Math.random());
+
+// ---- the language: the one chosen here, or else the browser's own
+
+const language = Words.LANGUAGES.find(name => name === store.get('language')) ?? Words.pick(navigator.languages);
+Words.speak(language);
+document.documentElement.lang = language === 'zh' ? 'zh-Hans' : language;
+/// The words that are written in the page itself.
+for (const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT); walk.nextNode();) {
+  const at = walk.currentNode;
+  if (at.nodeType === Node.TEXT_NODE) { if (at.parentNode.tagName !== 'SCRIPT' && at.data.trim()) at.data = at.data.replace(at.data.trim(), say(at.data.trim())); }
+  else for (const name of ['title', 'aria-label']) if (at.hasAttribute(name)) at.setAttribute(name, say(at.getAttribute(name)));
+}
 
 function notice(text) {
   $('notice').textContent = text;
@@ -124,7 +136,17 @@ view.addEventListener('wheel', event => {
 
 // ---- the papers
 
-const time = seconds => { const minutes = Math.floor(seconds / 60); return (minutes < 60 ? '' : Math.floor(minutes / 60) + '시간 ') + minutes % 60 + '분'; };
+const time = seconds => { const minutes = Math.floor(seconds / 60); return minutes < 60 ? say('{0}분', minutes) : say('{0}시간 {1}분', Math.floor(minutes / 60), minutes % 60); };
+/// What can be done now, over the buttons for it.
+function hint({ message, placing, shop, shelf, shelves, kept, chosen }) {
+  if (placing) return (matchMedia('(hover: none)').matches ? say('{0}: 원하는 자리를 누르고 한 번 더 누르면 지어요. 다른 건물이 있던 자리도 돼요.', placing) : say('{0}: 원하는 자리를 누르면 지어요. 다른 건물이 있던 자리도 돼요.', placing)) + '\n' + message;
+  if (message) return message;
+  if (shop && shelf !== shelves[0]) return say('옛이야기와 세계 문화유산에서 본뜬 곳들이에요. 한 마을에 한 채씩, 사면 보관함으로 가요.');
+  if (shop) return kept ? say('사 둔 건물이에요. 「놓기」를 누르고 원하는 자리를 고르세요.') : say('아직 비어 있어요. 상점에서 산 건물이 여기로 와요.');
+  if (!chosen) return say('바꿀 건물을 고르세요. 다른 곳을 끌면 마을을 둘러볼 수 있어요.');
+  if (chosen.fixed) return say('{0}은 마을의 한가운데라 그대로 있어요.', chosen.name);
+  return [chosen.sort, chosen.name, chosen.story].filter(Boolean).join(' · ') + '\n' + ($('offers').hidden ? say('끌어서 옮기거나 돌려 보세요.') : say('끌어서 옮기거나 다른 모습을 골라 보세요.'));
+}
 let unfolded = store.get('journal') === 'open', hidden = false, cardFor = null;
 $('journal-fold').onclick = () => { unfolded = !unfolded; store.set('journal', unfolded ? 'open' : null); show(); };
 
@@ -138,42 +160,40 @@ function show() {
   $('journal').classList.toggle('open', unfolded);
   $('journal-fold').setAttribute('aria-expanded', unfolded);
   $('time').textContent = time(notes.seconds);
-  $('breaks').textContent = notes.breaks + '번';
-  $('next').textContent = notes.next && `다음 집은 ${notes.next}`;
-  $('built').textContent = notes.built + '채';
-  $('buildings').textContent = notes.buildings + '채';
-  $('people').textContent = notes.people + '명';
+  $('breaks').textContent = say('{0}번', notes.breaks);
+  $('next').textContent = notes.next && say('다음 집은 {0}', notes.next);
+  $('built').textContent = say('{0}채', notes.built);
+  $('buildings').textContent = say('{0}채', notes.buildings);
+  $('people').textContent = say('{0}명', notes.people);
   $('undetected').hidden = !detects || notes.detecting;
   $('news').textContent = notes.news;
   $('detect').checked = notes.detecting;
-  view.setAttribute('aria-label', `마을. 건물 ${notes.buildings}채 · 주민 ${notes.people}명` + (sites.length ? ' · 짓는 중 ' + sites.join(', ') : ''));
+  view.setAttribute('aria-label', [say('마을'), say('건물 {0}채', notes.buildings), say('주민 {0}명', notes.people), ...sites.length ? [say('짓는 중 {0}', sites.join(say(', ')))] : []].join(' · '));
   $('undo-import').hidden = store.get('before') == null;
 
   $('panel').hidden = !editing || !plays;
   $('edit').setAttribute('aria-pressed', editing);
   const free = !!chosen && !chosen.fixed;
-  $('edit').textContent = notes.coins ? `편집 · 금화 ${notes.coins}닢` : '편집';
-  $('purse').textContent = `금화 ${notes.purse}닢`;
-  $('collect').hidden = !notes.coins; $('collect').textContent = `모두 받기 ${notes.coins}닢`;
+  $('edit').textContent = notes.coins ? say('편집 · 금화 {0}닢', notes.coins) : say('편집');
+  $('purse').textContent = say('금화 {0}닢', notes.purse);
+  $('collect').hidden = !notes.coins; $('collect').textContent = say('모두 받기 {0}닢', notes.coins);
   $('shop').setAttribute('aria-pressed', !!notes.shop);
-  $('wares').hidden = $('shelves').hidden = !notes.shop; if (notes.shop) { shelve(notes.shop); for (const tab of $('shelves').children) { tab.setAttribute('aria-pressed', tab.value === notes.shelf); if (tab === $('shelves').firstChild) tab.textContent = `${tab.value} ${notes.kept}`; } }
-  $('hint').textContent = placing ? `${placing}: 원하는 자리를 ${matchMedia('(hover: none)').matches ? '누르고 한 번 더 누르면' : '누르면'} 지어요. 다른 건물이 있던 자리도 돼요.\n${notes.message}`
-    : notes.message || (notes.shop ? notes.shelf !== notes.shelves[0] ? '옛이야기와 세계 문화유산에서 본뜬 곳들이에요. 한 마을에 한 채씩, 사면 보관함으로 가요.' : notes.kept ? '사 둔 건물이에요. 「놓기」를 누르고 원하는 자리를 고르세요.' : '아직 비어 있어요. 상점에서 산 건물이 여기로 와요.' : !chosen ? '바꿀 건물을 고르세요. 다른 곳을 끌면 마을을 둘러볼 수 있어요.' : chosen.fixed ? `${chosen.name}은 마을의 한가운데라 그대로 있어요.`
-    : `${chosen.sort ? chosen.sort + ' · ' : ''}${chosen.name} · ${chosen.story}\n끌어서 옮기거나 ${$('offers').hidden ? '돌려' : '다른 모습을 골라'} 보세요.`);
-  $('turn-building').hidden = !free && !placing; $('remove').hidden = !free; $('remove').textContent = free && chosen.bought ? '보관하기' : '허물기'; $('cancel').hidden = !placing;
+  $('wares').hidden = $('shelves').hidden = !notes.shop; if (notes.shop) { shelve(notes.shop); for (const tab of $('shelves').children) { tab.setAttribute('aria-pressed', tab.value === notes.shelf); if (tab === $('shelves').firstChild) tab.textContent = `${say(tab.value)} ${notes.kept}`; } }
+  $('hint').textContent = hint(notes);
+  $('turn-building').hidden = !free && !placing; $('remove').hidden = !free; $('remove').textContent = free && chosen.bought ? say('보관하기') : say('허물기'); $('cancel').hidden = !placing;
   $('remove').disabled = free && chosen.building;
   $('undo').disabled = !notes.undo;
 
   if (first !== cardFor && (first !== 'done' || cardFor)) {
     cardFor = first;
-    if (first === 'none') card('내 마을에 첫 집을 지어 보세요', '굴뚝집 한 채는 선물이에요. 주민이 바로 지어 줄 거예요.', ['집 하나 만들기', () => act('first', { reduce: !moves() })], ['저장한 마을 열기', () => $('file').click()]);
-    if (first === 'building') card('첫 굴뚝집을 짓고 있어요', '주민이 벽을 세우고 지붕을 올려요.');
-    if (first === 'done' && !moves()) notice('시스템 설정에 맞춰 움직임을 껐어요. 「설정 › 움직임」에서 켤 수 있어요.');
+    if (first === 'none') card(say('내 마을에 첫 집을 지어 보세요'), say('굴뚝집 한 채는 선물이에요. 주민이 바로 지어 줄 거예요.'), [say('집 하나 만들기'), () => act('first', { reduce: !moves() })], [say('저장한 마을 열기'), () => $('file').click()]);
+    if (first === 'building') card(say('첫 굴뚝집을 짓고 있어요'), say('주민이 벽을 세우고 지붕을 올려요.'));
+    if (first === 'done' && !moves()) notice(say('시스템 설정에 맞춰 움직임을 껐어요. 「설정 › 움직임」에서 켤 수 있어요.'));
     if (first === 'done') {
-      const close = () => { $('card').hidden = true; $('journal-fold').focus(); }, begin = ['마을 보기', close];
-      const text = '마을을 켜 두고 하던 일을 하세요. 함께한 시간만큼 건물이 하나씩 올라가고, 빈 땅이 없어지면 마을이 더 넓어져요.';
-      if (detects && !notes.detecting) card('곁에 두면 마을이 자라요', text + ' 활동 감지를 켜면 다른 창에서 일하는 동안에도 자라요. 컴퓨터를 쓰고 있는지만 알 뿐, 무엇을 하는지는 몰라요.', ['활동 감지 켜기', () => { close(); detect(true); }], begin);
-      else card('곁에 두면 마을이 자라요', text, begin);
+      const close = () => { $('card').hidden = true; $('journal-fold').focus(); }, begin = [say('마을 보기'), close], title = say('곁에 두면 마을이 자라요');
+      const text = say('마을을 켜 두고 하던 일을 하세요. 함께한 시간만큼 건물이 하나씩 올라가고, 빈 땅이 없어지면 마을이 더 넓어져요.');
+      if (detects && !notes.detecting) card(title, text + ' ' + say('활동 감지를 켜면 다른 창에서 일하는 동안에도 자라요. 컴퓨터를 쓰고 있는지만 알 뿐, 무엇을 하는지는 몰라요.'), [say('활동 감지 켜기'), () => { close(); detect(true); }], begin);
+      else card(title, text, begin);
     }
   }
 }
@@ -192,7 +212,7 @@ function card(title, text, ...buttons) {
 
 const detects = 'IdleDetector' in window;
 async function detect(on) {
-  if (on && await IdleDetector.requestPermission().catch(() => '') !== 'granted') { on = false; notice('브라우저가 활동 감지를 막고 있어요. 마을이 보이는 동안에만 자라요.'); }
+  if (on && await IdleDetector.requestPermission().catch(() => '') !== 'granted') { on = false; notice(say('브라우저가 활동 감지를 막고 있어요. 마을이 보이는 동안에만 자라요.')); }
   store.set('detect', on ? 'on' : null);
   send('detect', { on });
 }
@@ -208,8 +228,8 @@ $('right').onclick = () => act('turn', { by: 1 });
 $('out').onclick = () => act('zoom', { by: -1 });
 $('in').onclick = () => act('zoom', { by: 1 });
 $('whole').onclick = () => act('whole');
-$('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => notice('이 창에서는 전체 화면을 쓸 수 없어요.'));
-document.onfullscreenchange = () => { $('full').textContent = document.fullscreenElement ? '창으로' : '전체 화면'; };
+$('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => notice(say('이 창에서는 전체 화면을 쓸 수 없어요.')));
+document.onfullscreenchange = () => { $('full').textContent = document.fullscreenElement ? say('창으로') : say('전체 화면'); };
 function hide(on) { hidden = on; if (on) edit(false); show(); (on ? $('show') : $('hide')).focus({ preventScroll: true }); }
 $('hide').onclick = () => hide(true);
 $('show').onclick = () => hide(false);
@@ -238,22 +258,22 @@ function painted({ w, h, pixels }) {
 let pictures = {}, shelf = '';
 /// What the shop has. Again only when something about it changed, so that a button stays under the hand.
 function shelve(wares) {
-  if (!$('shelves').children.length) $('shelves').append(...notes.shelves.map(name => element('button', { value: name, onclick: () => act('shop', { on: true, shelf: name }) }, name)));
+  if (!$('shelves').children.length) $('shelves').append(...notes.shelves.map(name => element('button', { value: name, onclick: () => act('shop', { on: true, shelf: name }) }, say(name))));
   const now = JSON.stringify(wares); if (now === shelf) return; shelf = now; const { form: at } = document.activeElement.dataset;
-  $('wares').replaceChildren(...wares.map(({ form, name, tale, price, here, owned, short }) => element('article', {}, pictures[form], element('b', {}, name), element('p', {}, tale + '.'),
-    element('span', {}, element('b', {}, owned ? '' : price + '닢'), here ? '마을에 있어요' : !owned && short ? short + '닢 더 모으면' : ware(form, name, owned)))));
+  $('wares').replaceChildren(...wares.map(({ form, name, tale, price, here, owned, short }) => element('article', {}, pictures[form], element('b', {}, name), element('p', {}, say('{0}.', tale)),
+    element('span', {}, element('b', {}, owned ? '' : say('{0}닢', price)), here ? say('마을에 있어요') : !owned && short ? say('{0}닢 더 모으면', short) : ware(form, name, owned)))));
   for (const b of $('wares').querySelectorAll('button')) if (b.dataset.form === at) b.focus();
 }
 function ware(form, name, owned) {
-  const word = owned ? '놓기' : '사기', b = element('button', { className: 'main', ariaLabel: `${name} ${word}`, onclick: () => act(owned ? 'place' : 'buy', { form }) }, word); b.dataset.form = form; return b;
+  const b = element('button', { className: 'main', ariaLabel: owned ? say('{0} 놓기', name) : say('{0} 사기', name), onclick: () => act(owned ? 'place' : 'buy', { form }) }, owned ? say('놓기') : say('사기')); b.dataset.form = form; return b;
 }
 function offered(offers) {
   $('offers').hidden = !offers.length;
   $('offers').replaceChildren(...offers.map((offer, which) => {
     const { name } = offer, b = element('button', { onclick: () => act('reshape', { which }) }, painted(offer), name);
-    b.setAttribute('aria-label', name + ' 모습으로 바꾸기');
+    b.setAttribute('aria-label', say('{0} 모습으로 바꾸기', name));
     return b;
-  }), element('button', { onclick: () => act('more') }, '다른 모습 더'));
+  }), element('button', { onclick: () => act('more') }, say('다른 모습 더')));
 }
 
 $('settings-open').onclick = () => { $('settings').hidden = !$('settings').hidden; $('settings-open').setAttribute('aria-expanded', !$('settings').hidden); };
@@ -264,6 +284,8 @@ for (const name of ['season', 'weather']) {
   $(name).onchange = () => { look[name] = $(name).value; store.set('look', JSON.stringify(look)); act('look', { look }); $('weather').disabled = look.season === 'off'; };
 }
 $('weather').disabled = look.season === 'off';
+$('language').value = language;
+$('language').onchange = () => { store.set('language', $('language').value); location.reload(); };
 
 $('export').onclick = () => {
   const link = element('a', { href: URL.createObjectURL(new Blob([saved], { type: 'application/json' })), download: 'sprout-town.json' });
@@ -275,7 +297,7 @@ $('file').onchange = async () => {
   const file = $('file').files[0];
   $('file').value = '';
   if (!file) return;
-  if (file.size > 2e7) return notice('Sprout의 마을 파일이 아니에요.');
+  if (file.size > 2e7) return notice(say('Sprout의 마을 파일이 아니에요.'));
   before = notes?.first === 'none' ? null : saved;
   send('open', { text: await file.text(), imported: true });
 };
@@ -289,22 +311,22 @@ worker.onmessage = ({ data }) => ({
   save(d) {
     if (stopped) return;
     if (d.name === 'village') saved = d.text;
-    if (!store.set(d.name, d.text) && d.name === 'village') notice('이 브라우저가 저장을 막고 있어요. 설정에서 마을을 파일로 저장하세요.');
+    if (!store.set(d.name, d.text) && d.name === 'village') notice(say('이 브라우저가 저장을 막고 있어요. 설정에서 마을을 파일로 저장하세요.'));
   },
   opened(d) {
-    if (d.moved && !d.imported) notice('예전 마을의 집들이 새 마을로 이사했어요.');
+    if (d.moved && !d.imported) notice(say('예전 마을의 집들이 새 마을로 이사했어요.'));
     if (!d.imported) return;
     if (before) store.set('before', before);
     cardFor = null;
     $('card').hidden = true;
-    notice('마을을 열었어요.');
+    notice(say('마을을 열었어요.'));
   },
-  undetected() { notice('활동 감지를 켜지 못했어요. 「설정」에서 다시 켤 수 있어요.'); },
+  undetected() { notice(say('활동 감지를 켜지 못했어요. 「설정」에서 다시 켤 수 있어요.')); },
   unreadable(d) {
-    if (d.imported) return notice('Sprout의 마을 파일이 아니에요. 지금 마을은 그대로 있어요.');
+    if (d.imported) return notice(say('Sprout의 마을 파일이 아니에요. 지금 마을은 그대로 있어요.'));
     // Never written over: the new town gets the usual place, the old text a place of its own.
     store.set('unreadable-' + Date.now(), saved);
-    notice('저장된 마을을 읽지 못했어요. 원본은 따로 남겨 두고 새 마을을 시작해요.');
+    notice(say('저장된 마을을 읽지 못했어요. 원본은 따로 남겨 두고 새 마을을 시작해요.'));
   },
   offers(d) { offered(d.offers); },
   wares(d) { shelf = ''; $('wares').scrollTop = 0; pictures = Object.fromEntries(d.wares.map(ware => [ware.form, painted(ware)])); },
@@ -315,16 +337,17 @@ worker.onmessage = ({ data }) => ({
     view.title = notes.editing ? '' : [d.name, d.story].filter(Boolean).join('\n');
   },
 })[data.type](data);
-worker.onerror = event => { stopped = true; card('마을을 그리지 못했어요', `새로 고쳐도 같으면 브라우저를 업데이트해 주세요. (${event.message})`, ['새로 고침', () => location.reload()]); };
+worker.onerror = event => { stopped = true; card(say('마을을 그리지 못했어요'), say('새로 고쳐도 같으면 브라우저를 업데이트해 주세요. ({0})', event.message), [say('새로 고침'), () => location.reload()]); };
 
 // Two windows on one town would each write over what the other did. The last one opened goes on.
 addEventListener('storage', event => {
   if (event.key !== 'sprout.open' || event.newValue === me || stopped) return;
   stopped = true;
-  card('다른 창에서 마을을 열었어요', '한 번에 한 창에서만 마을을 돌볼 수 있어요.', ['여기서 계속하기', () => location.reload()]);
+  card(say('다른 창에서 마을을 열었어요'), say('한 번에 한 창에서만 마을을 돌볼 수 있어요.'), [say('여기서 계속하기'), () => location.reload()]);
 });
 store.set('open', me);
 
+send('speak', { language });
 send('look', { look });
 send('open', { text: saved, camera: JSON.parse(store.get('camera')) });
 send('seen', { on: !document.hidden });
