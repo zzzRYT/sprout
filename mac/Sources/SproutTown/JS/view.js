@@ -82,6 +82,7 @@
     const newest = T => { let id = 0; for (const k of T.items.keys()) if (k > id) id = k; return id; };
     function begin(o, key) {
       if (top === null) top = newest(village.town);
+      village.town.tend();
       const sc = new P.Scene(o.w, o.h, 0, 0), T = village.town, p = { key, T, sc, q: o.cam.q, bodies: new Map(), boxes: new Map(), log: T.log.length, todo: [], movers: [], folk: [], falls: [], loose: null, list: null, worn: new Map(), still: null, water: null, eaves: null, dress: '', band: null, moved: -1 };
       sc.turn = o.cam.q; sc.time = o.dusk ? 'dusk' : 'day'; sc.ground = (x, y, px, py) => T.ground(x, y, px - sc.ox, py - sc.oy);
       sc.within = (x0, y0, x1, y1) => { const some = []; for (const b of p.bodies.values()) { const r = b.box; if (r[2] >= x0 && r[0] <= x1 && r[3] >= y0 && r[1] <= y1) for (const x of b.pieces) some.push(x); } return some; };
@@ -114,9 +115,9 @@
     // --- what stands where. Only what is in sight is made.
     function furnish(p) {
       const { sc, bodies, T } = p; let changed = !p.loose; const gone = new Set();
-      for (const [id, b] of bodies) if (T.items.get(id) !== b.it) { if (!T.items.has(id) && !calm) p.falls.push(fallen(p, b)); for (const x of b.pieces) gone.add(x); bodies.delete(id); changed = true; }
+      for (const [id, b] of bodies) if ((T.items.get(id) || T.yards.get(id)) !== b.it) { if (id > 0 && !T.items.has(id) && !calm) p.falls.push(fallen(p, b)); for (const x of b.pieces) gone.add(x); bodies.delete(id); changed = true; }
       if (gone.size) { for (const x of gone) if (x._i !== undefined) p.rr.pcs[x._i] = null; }
-      for (const it of T.items.values()) {
+      for (const it of [...T.items.values(), ...T.yards.values()]) {
         if (bodies.has(it.id)) continue;
         let box = p.boxes.get(it); if (!box) p.boxes.set(it, box = cover(p, [it.X, it.Y, it.W, it.D])); if (empty(shown(p, box))) continue;
         const body = T.body(it), b = { it, body, box, pieces: copy(body.pieces, p.q), shown: it.id > top ? 0 : it.part, site: null }; bodies.set(it.id, b); changed = true; if (b.shown < 1) fence(p, b); // one that began and ended since the last look still goes up before the eye
@@ -159,7 +160,7 @@
       want(p, [r]);
     }
     function changes(p) {
-      const { log } = p.T; if (p.log === log.length) return;
+      p.T.tend(); const { log } = p.T; if (p.log === log.length) return;
       const boxes = log.slice(p.log).map(b => reach(p, b)).filter(r => !empty(r)); p.log = log.length; p.loose = null; furnish(p); if (!boxes.length) return;
       const area = ([a, b, c, d]) => (c - a) * (d - b), one = boxes.reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
       want(p, area(one) < boxes.reduce((sum, b) => sum + area(b), 0) ? [one] : boxes);

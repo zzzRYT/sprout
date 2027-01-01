@@ -10,8 +10,10 @@
     const row = Math.floor(y), u = x + (row & 1) * .75, block = Math.floor(u / 1.5), h = ihash(block, row, 23);
     return C('path', u - block * 1.5 < .22 || y - row < .16 ? 2 : h < .14 ? 4 : 3);
   }
+  const trodden = (x, y) => C('path', ihash(Math.floor(x * 1.4), Math.floor(y * 1.4), 4) < .16 ? 1 : 2);
   // The land reaches from -LAND to LAND both ways, and RING further with every ring round it. EDGE is the street at its rim.
-  const LAND = 336, RING = 100, EDGE = 332, FAR = 99;
+  // Ground as wide as a house both ways that no house can reach (YARD) becomes a yard.
+  const LAND = 336, RING = 100, EDGE = 332, FAR = 99, YARD = 13;
   const mix = (a, b, t) => a + (b - a) * t, ease = t => t * t * (3 - 2 * t);
   // Smooth noise, 0 to 1.
   const noise = (x, y, s) => { const i = Math.floor(x), j = Math.floor(y), u = ease(x - i), v = ease(y - j); return mix(mix(ihash(i, j, s), ihash(i + 1, j, s), u), mix(ihash(i, j + 1, s), ihash(i + 1, j + 1, s), u), v); };
@@ -124,6 +126,38 @@
     k.fountain(10, 10, 3.8); for (const [x, y] of [[4, 4], [16, 4], [4, 16], [16, 16]]) k.lamp(x, y); k.bench(8, 16.6); k.bench(8, 2.6); k.bench(16.4, 8, true);
     k.crowd(6, () => { const a = k.r.f() * 6.28; return [10 + Math.cos(a) * 6.8, 10 + Math.sin(a) * 6.8]; }); return k;
   }
+  /* The yard behind the houses of a block: a well where two trodden paths meet, and something else in each of the four
+   * corners between them. What grows there ripens with the fields. */
+  function yard(k, w, d) {
+    const { r } = k, cx = w / 2, cy = d / 2, R = Math.min(w, d) < 18 ? 2.8 : 4.2, beds = [];
+    const spread = (from, long, gap) => { const n = Math.max(1, Math.round(long / gap)); return Array.from({ length: n }, (_, i) => from + long * (i + .5) / n); };
+    const hen = (x, y) => k.put({ type: 'grid', x, y, z: 0, ax: 1, rows: r.chance(.5) ? ['.r..', 'ww.w', '.www', '.o..'] : ['..r.', 'w.ww', 'www.', '..o.'], map: { r: ['red', 3], w: r.pick([['cream', 4], ['cream', 4], ['tile2', 2]]), o: ['gold', 2] } });
+    const corners = {
+      garden(x, y, w, d) { beds.push([x, y, w, d, 'crop']); k.person(x + w / 2, y + d / 2); },
+      flowers(x, y, w, d) { const deep = Math.min(d, 6); beds.push([x, y, w, deep, r.pick(['blossom', 'red', 'gold'])]); if (d > deep + 4) { k.bench(x + w / 2 - 2, y + deep + 1); k.tree(x + w / 2, y + deep + 5, 4); } },
+      orchard(x, y, w, d) { const leaf = r.pick(['blossom', 'maple', 'leaf']); for (const a of spread(x, w, 5.4)) for (const b of spread(y, d, 5.4)) if (Math.hypot(a - cx, b - cy) > R + 1) k.tree(a, b, 3.4 + r.f() * 1.2, [leaf, 0]); },
+      washing(x, y, w, d) {
+        const long = Math.min(w, 11), b = y + Math.min(d / 2, 5), top = 13; for (const a of [x, x + long]) k.post(a, b, 0, top, 'oak', .4); k.beam([x, b, top - 1], [x + long, b, top - 1], .15, 'cream');
+        for (const a of spread(x, long, 2.4)) { const [ramp, step] = r.pick([['cream', 4], ['cream', 4], ['azure', 2], ['red', 3], ['gold', 3]]), tall = r.int(4, 6); k.put({ type: 'grid', x: a, y: b, z: top - 1 - tall, ax: 1, bias: 2, rows: Array.from({ length: tall }, () => 'aab'), map: { a: [ramp, step], b: [ramp, step - 1] } }); }
+        k.person(x + long / 2, b + 1.6); if (d > 8) hen(x + 2, b + 4);
+      },
+      hens(x, y, w, d) {
+        w = Math.min(w, 9); d = Math.min(d, 7); beds.push([x, y, w, d, 'path']); for (const [a, b] of [[[x, y], [x + w, y]], [[x + w, y], [x + w, y + d]], [[x + w, y + d], [x, y + d]], [[x, y + d], [x, y]]]) k.fence(a, b, 4);
+        k.box(x + .5, y + .5, 0, x + 2.7, y + 2.3, 5, 'oak', { tex: 'plank' }); k.gable(x + .5, y + .5, x + 2.7, y + 2.3, 5, 2.4, 'x', 'thatch', { wall: 'oak', ov: .3, hang: .3 }); for (let i = 0; i < 2 + w * d / 14; i++) hen(x + 1 + r.f() * (w - 2), y + 2.8 + r.f() * (d - 3.4));
+      }
+    };
+    k.drum(cx, cy, 1.6, 0, 1.6, 4, 'stone', k.courses, (x, y) => Math.hypot(x - cx, y - cy) > 1 ? ['stone', 1] : ['pool', 0]); for (const x of [cx - 1.6, cx + 1.6]) k.post(x, cy, 0, 12, 'oak'); k.gable(cx - 2.3, cy - 1.5, cx + 2.3, cy + 1.5, 11, 2.6, 'x', r.pick(root.Places.tools.ROOFS), { wall: 'oak' }); k.person(cx + 2.6, cy + 1.4);
+    const left = Object.keys(corners); for (const x of [1, cx + 1.4]) for (const y of [1, cy + 1.4]) corners[left.splice(r.int(0, left.length - 1), 1)[0]](x, y, cx - 2.4, cy - 2.4);
+    const long = w > d; k.ground = (x, y) => {
+      if (Math.hypot(x - cx, y - cy) < R) return trodden(x, y);
+      for (const [a, b, wide, deep, ramp] of beds) if (x >= a && y >= b && x < a + wide && y < b + deep) {
+        const u = long ? x - a : y - b, row = Math.floor(u * 2) % 4; if (ramp === 'path' || (long ? y - b : x - a) % 7 > 6) return trodden(x, y);
+        return ramp === 'crop' ? C('crop', [1, 2, 3, 2][row]) : row > 1 ? C('spring', 0) : C(ramp, ihash(Math.floor(x * 2), Math.floor(y * 2), 3) < .35 ? 3 : 2);
+      }
+      return Math.abs(x - cx) < .9 || Math.abs(y - cy) < .9 ? trodden(x, y) : -1;
+    };
+    return k;
+  }
   const plot = d => d.sort === 'house' ? [d.w, Math.ceil(house(d).d)] : d.sort === 'heart' ? [20, 20] : SIZE[d.sort];
   /* A building by itself, its corner at (0, 0) and its front to +y: solids, small pictures, lights, shadows, chimneys
    * and, under anything but a house, the colour of the ground. */
@@ -133,7 +167,7 @@
       const pieces = root.House.build(b, 0, deep - b.d, 'py');
       return { w: d.w, d: deep, pieces, sprites: b.extras || [], lights: [], shades: [], ground: null, smoke: (b.smoke || []).map(([x, y, z]) => ({ x, y, z, dark: b.smokeDark, home: b.kind === 'cottage' })) };
     }
-    const it = d.sort === 'heart' ? { w: 20, d: 20, ...square(root.Places.kit(0, 0, d.seed, rng(d.seed))) } : root.Places.make(d.sort, d.seed, 0, 0, d.form);
+    const kit = () => root.Places.kit(0, 0, d.seed, rng(d.seed)), it = d.sort === 'heart' ? { w: 20, d: 20, ...square(kit()) } : d.sort === 'yard' ? { w: d.w, d: d.d, ...yard(kit(), d.w, d.d) } : root.Places.make(d.sort, d.seed, 0, 0, d.form);
     for (const p of it.pieces) if (p.b) p.b.uid = id;
     return { w: it.w, d: it.d, pieces: it.pieces, sprites: it.sprites, lights: it.lights, shades: it.shades, ground: it.ground || null, smoke: [] };
   }
@@ -141,13 +175,17 @@
   // ================================================================== the town itself
   function Town(seed, rings = 0) {
     const L = plan(seed, rings), { land, road, leafAt, nodes, middle, M } = L, { cell, stamp, at } = land, blockOf = new Map(L.leaves.map(l => [l.id, l]));
-    const occ = new Int32Array(land.N * land.N), items = new Map(), paved = land.field(), track = land.field(), blocks = [], log = [];
-    const T = { seed, rings, items, blocks, log, half: M, middle };
+    const occ = new Int32Array(land.N * land.N), items = new Map(), paved = land.field(), track = land.field(), blocks = [], log = [], yards = new Map(), stale = new Set();
+    const T = { seed, rings, items, yards, blocks, log, half: M, middle };
     for (const n of nodes) if (n.main) stamp(track, n.x, n.y, 1.5, 3);
 
     // --- setting down. `log` keeps every patch of ground that has to be drawn again, for whoever draws the town.
     const patch = (x0, y0, x1, y1) => log.push([x0, y0, x1 - x0, y1 - y0]), mark = it => patch(it.X - 3, it.Y - 3, it.X + it.W + 3, it.Y + it.D + 3);
-    const fill = (it, v) => { for (let y = it.Y; y < it.Y + it.D; y++) for (let x = it.X; x < it.X + it.W; x++) { const c = cell(x, y); if (c >= 0 && (v || occ[c] === it.id)) occ[c] = v; } };
+    // What is set down or taken away changes what the blocks it touches have left.
+    const fill = (it, v) => {
+      for (let y = it.Y; y < it.Y + it.D; y++) for (let x = it.X; x < it.X + it.W; x++) { const c = cell(x, y); if (c >= 0 && (v || occ[c] === it.id)) occ[c] = v; }
+      for (const l of L.leaves) if (it.X <= l.x1 && it.Y <= l.y1 && it.X + it.W > l.x0 && it.Y + it.D > l.y0) { stale.add(l); if (!v) { l.full = false; for (const s of l.sides) for (const n of s.list) if (n.shut) n.shut.delete(l.id); } }
+    };
     const room = (X, Y, W, D) => { for (let y = Y; y < Y + D; y++) for (let x = X; x < X + W; x++) { const c = cell(x, y); if (c < 0 || road[c] < .3 || occ[c] || leafAt[c] === middle.id) return false; } return true; };
     // Only what was bought may stand on a street. Everybody looks for a way round it then, and for the old one once it is gone.
     const bought = d => SOLD.includes(d.sort), built = n => occ[cell(n.x, n.y)] !== 0, detour = d => { if (bought(d)) for (const it of items.values()) it.way = it.lanes = null; };
@@ -159,7 +197,7 @@
     T.body = it => {
       if (it.body) return it.body;
       const b = make(it.design, it.id), { k } = it, [a, c] = slide(k, b.w, b.d), tx = it.X + a, ty = it.Y + c, go = (x, y) => { const [u, v] = quarter(x, y, k); return [u + tx, v + ty]; };
-      P.backs(b.pieces); for (const p of b.pieces) { P.settle(p, k, tx, ty); p.home = it.id; }
+      P.backs(b.pieces); for (const p of b.pieces) { P.settle(p, k, tx, ty); p.home = Math.max(0, it.id); }
       const put = s => { const [x, y] = go(s.x, s.y); return { ...s, x, y, spin: k }; }, spot = ([x, y, ...o]) => [...go(x, y), ...o];
       it.local = (x, y) => quarter(x - tx, y - ty, 4 - k & 3);
       it.body = { pieces: b.pieces, sprites: b.sprites.map(put), smoke: b.smoke.map(put), lights: b.lights.map(spot), shades: b.shades.map(spot), ground: b.ground };
@@ -172,13 +210,13 @@
     T.open = l => {
       if (typeof l === 'number') l = blockOf.get(l);
       if (!l || l.built) return;
-      l.built = true; blocks.push(l.id); patch(l.x0, l.y0, l.x1, l.y1);
+      l.built = true; stale.add(l); blocks.push(l.id); patch(l.x0, l.y0, l.x1, l.y1);
       for (const s of l.sides) for (const n of s.list) {
         const way = []; for (let m = n; m && !m.open; m = m.back) { m.open = true; stamp(paved, m.x, m.y, m.h, 3); way.push(m); }
         for (let i = 0; i < way.length; i += 24) { const run = way.slice(i, i + 24), xs = run.map(m => m.x), ys = run.map(m => m.y); patch(least(xs) - 5, least(ys) - 5, most(xs) + 5, most(ys) + 5); }
       }
     };
-    T.remove = it => { fill(it, 0); items.delete(it.id); mark(it); detour(it.design); for (const l of L.leaves) { l.full = false; for (const s of l.sides) for (const n of s.list) n.shut = null; } };
+    T.remove = it => { fill(it, 0); items.delete(it.id); mark(it); detour(it.design); };
     T.replace = (it, d, X, Y, k) => { fill(it, 0); mark(it); return Object.assign(T.put(d, X, Y, k, it.id), { part: it.part, raw: it.raw }); };
     /// Building work goes from 0 to 1. The ground of a square or a lake is laid a little after the start (`raw` until then).
     T.build = (it, part) => { it.part = part; const raw = part < .3; if (!!it.raw !== raw) { it.raw = raw; mark(it); } };
@@ -201,6 +239,16 @@
       const roomX = l.w - W, roomY = l.h - D, mid = sort === 'tree' && roomX > 25 && roomY > 25, end = q.chance(.5) ? 1 : 0, pick = (room, dir) => mid || room < 9 ? room >> 1 : dir > 0 ? 0 : dir < 0 ? room : room * end;
       return { d: { sort, form, seed: q.int(1, 9999) }, X: l.X + pick(roomX, fx), Y: l.Y + pick(roomY, fy), k, W, D };
     }
+    // The next lot along the streets round a block, or null when they are used up.
+    function vacant(l) {
+      for (const side of l.sides) for (const n of side.list) {
+        if (n.shut && n.shut.has(l.id) || built(n)) continue;
+        const q = rng((seed * 131 + n.x * 7919 + n.y * 104729 + l.id) >>> 0), size = l.score < 70 ? q.pick(['M', 'L', 'L']) : l.score < 130 ? q.pick(['S', 'M', 'L']) : q.pick(['S', 'S', 'M']), back = q.pick([0, 0, 0, 1]);
+        if (!q.chance(.02)) for (const w of [q.int(13, 17), 13, 11]) for (const deep of [15, 12]) { const spot = lot(l, side, n, w, deep, back); if (spot) return { ...spot, w, deep, size, low: l.score > 150 && q.chance(.5) }; }
+        (n.shut ||= new Set()).add(l.id);
+      }
+      l.full = true; return null;
+    }
     /* The next building of the town, on the nearest ground that is free, or null when the land is full. `wish(sort)` weighs
      * the big things, or is null for a house and nothing else, and `style(q)` gives a house its kind, its size and anything
      * a capture decided. */
@@ -208,16 +256,10 @@
       for (const l of L.leaves) {
         if (l === middle || l.full) continue;
         if (l.place && !l.built) { if (!wish) continue; const c = choose(l, wish); T.open(l); if (room(c.X, c.Y, c.W, c.D)) return T.put(c.d, c.X, c.Y, c.k, id); }
-        for (const side of l.sides) for (const n of side.list) {
-          if (n.shut && n.shut.has(l.id) || built(n)) continue;
-          const q = rng((seed * 131 + n.x * 7919 + n.y * 104729 + l.id) >>> 0), size = l.score < 70 ? q.pick(['M', 'L', 'L']) : l.score < 130 ? q.pick(['S', 'M', 'L']) : q.pick(['S', 'S', 'M']), back = q.pick([0, 0, 0, 1]);
-          let spot = null, w, deep; if (!q.chance(.02)) for (w of [q.int(13, 17), 13, 11]) { for (deep of [15, 12]) if ((spot = lot(l, side, n, w, deep, back))) break; if (spot) break; }
-          if (!spot) { (n.shut ||= new Set()).add(l.id); continue; }
-          // Whatever is built where a house was torn down is another one.
-          const own = rng((seed * 31 + id * 7919) >>> 0), d = { sort: 'house', seed: own.int(1, 1e6), w, d: deep, size, ...(l.score > 150 && q.chance(.5) ? { low: true } : {}), ...style(own) }, less = deep - plot(d)[1];
-          T.open(l); return T.put(d, spot.X + (spot.k === 3 ? less : 0), spot.Y + (spot.k === 0 ? less : 0), spot.k, id);
-        }
-        l.full = true;
+        const on = vacant(l); if (!on) continue;
+        // Whatever is built where a house was torn down is another one.
+        const { w, deep, size, low } = on, own = rng((seed * 31 + id * 7919) >>> 0), d = { sort: 'house', seed: own.int(1, 1e6), w, d: deep, size, ...(low ? { low } : {}), ...style(own) }, less = deep - plot(d)[1];
+        T.open(l); return T.put(d, on.X + (on.k === 3 ? less : 0), on.Y + (on.k === 0 ? less : 0), on.k, id);
       }
       return null;
     };
@@ -233,6 +275,30 @@
     };
     /// Brings the streets to something bought. A block kept for a big thing stays kept when another has them.
     T.reach = it => { const on = L.leaves.filter(l => l.X < it.X + it.W && l.R > it.X && l.Y < it.Y + it.D && l.B > it.Y); for (const l of on) if (!l.place) T.open(l); if (!on.some(l => l.built)) T.open(on[0]); };
+    // --- the ground behind the houses
+    // The largest free rectangle of a block, or null when none has room for a house.
+    // shortcut: one yard to a block; when much more than the one full block in two hundred has room for a second, look for the next largest too.
+    function hollow(l) {
+      const up = new Array(l.w).fill(0); let best = null, most = 0;
+      for (let y = l.Y; y < l.B; y++) {
+        for (let i = 0; i < l.w; i++) up[i] = occ[cell(l.X + i, y)] ? 0 : up[i] + 1;
+        for (let i = 0; i < l.w; i++) for (let j = i, D = up[i]; j < l.w && (D = Math.min(D, up[j])) >= YARD; j++) { const W = j - i + 1; if (W >= YARD && W * D > most) { most = W * D; best = { X: l.X + i, Y: y - D + 1, W, D }; } }
+      }
+      return best;
+    }
+    /* Where the streets round a block are full and there is still room behind the houses, they share a yard. It is no building:
+     * nobody counts it or keeps it in a file, and it makes way for whatever is set down there. A house that is torn down
+     * leaves it as it is. Whoever draws the town asks for this before looking at `log`. */
+    T.tend = () => {
+      for (const l of stale) {
+        const was = l.yard, open = l.built && l !== middle, to = !open ? null : l.full || !vacant(l) ? hollow(l) : was && room(was.X, was.Y, was.W, was.D) ? was : null;
+        if (was && to && ['X', 'Y', 'W', 'D'].every(k => was[k] === to[k])) continue;
+        if (was) { yards.delete(was.id); mark(was); } l.yard = null; if (!to) continue;
+        const id = -1 - l.id, it = l.yard = { ...to, id, design: { sort: 'yard', seed: (seed * 31 + l.id * 7919) % 9999 + 1, w: to.W, d: to.D }, k: 0, w: to.W, d: to.D, part: 1, fixed: true }; yards.set(id, it); mark(it); // -1 is the ground
+      }
+      stale.clear();
+    };
+    const yardAt = (x, y) => { const c = cell(x, y), l = c < 0 ? null : blockOf.get(leafAt[c]), it = l && l.yard; return it && x >= it.X && y >= it.Y && x < it.X + it.W && y < it.Y + it.D ? it : null; };
     T.under = (x, y) => { const c = cell(x, y); return c < 0 ? null : items.get(occ[c]) || null; };
 
     // ================================================================ the ground
@@ -244,7 +310,8 @@
       if (it && it.design.sort !== 'house' && !it.fixed && !it.raw) { const { ground } = T.body(it), [a, b] = it.local(x, y), g = ground ? ground(a, b, px, py) : -1; if (g >= 0) return g; if (bought(it.design)) return lawn(x, y); }
       const p = at(paved, x, y); if (p < 0) return p > -.4 ? C('stone', 2) : cobble(x, y);
       if (leafAt[c] === middle.id && middle.built) return flags(x, y);
-      if (at(track, x, y) < 0) return C('path', ihash(Math.floor(x * 1.4), Math.floor(y * 1.4), 4) < .16 ? 1 : 2);
+      if (at(track, x, y) < 0) return trodden(x, y);
+      const own = yardAt(x, y), g = own ? T.body(own).ground(...own.local(x, y)) : -1; if (g >= 0) return g;
       const l = crop(x, y); if (!l) return lawn(x, y);
       // Furrows, some fields darker than others. What is ripe is painted over it (engine.js).
       const row = Math.floor((l.way ? x : y) * 2) % 4 + 4 & 3; return C('crop', l.tone < .2 ? [1, 2, 3, 2][row] : l.tone < .32 ? [0, 1, 2, 1][row] : [1, 2, 2, 0][row]);
@@ -266,7 +333,7 @@
     const lamps = nodes.filter(n => n.i % 24 === 9).map(n => {
       const side = ihash(n.i, n.road, 3) < .5 ? 1 : -1, k = root.Places.kit(0, 0, seed, rng(seed)); k.lamp(n.x - n.ty * side * (n.h - .1), n.y + n.tx * side * (n.h - .1)); return { n, sprites: k.sprites, lights: k.lights };
     });
-    const clear = (x, y, m) => { for (const [a, b] of [[0, 0], [m, 0], [-m, 0], [0, m], [0, -m]]) { const c = cell(x + a, y + b); if (c < 0 || occ[c]) return false; } return true; };
+    const clear = (x, y, m) => { for (const [a, b] of [[0, 0], [m, 0], [-m, 0], [0, m], [0, -m]]) { const c = cell(x + a, y + b); if (c < 0 || occ[c] || yardAt(x + a, y + b)) return false; } return true; };
     /// Trees and street lamps that are there now.
     T.loose = () => {
       const sprites = [], lights = [], shades = [];
@@ -279,7 +346,7 @@
     const AROUND = [[0, 1], [1, 0], [0, -1], [-1, 0]], WET = new Set([...P.RAMP.lake, ...P.RAMP.sky]);
     // Dry ground of a place with nothing standing on it at the height of a knee.
     function free(it, x, y) {
-      if (!(x > it.X + .5 && y > it.Y + .5 && x < it.X + it.W - .5 && y < it.Y + it.D - .5)) return false;
+      if (!(x >= it.X + .5 && y >= it.Y + .5 && x <= it.X + it.W - .5 && y <= it.Y + it.D - .5)) return false; // the middle of the outermost steps counts
       const { ground, pieces } = it.body; if (ground && WET.has(ground(...it.local(x, y), 0, 0))) return false;
       return !pieces.some(({ P: p }) => { for (let i = 0; i < p.length; i += 4) if (p[i] * x + p[i + 1] * y + p[i + 2] * 2.5 > p[i + 3] + .5) return false; return true; });
     }
@@ -291,13 +358,14 @@
       }
       return null;
     }
-    /// The way out of a place for somebody in it, round whatever stands there, a step at a time.
+    /// The way out of a place for somebody in it, round whatever stands there, a step at a time: to its front, or from a yard to a back door.
     T.out = (it, x, y) => {
       const { X, Y, W, D } = it, [nx, ny] = quarter(0, 1, it.k), way = [[x, y]], inside = (a, b) => a >= 0 && b >= 0 && a < W && b < D; let { far } = T.body(it);
       if (!far) { // how many steps it is to the front from everywhere, worked out when the first one leaves
         far = it.body.far = new Int16Array(W * D).fill(-1); let edge = [];
         const reach = (list, a, b, n) => { const c = b * W + a; if (inside(a, b) && far[c] === -1) { far[c] = free(it, X + a + .5, Y + b + .5) ? n : -2; if (far[c] === n) list.push([a, b]); } };
-        for (let b = 0; b < D; b++) for (let a = 0; a < W; a++) if (!inside(a + nx, b + ny)) reach(edge, a, b, 0);
+        const doors = it.design.sort === 'yard' ? AROUND : [[nx, ny]], leads = (a, b) => !inside(a, b) && (doors.length < 2 || T.under(X + a, Y + b));
+        for (let b = 0; b < D; b++) for (let a = 0; a < W; a++) if (doors.some(([u, v]) => leads(a + u, b + v))) reach(edge, a, b, 0);
         for (let n = 1; edge.length; n++) { const more = []; for (const [a, b] of edge) for (const [u, v] of AROUND) reach(more, a + u, b + v, n); edge = more; }
       }
       // From behind a counter to the nearest free ground first.
@@ -309,6 +377,7 @@
     };
     /// The ways along the streets from a building to the doors nearest to it.
     T.doors = it => {
+      if (it.design.sort === 'yard') return [[]];
       if (it.doors && it.doors.log === log.length) return it.doors.ways;
       const from = T.walk(it), step = new Map(from.map((n, i) => [n, i])), [x, y] = T.front(it), found = [];
       for (const h of items.values()) {

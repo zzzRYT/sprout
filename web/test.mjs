@@ -338,6 +338,26 @@ test('people walk round what was built over their street', () => {
   rich.remove(castle.id); for (const it of homes) if (T.items.has(it.id)) assert.deepEqual(T.walk(it), ways.get(it), 'the old way is back');
 });
 
+test('the houses round a block share a yard where none of them reaches, and it makes way for anything', () => {
+  const v = Village.open(null, { key: key(5) }); v.gift(); for (let i = 0; i < 16; i++) v.example();
+  const rich = Village.open(JSON.stringify({ ...JSON.parse(v.save()), purse: 999 })), T = rich.town, text = rich.save(), lie = town => { town.tend(); return [...town.yards.values()].map(({ id, X, Y, W, D }) => [id, X, Y, W, D]).sort((a, b) => a[0] - b[0]); }, was = lie(T);
+  assert.ok(was.length > 2, `${was.length} yards`); assert.deepEqual(was, lie(v.town), 'the same ones when the town opens again'); assert.equal(rich.save(), text, 'nothing is kept of them');
+  for (const [, X, Y, W, D] of was) { assert.ok(W > 12 && D > 12); assert.deepEqual(T.below(X, Y, W, D), [], 'on free ground, off the streets'); }
+
+  // Whoever is there goes home by a back door, and there is nothing to choose on it.
+  const all = [...T.yards.values()].sort((a, b) => b.W * b.D - a.W * a.D), [yard] = all, cam = { q: 0, x: yard.X + yard.W / 2, y: yard.Y + yard.D / 2 }; let out = 0;
+  for (const it of all) for (const s of T.body(it).sprites) if (s.type === 'person') { const way = T.out(it, s.x, s.y), [x, y] = way.at(-1); out++; assert.ok(way.length > 1 && [[0, 1], [1, 0], [0, -1], [-1, 0]].some(([a, b]) => T.under(x + a, y + b)), 'to a house'); }
+  const crowd = [...T.items.values()].filter(it => it.design.sort !== 'house').flatMap(it => T.body(it).sprites.filter(s => s.type === 'person').map(s => T.out(it, s.x, s.y).length > 1)); assert.ok(crowd.filter(Boolean).length > crowd.length * .9, 'and nearly everybody finds the way out of a market');
+  const view = Sprout.View(rich), frame = (view, cam) => Buffer.from(view.frame({ w: 420, h: 300, cam, now: 1e6, dusk: false, reduce: true, resting: true, busy: false, climate: null, ripe: 0, budget: 0 })), inner = b => Array.from({ length: 298 }, (_, y) => b.toString('latin1', (y + 1) * 420 + 1, (y + 2) * 420 - 1)).join('');
+  const same = () => assert.ok(inner(frame(view, cam)) === inner(frame(Sprout.View(rich), cam)), 'drawn like new'); assert.ok(out > 3); frame(view, cam); for (let y = 0; y < 300; y += 3) for (let x = 0; x < 420; x += 3) assert.ok(view.pick(x, y) >= 0);
+
+  // It stays when a house beside it is torn down, and is gone when something else stands there, without a word about it.
+  const beside = [...T.items.values()].find(it => it.design.sort === 'house' && it.part === 1 && it.X <= yard.X + yard.W && it.X + it.W >= yard.X && it.Y <= yard.Y + yard.D && it.Y + it.D >= yard.Y);
+  assert.ok(rich.remove(beside.id)); same(); assert.equal(T.yards.get(yard.id), yard); assert.ok(rich.undo()); same();
+  assert.ok(rich.buy('dragon')); const spot = rich.spot('dragon', cam.x, cam.y, 0), id = rich.place('dragon', spot); assert.ok(id); same(); const now = T.yards.get(yard.id); assert.ok(!now || T.below(now.X, now.Y, now.W, now.D).length === 0);
+  assert.equal(T.under(cam.x, cam.y).id, id); assert.ok(rich.undo()); same(); assert.deepEqual(lie(T), was);
+});
+
 test('a file the rules could stumble over is refused', () => {
   const v = Village.open(null, { key: key(9), was: old }), good = v.save();
   const broken = change => { const t = JSON.parse(good); change(t); return () => Village.open(JSON.stringify(t)); };
