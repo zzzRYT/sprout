@@ -46,8 +46,8 @@ Sprout은 Mac의 움직이는 배경화면이에요. 타자를 치고, 클릭하
 짓는 건물 위의 게이지에 「업무 시간 24분 더」처럼 남은 양이 보여요. 작업 일지는 오늘 한 일을 세고, 다 지은 건물은 무엇으로 지어졌는지 기억해요.
 
 <p>
-<img src="docs/readme/gauges.png" alt="짓고 있는 건물 세 채 위에 게이지와 남은 양이 보이는 모습" width="66%">
-<img src="docs/readme/journal.png" alt="아홉 가지 행동의 현재와 필요한 양, 짓는 것이 적힌 양피지 작업 일지" width="29%">
+<img src="docs/readme/ko/gauges.png" alt="짓고 있는 건물 세 채 위에 게이지와 남은 양이 보이는 모습" width="66%">
+<img src="docs/readme/ko/journal.png" alt="아홉 가지 행동의 현재와 필요한 양, 짓는 것이 적힌 양피지 작업 일지" width="29%">
 </p>
 
 ### 계절과 날씨, 그리고 저녁
@@ -61,7 +61,7 @@ Sprout은 Mac의 움직이는 배경화면이에요. 타자를 치고, 클릭하
 다 지은 건물에는 금화가 생겨요. 세계 문화유산 쉰 곳과, 대부분 중세 이야기에서 온 특별한 건물 아홉 채를 사서 원하는 자리에 놓아요. 집 위에 놓아도 돼요.
 
 <p>
-<img src="docs/readme/shop.png" alt="피사의 사탑, 스톤헨지, 파르테논 신전 등이 진열된 상점" width="44%">
+<img src="docs/readme/ko/shop.png" alt="피사의 사탑, 스톤헨지, 파르테논 신전 등이 진열된 상점" width="44%">
 <img src="docs/readme/bought.png" alt="과자 집, 담장을 두른 유니콘의 뜰, 양이 열리는 나무가 마을에 선 모습" width="53%">
 </p>
 
@@ -84,7 +84,7 @@ Sprout은 Mac의 움직이는 배경화면이에요. 타자를 치고, 클릭하
 
 ## 써 보기
 
-첫 정식 버전을 준비하고 있어요. 나오면 [sprout.jinjinstar.com](https://sprout.jinjinstar.com)에서 내려받을 수 있어요. 그전에는 직접 빌드해서 쓸 수 있어요. 앱은 아직 한국어만 지원해요.
+첫 정식 버전을 준비하고 있어요. 나오면 [sprout.jinjinstar.com](https://sprout.jinjinstar.com)에서 내려받을 수 있어요. 그전에는 직접 빌드해서 쓸 수 있어요. 앱은 한국어, 영어, 일본어, 중국어 간체로 쓸 수 있어요. 시스템 언어를 따르고, 설정에서 바꿀 수 있어요.
 
 |  | 보이는 모습 | 자라게 하는 것 |
 | --- | --- | --- |

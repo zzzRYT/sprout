@@ -29,6 +29,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key><string>com.jinjinstar.sprout.mac</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key><array><string>en</string><string>ko</string><string>ja</string><string>zh-Hans</string></array>
   <key>CFBundleName</key><string>Sprout</string>
   <key>CFBundleExecutable</key><string>Sprout</string>
   <key>CFBundlePackageType</key><string>APPL</string>

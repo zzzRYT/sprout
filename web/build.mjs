@@ -16,7 +16,7 @@ export const image = name => 'data:image/svg+xml,' + encodeURIComponent(read(`${
 
 export function page() {
   const icons = ['cargo', 'resident', 'house', 'roll', 'ribbon'].map(name => `--${name}: url("${image(name)}");`).join('\n');
-  const parts = { icons, favicon: image('house'), style: read('page.css'), worker: scripts() + '\n;' + read('worker.js'), script: read('page.js') };
+  const parts = { icons, favicon: image('house'), style: read('page.css'), worker: scripts() + '\n;' + read('worker.js'), script: [`${mac}SproutTown/JS/words.js`, 'words.js', 'page.js'].map(read).join('\n;') };
   for (const name in parts) if (/<\/(script|style)/i.test(parts[name])) throw new Error(name + ' would end its element early');
   return read('page.html').replace(/\/\*(\w+)\*\//g, (_, name) => parts[name]);
 }

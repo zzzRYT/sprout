@@ -5,12 +5,12 @@ public enum CaptureTag: String, Codable, CaseIterable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .buildError: return "수리 공방"
-        case .tutorial: return "기술 서고"
-        case .schedule: return "약속 우체국"
-        case .inventory: return "하역장"
-        case .expenses: return "회계소"
-        case .palette: return "색유리 공방"
+        case .buildError: return say("수리 공방")
+        case .tutorial: return say("기술 서고")
+        case .schedule: return say("약속 우체국")
+        case .inventory: return say("하역장")
+        case .expenses: return say("회계소")
+        case .palette: return say("색유리 공방")
         }
     }
 

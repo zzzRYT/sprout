@@ -52,7 +52,7 @@ final class TownView: NSView {
             journal = paper
             pin(paper, [paper.topAnchor.constraint(equalTo: topAnchor, constant: place == .desktop ? 42 : 8),
                         paper.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8)])
-            let bar = FirstClickHost(rootView: TownTools(screen: screen, edit: place == .desktop ? nil : { [weak self] in
+            let bar = FirstClickHost(rootView: TownTools(screen: screen, town: town, edit: place == .desktop ? nil : { [weak self] in
                 self?.setEditing { [weak self] in self?.setEditing(nil) }
             }) { [weak self] in self?.zoom(by: $0) })
             tools = bar
@@ -366,7 +366,7 @@ final class TownView: NSView {
                                width: CGFloat(w) / backing, height: CGFloat(h) / backing)
         write(picture.signs, unit: CGFloat(fit.scale) / backing, backing: backing)
         CATransaction.commit()
-        let summary = "마을 · " + town.summary
+        let summary = say("마을") + " · " + town.summary
         if accessibilityLabel() != summary { setAccessibilityLabel(summary) }
         if !wasBaking { pace.add(CACurrentMediaTime() - began) }
         if frames.rate != 0 && frames.rate != frameRate { reschedule() }

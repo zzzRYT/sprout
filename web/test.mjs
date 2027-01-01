@@ -1,13 +1,13 @@
 // node --test web/test.mjs: the rules both versions share, the sky of the Mac, and the worker of the browser version.
 process.env.TZ = 'Asia/Seoul';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { scripts } from './build.mjs';
 
 const world = {};
 new Function(scripts()).call(world);
-const { Village, Sprout, Sky, Places, Quarters, Weather, PixelGen: P } = world;
+const { Village, Sprout, Sky, Places, Quarters, Weather, Words, PixelGen: P } = world;
 const key = n => (n * 104729).toString(16).padStart(8, '0') + '0'.repeat(24);
 const old = readFileSync(new URL('../mac/Tests/SproutTownTests/Fixtures/town-0.4.json', import.meta.url), 'utf8');
 
@@ -383,6 +383,48 @@ test('the houses of an older town all move over, except what cannot be read', ()
 });
 
 // ClimateTests.testTheBrowserVersionHasTheSameSky holds the Mac to the same numbers.
+const KOREAN = /[가-힣]/, source = path => readFileSync(new URL(path, import.meta.url), 'utf8');
+test('whatever is written for somebody to read is there in every language', () => {
+  const all = { Words: { ...Words, add(table) { for (const key in table) { assert.ok(!Words.TABLE.has(key), 'twice: ' + key); Words.TABLE.set(key, table[key]); } } } };
+  for (const path of ['../mac/Sources/SproutTown/JS/words-mac.js', 'words.js']) new Function(source(path)).call(all);
+  const values = text => [...new Set(text.match(/\{\d/g))].sort().join();
+  for (const [key, others] of Words.TABLE) {
+    assert.equal(others.length, 3, key);
+    for (const text of others) assert.ok(text && !KOREAN.test(text) && values(text) === values(key), `${key}: ${text}`);
+  }
+  // Nothing Korean is written past `say`, but for the names of the languages and the shelves and what only the makers of pictures use.
+  const swift = '../mac/Sources/', files = readdirSync(new URL(swift, import.meta.url), { recursive: true }).filter(name => /\.swift$/.test(name) && !/(CaptureRecording|Screenshots|TextShape|Words)\.swift$/.test(name)).map(name => swift + name);
+  let said = 0;
+  for (const path of [...files, 'page.js', 'worker.js']) for (const line of source(path).split('\n')) {
+    if (/^\s*(\/\/|\/?\*)|static let store|var shelf|const KEPT|\(\.\w+, #"|\(nil, #"/.test(line)) continue;
+    for (const [whole, before, , text] of line.replace(/ \/\/ .*/, '').matchAll(/(say\()?(["'`])((?:\\.|(?!\2).)*)\2/g)) if (KOREAN.test(text)) { assert.ok(before && Words.TABLE.has(text), `${path}: ${whole}`); said++; }
+  }
+  for (const [, text, name] of source('page.html').replace(/<select id="language">.*<\/select>/, '').matchAll(/>([^<]+)|(?:title|aria-label)="([^"]+)"/g)) if (KOREAN.test(text ?? name)) { assert.ok(Words.TABLE.has((text ?? name).trim()), text ?? name); said++; }
+  assert.ok(said > 250, String(said));
+});
+
+test('the town speaks the language of whoever reads it', () => {
+  assert.deepEqual([['ja-JP', 'en-US'], ['fr-FR', 'zh-Hant-TW'], ['fr-FR'], [], ['kok-IN', 'ko']].map(Words.pick), ['ja', 'zh', 'en', 'en', 'ko']);
+  const { say, speak } = Words; speak('en');
+  assert.deepEqual([1, 2].map(n => say('금화 {0}닢', n)), ['1 coin', '2 coins']); assert.equal(say('{0} 완성!', '$&'), '$& finished!');
+  let korean = '';
+  try {
+    for (const language of Words.LANGUAGES) {
+      speak(language); const v = Village.open(null, { key: key(9) }), heard = [...v.gift()], any = Object.keys(P.MAT)[0], look = { wall: any, wall2: any, roof: any, door: 0, ornaments: [] };
+      for (const tag of ['', 'buildError', 'tutorial', 'schedule', 'inventory', 'expenses', 'palette']) heard.push(v.capture({ kind: 'photo', size: 'S', look: { ...look, tag } }));
+      for (let i = 0; i < 40; i++) heard.push(...v.example(), ...v.sites.map(it => v.select(it.id)));
+      heard.push(...v.record({ habits: Village.usual(20000), guess: true, now: 1e9, day: 90 }), v.state(90), v.history(), v.shop(), Village.NAMES.map(Village.leads)); v.collect();
+      for (const form of ['lambs', 'cockaigne']) { assert.ok(v.buy(form)); for (const [x, y] of [[0, 0], [40, 20], [30, -50]]) heard.push(v.spot(form, x, y, 0)); heard.push(v.select(v.place(form, v.spot(form, 60, 20, 0)))); }
+      for (const sort in Places.MAKE) for (const form in Places.MAKE[sort].forms) heard.push(Village.nameOf({ sort, form }));
+      for (const kind of ['cottage', 'book', 'store', 'smithy', 'clock', 'photo']) heard.push(Village.nameOf({ sort: 'house', kind }));
+      const save = JSON.parse(v.save()); delete save.why; heard.push(Village.open(save).history()[0]);
+      // Shelves go by their Korean names and are put into words by whoever shows them.
+      const words = JSON.stringify(heard, (name, value) => name === 'shelf' ? say(value) : value);
+      if (language === 'ko') korean = v.save(); else { assert.doesNotMatch(words, KOREAN, language); assert.equal(v.save(), korean); }
+    }
+  } finally { speak('ko'); }
+});
+
 test('the sky is the sky of the Mac', () => {
   const town = Buffer.from('sprout-demo-key!').toString('hex');
   for (const [wall, from, to, ...values] of SKIES) {

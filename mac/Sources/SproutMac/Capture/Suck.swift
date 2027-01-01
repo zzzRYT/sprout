@@ -1,5 +1,6 @@
 import AppKit
 import QuartzCore
+import SproutTown
 
 /// One thing on screen at one moment of a capture leaving for its building site. Points, y up.
 struct SuckSprite: Equatable {
@@ -25,11 +26,11 @@ enum SuckEffect: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .direct: return "직행 흡입"
-        case .genie: return "지니 깔때기"
-        case .pixel: return "픽셀 분해"
-        case .drop: return "뒤로 떨어져 깡충"
-        case .vortex: return "소용돌이"
+        case .direct: return say("직행 흡입")
+        case .genie: return say("지니 깔때기")
+        case .pixel: return say("픽셀 분해")
+        case .drop: return say("뒤로 떨어져 깡충")
+        case .vortex: return say("소용돌이")
         }
     }
 

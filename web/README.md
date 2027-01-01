@@ -5,7 +5,7 @@
 ## 만들고 열기
 
 ```sh
-node web/build.mjs   # web/dist/sprout.html (약 600 KB)
+node web/build.mjs   # web/dist/sprout.html (약 670 KB)
 ```
 
 `sprout.html`을 두 번 누르면 열린다. Node 22가 없으면 PR의 CI 결과에서 `sprout-windows-latest`나 `sprout-ubuntu-latest`를 받으면 그 안에 들어 있다.
@@ -13,7 +13,7 @@ node web/build.mjs   # web/dist/sprout.html (약 600 KB)
 - **창 하나로 쓰기**: 주소창 없이 열려면 `msedge --app=file:///C:/.../sprout.html`(Windows)이나 `google-chrome --app=file:///home/.../sprout.html`(Linux)로 연다.
 - **배경화면으로 쓰기**: HTML 파일을 배경으로 까는 앱에 이 파일을 고른다. Windows는 [Lively Wallpaper](https://github.com/rocksdanister/lively), Linux는 [Hidamari](https://github.com/jeffshee/hidamari)가 웹 페이지 배경을 지원한다고 안내한다. 「화면만 보기」(H 키)를 누르면 게이지도 사라지고 마을만 남는다. 이 앱들과 함께 쓰는 것은 아직 확인하지 않았다.
 
-최근 버전의 Edge, Chrome, Firefox에서 열린다. Linux에는 한글 글꼴(예: `fonts-noto-cjk`)이 있어야 글자가 보인다.
+최근 버전의 Edge, Chrome, Firefox에서 열린다. 한국어, 영어, 일본어, 중국어 간체로 쓸 수 있다. 브라우저의 언어를 따르고 「설정 › 언어 (Language)」에서 바꾼다. Linux에서 영어가 아닌 언어로 쓰려면 글꼴(예: `fonts-noto-cjk`)이 있어야 글자가 보인다.
 
 ## 저장
 
@@ -55,6 +55,7 @@ Mac의 마을은 `~/Library/Application Support/Sprout/village.json`을 복사�
 | `worker.js` | 마을을 갖고 그리는 쪽. 화면이 한 장 달라고 할 때만 움직인다 |
 | `sky.js` | 계절과 날씨. Mac의 `Scenery.swift`를 옮긴 것이라 함께 고친다. 같은 숫자를 양쪽 테스트가 검사한다 |
 | `page.html` · `page.css` · `page.js` | 작업 일지, 도구, 편집 판, 저장 |
+| `words.js` | 브라우저판에만 나오는 글의 영어 · 일본어 · 중국어. 나머지 글과 적는 방법은 [Mac 쪽](../mac/README.md#언어)에 있다 |
 | `build.mjs` | 위의 것을 HTML 한 파일로 묶는다 |
 
 ```sh

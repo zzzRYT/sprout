@@ -9,12 +9,12 @@ public struct Scenery: Equatable {
 
         public var displayName: String {
             switch self {
-            case .calendar: "날짜 따라"
-            case .spring: "봄"
-            case .summer: "여름"
-            case .autumn: "가을"
-            case .winter: "겨울"
-            case .off: "계절 없음"
+            case .calendar: say("날짜 따라")
+            case .spring: say("봄")
+            case .summer: say("여름")
+            case .autumn: say("가을")
+            case .winter: say("겨울")
+            case .off: say("계절 없음")
             }
         }
     }
@@ -24,10 +24,10 @@ public struct Scenery: Equatable {
 
         public var displayName: String {
             switch self {
-            case .auto: "자동"
-            case .clear: "맑음"
-            case .rain: "비"
-            case .snow: "눈"
+            case .auto: say("자동")
+            case .clear: say("맑음")
+            case .rain: say("비")
+            case .snow: say("눈")
             }
         }
     }

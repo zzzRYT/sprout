@@ -46,8 +46,8 @@ Sprout 是 Mac 上的动态壁纸。打字、点击、滚动、复制、休息�
 施工中的建筑上方有进度条，写着还差多少，例如“再工作 24 分钟”。工作日志统计今天做过的事，建好的建筑会记得自己是由什么盖成的。
 
 <p>
-<img src="docs/readme/gauges.png" alt="三座施工中的建筑，上方显示进度条和剩余的量" width="66%">
-<img src="docs/readme/journal.png" alt="羊皮纸工作日志，列出九种行为的当前量、所需量和会盖的建筑" width="29%">
+<img src="docs/readme/zh-CN/gauges.png" alt="三座施工中的建筑，上方显示进度条和剩余的量" width="64%">
+<img src="docs/readme/zh-CN/journal.png" alt="羊皮纸工作日志，列出九种行为的当前量、所需量和会盖的建筑" width="30.5%">
 </p>
 
 ### 四季、天气与黄昏
@@ -61,7 +61,7 @@ Sprout 是 Mac 上的动态壁纸。打字、点击、滚动、复制、休息�
 建好的建筑会产出金币。可以用来购买 50 处世界遗产和 9 座特别建筑（大多来自中世纪传说），再放到任何喜欢的位置，放在房屋上面也可以。
 
 <p>
-<img src="docs/readme/shop.png" alt="商店里陈列着比萨斜塔、巨石阵、帕特农神庙等建筑" width="44%">
+<img src="docs/readme/zh-CN/shop.png" alt="商店里陈列着比萨斜塔、巨石阵、帕特农神庙等建筑" width="44%">
 <img src="docs/readme/bought.png" alt="糖果屋、有围墙的独角兽庭院和会结出小羊的树矗立在小镇里" width="53%">
 </p>
 
@@ -84,7 +84,7 @@ Sprout 是 Mac 上的动态壁纸。打字、点击、滚动、复制、休息�
 
 ## 试一试
 
-首个正式版本正在准备中，发布后可以在 [sprout.jinjinstar.com](https://sprout.jinjinstar.com) 下载。在那之前，可以自行构建。应用界面目前只有韩语。
+首个正式版本正在准备中，发布后可以在 [sprout.jinjinstar.com](https://sprout.jinjinstar.com) 下载。在那之前，可以自行构建。应用支持简体中文、英语、日语和韩语，默认跟随系统语言，也可以在设置中更改。
 
 |  | 呈现方式 | 让小镇成长的行为 |
 | --- | --- | --- |

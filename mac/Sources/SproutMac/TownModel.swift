@@ -78,6 +78,13 @@ final class TownModel: ObservableObject {
         return got
     }
 
+    /// Everything that is shown in words, again in the language that is chosen now.
+    func speak() {
+        village.speak()
+        latestNews = nil
+        status = village.status(at: Date())
+    }
+
     func reset() {
         village = make()
         latestNews = nil
@@ -88,7 +95,7 @@ final class TownModel: ObservableObject {
         changed(at: now)
         guard !news.isEmpty, !quietly else { return }
         // After a long gap there may be several; the last says enough.
-        latestNews = news.count > 2 ? "그동안 건물 \(news.filter { $0.id != nil }.count)채가 지어졌어요" : news.map(\.text).joined(separator: " · ")
+        latestNews = news.count > 2 ? say("그동안 건물 {0}채가 지어졌어요", news.filter { $0.id != nil }.count) : news.map(\.text).joined(separator: " · ")
         if news.count == 1, let why = news[0].why, !why.isEmpty { latestNews? += " \(why)" }
         latestNews.map { notify?($0) }
     }
@@ -103,7 +110,8 @@ final class TownModel: ObservableObject {
     }
 
     var summary: String {
-        "건물 \(status.homes + status.big)채 · 주민 \(status.people)명" + (status.sites.isEmpty ? "" : " · 짓는 중 " + status.sites.map { "\($0.name) \(Int($0.part * 100))% \($0.left)" }.joined(separator: ", "))
+        let sites = status.sites.map { "\($0.name) \(Int($0.part * 100))% \($0.left)" }.joined(separator: say(", "))
+        return ([say("건물 {0}채", status.homes + status.big), say("주민 {0}명", status.people)] + (sites.isEmpty ? [] : [say("짓는 중 {0}", sites)])).joined(separator: " · ")
     }
 }
 
@@ -118,7 +126,7 @@ final class TownScreen: ObservableObject {
     @Published private(set) var offers: [Village.Offer] = []
     @Published private(set) var message: String?
     @Published private(set) var shopping = false
-    /// Where what was bought waits until it is put up somewhere.
+    /// Where what was bought waits until it is put up somewhere. Shelves go by their Korean names and are shown by `say`.
     static let store = "보관함"
     @Published private(set) var shelf = "이야기"
     /// What a spot is being looked for, from the store.
@@ -182,7 +190,7 @@ final class TownScreen: ObservableObject {
     /// The coins of one building, or of all.
     func collect(_ id: Int? = nil) {
         let got = town.collect(id)
-        if got > 0 { message = "금화 \(got)닢을 받았어요." }
+        if got > 0 { message = say("금화 {0}닢을 받았어요.", got) }
     }
 
     func shop(_ open: Bool, shelf: String? = nil) {
@@ -199,7 +207,7 @@ final class TownScreen: ObservableObject {
 
     func buy(_ ware: Village.Ware) {
         guard town.edit({ $0.buy(ware) }) else { return }
-        message = "\(ware.name): 보관함에 넣었어요. 「놓기」를 누르면 자리를 고를 수 있어요."
+        message = say("{0}: 보관함에 넣었어요. 「놓기」를 누르면 자리를 고를 수 있어요.", ware.name)
     }
 
     /// Begins to look for a spot, with its front to whoever looks.
@@ -222,7 +230,7 @@ final class TownScreen: ObservableObject {
         var id: Int?
         guard town.edit({ id = $0.place(placing, at: plan); return id != nil }) else { return }
         select(id)
-        message = "\(placing.name) 공사를 시작했어요. 끌어서 옮길 수 있어요." + (plan.falls.isEmpty ? "" : " 되돌리기를 누르면 무너진 건물도 돌아와요.")
+        message = say("{0} 공사를 시작했어요. 끌어서 옮길 수 있어요.", placing.name) + (plan.falls.isEmpty ? "" : " " + say("되돌리기를 누르면 무너진 건물도 돌아와요."))
     }
 
     func select(_ id: Int?) {
@@ -239,22 +247,22 @@ final class TownScreen: ObservableObject {
     }
 
     func reshape(_ offer: Village.Offer) {
-        change("그 모습은 이 땅에 맞지 않아요.") { $1.reshape($0, as: offer) }
+        change(say("그 모습은 이 땅에 맞지 않아요.")) { $1.reshape($0, as: offer) }
     }
 
     func turnBuilding() {
         if let placing, let plan { return self.plan = town.village.spot(for: placing, x: plan.middle.x, y: plan.middle.y, k: (plan.k + 1) & 3) }
-        change("여기서는 돌릴 자리가 없어요. 넓은 곳으로 옮긴 뒤 돌려 보세요.") { $1.turn($0) }
+        change(say("여기서는 돌릴 자리가 없어요. 넓은 곳으로 옮긴 뒤 돌려 보세요.")) { $1.turn($0) }
     }
 
     func remove() {
-        guard let selected, town.edit({ $0.remove(selected.id) }) else { return message = "짓고 있는 건물은 허물 수 없어요." }
+        guard let selected, town.edit({ $0.remove(selected.id) }) else { return message = say("짓고 있는 건물은 허물 수 없어요.") }
         select(nil)
-        message = selected.bought ? "\(selected.name): 보관함에 넣었어요. 언제든 다시 놓을 수 있어요." : "\(selected.name) 자리를 비웠어요. 되돌리기로 다시 세울 수 있어요."
+        message = selected.bought ? say("{0}: 보관함에 넣었어요. 언제든 다시 놓을 수 있어요.", selected.name) : say("{0} 자리를 비웠어요. 되돌리기로 다시 세울 수 있어요.", selected.name)
     }
 
     func undo() {
-        guard town.edit({ $0.undo() }) else { return message = "그 자리에 다른 건물이 있어서 되돌릴 수 없어요." }
+        guard town.edit({ $0.undo() }) else { return message = say("그 자리에 다른 건물이 있어서 되돌릴 수 없어요.") }
         select(nil)
     }
 
@@ -268,7 +276,7 @@ final class TownScreen: ObservableObject {
         guard let plan else { return }
         self.plan = nil
         guard plan.free else { return message = plan.note }
-        change("그 자리에는 놓을 수 없어요.") { $1.move($0, to: plan) }
+        change(say("그 자리에는 놓을 수 없어요.")) { $1.move($0, to: plan) }
     }
 
     private func change(_ failure: String, _ make: (Int, Village) -> Bool) {
