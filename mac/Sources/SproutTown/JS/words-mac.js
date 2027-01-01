@@ -40,6 +40,7 @@
     '로그인 시 시작': ['Start at login', 'ログイン時に開く', '登录时启动'],
     '로그인 시 시작을 바꾸지 못했어요. 앱 번들(scripts/bundle.sh)로 실행했는지 확인해 주세요.': ['Starting at login could not be changed. Please check that Sprout runs as an app bundle (scripts/bundle.sh).', 'ログイン時に開く設定を変更できませんでした。アプリバンドル（scripts/bundle.sh）で実行しているか確認してください。', '无法更改登录时启动。请确认是以应用包（scripts/bundle.sh）运行的。'],
     'Mac 설정과 같게': ['Same as this Mac', 'Mac の設定に合わせる', '跟随 Mac 设置'],
+    '업데이트 확인…': ['Check for updates…', 'アップデートを確認…', '检查更新…'],
     'Sprout 종료': ['Quit Sprout', 'Sprout を終了', '退出 Sprout'],
     '마을 전체 보기': ['See the whole town', '町全体を見る', '查看整个小镇'],
     '상점 닫기': ['Close shop', 'お店を閉じる', '关闭商店'],

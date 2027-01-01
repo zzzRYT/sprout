@@ -1,3 +1,4 @@
+import Sparkle
 import AppKit
 import ServiceManagement
 import SproutTown
@@ -231,6 +232,8 @@ final class AppModel: ObservableObject {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private(set) var updater: SPUStandardUpdaterController? = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") == nil
+        ? nil : SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
     private var mainWindow: NSWindow?
     private var started = false
 
@@ -306,12 +309,13 @@ struct SproutApp: App {
 
     var body: some Scene {
         MenuBarExtra("Sprout", systemImage: "house") {
-            MenuContent(openTown: delegate.showTown).environmentObject(model)
+            MenuContent(updater: delegate.updater, openTown: delegate.showTown).environmentObject(model)
         }
     }
 }
 
 struct MenuContent: View {
+    let updater: SPUStandardUpdaterController?
     @EnvironmentObject private var model: AppModel
     let openTown: () -> Void
 
@@ -328,6 +332,9 @@ struct MenuContent: View {
         Divider()
         WallpaperControls()
         Divider()
+        if let updater {
+            Button(say("업데이트 확인…")) { updater.checkForUpdates(nil) }
+        }
         AppOptions()
     }
 }

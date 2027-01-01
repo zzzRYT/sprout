@@ -75,10 +75,13 @@ test('페이지가 부르는 파일이 모두 있고, 다른 곳에서 불러오
     for (const [, path] of html.matchAll(/<a\b[^>]*?href="(?!https:|\.\/)([^"]+)"/g)) assert.ok(path[0] === '#' ? html.includes(`id="${path.slice(1)}"`) : existsSync(new URL(path, dist)), path)
   }
 })
-test('처리방침대로 앱은 인터넷에 연결하지 않는다', () => {
+test('처리방침대로 앱은 새 버전을 확인할 때만 인터넷에 연결한다', () => {
   // When this fails, change privacy.html before the app goes out.
   const mac = new URL('../mac/', import.meta.url), code = [readFileSync(new URL('Package.swift', mac), 'utf8')]
   for (const file of readdirSync(new URL('Sources/', mac), { recursive: true })) if (file.endsWith('.swift')) code.push(readFileSync(new URL('Sources/' + file, mac), 'utf8'))
   assert.ok(code.length > 20)
+  const sparkle = '.package(url: "https://github.com/sparkle-project/Sparkle"'
+  assert.ok(code[0].includes(sparkle) && readFileSync(new URL('privacy.html', import.meta.url), 'utf8').includes('새 버전 확인'))
+  code[0] = code[0].replace(sparkle, '')
   assert.doesNotMatch(code.join('\n'), /URLSession|NWConnection|URLRequest|WKWebView|https?:\/\/|\.package\(url/)
 })
