@@ -17,59 +17,108 @@ final class AppModel: ObservableObject {
             .appendingPathComponent("Sprout", isDirectory: true)
     }
 
-    /// The starter cottage is free. Every further building comes from a capture.
     let mine: TownModel
     let capture: CaptureController
-    /// Separate store fed only with made-up captures, never the real screen.
+    /// Separate store fed only with made-up days, never what the user does.
     let demo: TownModel
     @Published private(set) var needsTutorial: Bool
 
     init(support: URL = AppModel.supportDirectory, capture: CaptureController? = nil) {
-        mine = TownModel(url: support.appendingPathComponent("town.json")) {
-            TownState(key: TownState.randomKey(), now: Date())
+        mine = TownModel(url: support.appendingPathComponent("village.json")) {
+            // A town from before the quarters gives its houses to the new one. Its own file is left as it was.
+            let old = OldTown(at: support.appendingPathComponent("town.json"))
+            return Village(key: old?.key ?? Village.randomKey(), old: old)
         }
         self.capture = capture ?? CaptureController(support: support)
-        let first = mine.state.buildings.first
-        needsTutorial = first == nil || (first?.isStarter == true && !UserDefaults.standard.bool(forKey: "tutorialCompleted"))
-        let defaults = UserDefaults.standard
-        wallpaperOn = defaults.object(forKey: "wallpaperOn") == nil ? first != nil : defaults.bool(forKey: "wallpaperOn")
-        demo = TownModel(url: support.appendingPathComponent("demo-town.json")) {
-            TownState.demo(now: Date())
+        let defaults = UserDefaults.standard, built = mine.status.done
+        needsTutorial = built == 0 || built == 1 && !defaults.bool(forKey: "tutorialCompleted")
+        wallpaperOn = defaults.object(forKey: "wallpaperOn") == nil ? built > 0 : defaults.bool(forKey: "wallpaperOn")
+        demo = TownModel(url: support.appendingPathComponent("demo-village.json")) {
+            let town = Village(key: Village.exampleKey)
+            for _ in 0..<4 { town.example() }
+            return town
         }
     }
 
     private lazy var activities = ActivityMonitor(town: mine)
-    @Published var tracking = UserDefaults.standard.bool(forKey: "trackTownActivity") {
-        didSet {
-            UserDefaults.standard.set(tracking, forKey: "trackTownActivity")
-            activities.enable(tracking)
-        }
+    @Published private(set) var tracking = UserDefaults.standard.bool(forKey: "trackTownActivity")
+    /// Typing, clicks and scrolling came later: whoever agreed to the first counts is asked again before these begin.
+    @Published private(set) var trackingHands = UserDefaults.standard.bool(forKey: "trackTownHands")
+
+    /// Whether the settings window is asking to count them.
+    @Published var askingConsent = false
+
+    /// Only `ActivityConsent` and the first lesson turn it on, right below the words that say what is counted.
+    func track(_ on: Bool) {
+        tracking = on
+        trackingHands = on
+        UserDefaults.standard.set(on, forKey: "trackTownActivity")
+        UserDefaults.standard.set(on, forKey: "trackTownHands")
+        activities.enable(on, hands: on)
     }
-    /// Every resident on the streets, or a crowd of at most 48.
-    @Published var showEveryone = UserDefaults.standard.bool(forKey: "showAllResidents") {
+    /// The season and weather of both towns. The town itself never changes with them.
+    @Published var scenery = Scenery(
+        season: Scenery.Season(rawValue: UserDefaults.standard.string(forKey: "townSeason") ?? "") ?? .calendar,
+        weather: Scenery.Weather(rawValue: UserDefaults.standard.string(forKey: "townWeather") ?? "") ?? .auto
+    ) {
         didSet {
-            UserDefaults.standard.set(showEveryone, forKey: "showAllResidents")
-            mine.showEveryone = showEveryone
-            demo.showEveryone = showEveryone
+            UserDefaults.standard.set(scenery.season.rawValue, forKey: "townSeason")
+            UserDefaults.standard.set(scenery.weather.rawValue, forKey: "townWeather")
+            mine.scenery = scenery
+            demo.scenery = scenery
         }
     }
 
     private lazy var wallpaper = WallpaperController { [unowned self] in town(wallpaperTown) }
+    private var large: (window: NSWindow, id: TownID)?
 
-    private func captured(_ shot: CaptureFeatures, arrivingAfter seconds: TimeInterval) -> Int {
-        guard let building = mine.capture(shot, arrivingAfter: seconds) else {
-            wallpaper.showFeedback("마을이 가득 찼어요 · 캡처는 계속할 수 있어요")
-            return 0
+    /// Opens the town in a window of its own, instead of only having it behind the icons.
+    func show(_ id: TownID) {
+        guard !needsTutorial || id == .demo else { return openTown() }
+        if large?.id != id {
+            let window = large?.window ?? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1220, height: 800),
+                                                   styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            if large == nil {
+                window.isReleasedWhenClosed = false
+                window.collectionBehavior = .fullScreenPrimary
+                window.contentMinSize = NSSize(width: 800, height: 540)
+                window.center()
+            }
+            window.title = id == .mine ? "Sprout 마을" : "Sprout 예시 마을"
+            window.contentView = TownView(town(id), memory: id.rawValue + ".large")
+            large = (window, id)
         }
-        wallpaper.showFeedback("캡처  ·  \(building.design.displayName) \(building.design.size) 착공")
+        NSApp.activate(ignoringOtherApps: true)
+        large?.window.makeKeyAndOrderFront(nil)
+    }
+    /// Brings up the window with the settings and the first lesson.
+    var openTown: () -> Void = {}
+    /// Which page of that window is open.
+    @Published var tab = Tab.mine
+    enum Tab { case mine, demo, built, capture }
+    func showBuilt() {
+        tab = .built
+        openTown()
+    }
+    func askToCount() {
+        openTown()
+        // A window opened just now cannot show a dialog until it is up.
+        DispatchQueue.main.async { self.askingConsent = true }
+    }
+
+    /// Which building the picture of each capture flies to.
+    private var sites: [Int: Int] = [:]
+
+    private func captured(_ shot: CaptureFeatures) -> Int {
+        guard let landing = mine.capture(shot) else { return 0 }
+        sites = [landing.shot: landing.id]
+        wallpaper.showFeedback(landing.now ? "캡처  ·  \(landing.name) 모습으로 짓고 있어요" : "캡처  ·  다음에 \(landing.name) 모습의 집이 들어서요")
         wallpaper.refresh()
-        return building.serial
+        return landing.shot
     }
 
     private func settled(_ serial: Int, as shot: CaptureFeatures) {
-        guard let building = mine.settle(serial: serial, as: shot) else { return }
-        wallpaper.showFeedback("내용 확인  ·  \(building.design.displayName) \(building.design.size)")
-        wallpaper.refresh()
+        if mine.settle(shot: serial, as: shot) { wallpaper.refresh() }
     }
 
     var wallpaperStatus: String {
@@ -78,30 +127,11 @@ final class AppModel: ObservableObject {
     }
 
     func beginTutorial() {
-        guard needsTutorial, mine.state.buildings.isEmpty else { return }
+        guard needsTutorial, mine.status.done == 0 else { return }
         if wallpaperTown != .mine { wallpaperTown = .mine }
         if !wallpaperOn { wallpaperOn = true }
-        do {
-            try mine.startFirstCottage()
-            wallpaper.refresh()
-            refreshStarter()
-        } catch {
-            alert("첫 집을 저장하지 못했어요. \(error.localizedDescription)")
-        }
-    }
-
-    private func refreshStarter() {
-        guard let first = mine.state.buildings.first, first.isStarter == true,
-              let start = first.start, let end = first.end else { return }
-        // Keep the lesson in sync even when every window is covered.
-        let now = mine.gameTime(at: Date())
-        for time in [start, end] where time > now {
-            let delay = time.timeIntervalSince(now) / Double(mine.effectiveSpeed.rawValue)
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.1) { [weak self] in
-                self?.mine.tick()
-                self?.wallpaper.refresh()
-            }
-        }
+        mine.gift()
+        wallpaper.refresh()
     }
 
     func finishTutorial() {
@@ -156,30 +186,28 @@ final class AppModel: ObservableObject {
                 self.wallpaper.showFeedback(text)
             }
         }
-        mine.showEveryone = showEveryone
-        demo.showEveryone = showEveryone
         for town in [mine, demo] {
+            town.scenery = scenery
             town.journalOpen = UserDefaults.standard.bool(forKey: "journalOpen")
             town.journalToggled = { UserDefaults.standard.set($0, forKey: "journalOpen") }
         }
-        activities.enable(tracking)
-        capture.didCapture = { [weak self] in self?.activities.event(.capture) }
-        capture.onCapture = { [weak self] in self?.captured($0, arrivingAfter: $1) ?? 0 }
+        mine.openHistory = { [weak self] in self?.showBuilt() }
+        activities.enable(tracking, hands: trackingHands)
+        capture.didCapture = { [weak self] in self?.mine.record([.capturing: 1]) }
+        capture.onCapture = { [weak self] in self?.captured($0) ?? 0 }
         capture.landing = { [weak self] serial, screen in
             guard let self, self.wallpaperOn, self.wallpaperTown == .mine,
-                  let building = self.mine.state.buildings.first(where: { $0.serial == serial }) else { return nil }
-            return self.wallpaper.landing(lot: building.lot, on: screen)
+                  let building = self.sites[serial] else { return nil }
+            return self.wallpaper.landing(building, on: screen)
         }
         capture.onSettle = { [weak self] in self?.settled($0, as: $1) }
         capture.notify = { [weak self] in self?.wallpaper.showFeedback($0) }
         capture.registerHotkeys()
         wallpaper.setEnabled(wallpaperOn)
-        refreshStarter()
     }
 
     func exportStill() {
         let town = town(wallpaperTown)
-        town.tick()
         do { try WallpaperController.exportStill(town) } catch {
             alert("배경화면 이미지를 설정하지 못했어요.\n\(error.localizedDescription)")
         }
@@ -201,6 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        AppModel.shared.openTown = { [weak self] in self?.showTown() }
         AppModel.shared.start()
         started = true
         showTown()
@@ -245,7 +274,7 @@ enum Main {
     @MainActor
     static func main() {
         let args = CommandLine.arguments
-        guard let i = args.firstIndex(where: { ["--screenshots", "--record", "--record-edit", "--record-growth", "--record-captures"].contains($0) }) else {
+        guard let i = args.firstIndex(where: { ["--screenshots", "--record-captures"].contains($0) }) else {
             return SproutApp.main()
         }
         // Never fall through to the real app, which would open and save the user's own town.
@@ -255,13 +284,7 @@ enum Main {
         }
         let dir = URL(fileURLWithPath: args[i + 1])
         do {
-            switch args[i] {
-            case "--record-growth": try Screenshots.growth(to: dir)
-            case "--record-captures": try Screenshots.captures(to: dir)
-            case "--record": try Screenshots.record(to: dir)
-            case "--record-edit": try Screenshots.recordEdit(to: dir)
-            default: try Screenshots.write(to: dir)
-            }
+            if args[i] == "--record-captures" { try Screenshots.captures(to: dir) } else { try Screenshots.write(to: dir) }
         } catch {
             print(error)
             exit(1)
@@ -287,14 +310,16 @@ struct MenuContent: View {
 
     var body: some View {
         Button("마을 창 열기", action: openTown)
+        Button("큰 창으로 보기") { model.show(model.wallpaperTown) }
+        if !model.needsTutorial { Button("지은 건물 보기") { model.showBuilt() } }
+        if !model.needsTutorial && !model.trackingHands {
+            Button(model.tracking ? ActivityConsent.more : "활동 감지 켜기…") { model.askToCount() }
+        }
         Text(model.wallpaperStatus)
         Divider()
         CaptureMenu(capture: model.capture)
         Divider()
         WallpaperControls()
-        if model.town(model.wallpaperTown).state.openLands.count > 1 {
-            RegionPicker(town: model.town(model.wallpaperTown))
-        }
         Divider()
         if let updater {
             Button("업데이트 확인…") { updater.checkForUpdates(nil) }
@@ -333,7 +358,15 @@ struct AppOptions: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        Toggle("인구수만큼 주민 표시", isOn: $model.showEveryone)
+        Menu("마을 모습") {
+            Picker("계절", selection: $model.scenery.season) {
+                ForEach(Scenery.Season.allCases, id: \.self) { Text($0.displayName) }
+            }
+            Picker("날씨", selection: $model.scenery.weather) {
+                ForEach(Scenery.Weather.allCases, id: \.self) { Text($0.displayName) }
+            }
+            .disabled(model.scenery.season == .off)
+        }
         Button("지금 모습을 배경화면 이미지로 설정") { model.exportStill() }
         Toggle("로그인 시 시작", isOn: $model.launchAtLogin)
         Divider()

@@ -7,7 +7,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 // Everything except generated, vendored and tooling folders, so a new folder (app/, components/) is covered by default.
 // ios/ and android/ are skipped only at the root (CNG output); modules keep their own ios/ sources.
 // mac/ is the separate Mac town app: no photo-library access, and its renderer's Map/Set .delete() would false-match.
-const SKIP_ROOT = new Set(['ios', 'android', 'build', 'dist', 'web-build', 'mac']);
+const SKIP_ROOT = new Set(['ios', 'android', 'build', 'web-build', 'mac']);
 const SELF = fileURLToPath(import.meta.url);
 const SOURCE = /\.(tsx?|jsx?|mjs|cjs|swift|mm?|h|c|cc|cpp|hpp|hh)$/;
 const FORBIDDEN =
@@ -16,7 +16,7 @@ const FORBIDDEN =
 function files(path) {
   if (statSync(path).isDirectory()) {
     return readdirSync(path)
-      .filter((name) => !name.startsWith('.') && name !== 'node_modules' && !(path === root && SKIP_ROOT.has(name)))
+      .filter((name) => !name.startsWith('.') && name !== 'node_modules' && name !== 'dist' && !(path === root && SKIP_ROOT.has(name)))
       .flatMap((name) => files(join(path, name)));
   }
   return SOURCE.test(path) && path !== SELF ? [path] : [];

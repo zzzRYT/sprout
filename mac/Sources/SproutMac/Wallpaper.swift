@@ -18,9 +18,9 @@ final class WallpaperController {
         for window in windows { (window.contentView as? TownView)?.renderFrame() }
     }
 
-    /// Where on `screen` the materials for the building on `lot` land, when the town is showing there.
-    func landing(lot: Int, on screen: NSScreen) -> CGPoint? {
-        (windows.first { $0.screen == screen }?.contentView as? TownView)?.landing(lot: lot)
+    /// Where on `screen` something for a building lands, when that is showing there.
+    func landing(_ building: Int, on screen: NSScreen) -> CGPoint? {
+        (windows.first { $0.screen == screen }?.contentView as? TownView)?.landing(building)
     }
 
     // Show each receipt even on a static, low-power desktop. It never
@@ -69,7 +69,7 @@ final class WallpaperController {
         window.level = NSWindow.Level(rawValue: Int(level))
         window.ignoresMouseEvents = !editing
         window.acceptsMouseMovedEvents = editing
-        (window.contentView as? TownView)?.setEditing(editing, exit: exitEdit ?? {})
+        (window.contentView as? TownView)?.setEditing(exitEdit)
     }
 
     init(town: @escaping @MainActor () -> TownModel) {
@@ -95,7 +95,7 @@ final class WallpaperController {
             window.isReleasedWhenClosed = false
             window.hasShadow = false
             window.backgroundColor = .black
-            window.contentView = TownView(desktop: true, town: town)
+            window.contentView = TownView(town(), place: .desktop, memory: "desktop")
             window.setFrame(screen.frame, display: false)
             configure(window)
             window.orderFrontRegardless()
@@ -141,7 +141,7 @@ final class WallpaperController {
         for (i, screen) in NSScreen.screens.enumerated() {
             // macOS caches the desktop picture by URL, so the replacement needs a new file name to show up.
             let url = dir.appendingPathComponent("town-\(i)-\(stamp).png")
-            try writePNG(town.state, everyone: town.showEveryone, resting: town.resting,
+            try writePNG(town.village, camera: TownScreen(town: town, memory: "desktop").camera, resting: town.resting, scenery: town.scenery,
                          width: Int(screen.frame.width * screen.backingScaleFactor),
                          height: Int(screen.frame.height * screen.backingScaleFactor), to: url)
             try NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
@@ -160,13 +160,13 @@ final class WallpaperController {
         }
     }
 
-    static func writePNG(_ state: TownState, everyone: Bool = false, resting: Bool = false,
+    static func writePNG(_ town: Village, camera: Camera = Camera(), resting: Bool = false, scenery: Scenery = Scenery(season: .off),
                          width pw: Int, height ph: Int, to url: URL) throws {
-        let fit = PixelEngine.fit(state, physicalWidth: pw, physicalHeight: ph)
+        let fit = town.fit(camera, width: pw, height: ph)
         let now = Date()
-        let frame = PixelEngine().frame(state, at: state.gameTime(at: now), width: fit.width, height: fit.height, dusk: PixelEngine.isDusk(now), reduceMotion: true,
-                                        everyone: everyone, resting: resting)
-        guard let small = TownView.cgImage(frame),
+        let frame = town.picture().frame(camera, width: fit.width, height: fit.height, at: now, dusk: TownPicture.isDusk(now), reduceMotion: true,
+                                         resting: resting, climate: scenery.climate(at: now, over: town))
+        guard let small = TownView.cgImage(frame.image),
               let ctx = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
         else { throw CocoaError(.fileWriteUnknown) }

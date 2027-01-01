@@ -1,215 +1,59 @@
 import AppKit
-import ImageIO
 import SproutTown
-import UniformTypeIdentifiers
 
-/// `Sprout --screenshots <dir>`: draws the wallpaper frame offscreen with the app's own renderer, so no
-/// Screen Recording permission is needed. Uses a throwaway store, never the real town.
+/// `Sprout --screenshots <dir>`: made-up towns in throwaway stores, drawn offscreen by the app's own views. No activity is
+/// counted and neither the screen nor the real town is read.
 @MainActor
 enum Screenshots {
     static func write(to dir: URL) throws {
-        _ = NSApplication.shared
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let model = AppModel(support: FileManager.default.temporaryDirectory.appendingPathComponent("sprout-\(UUID())"))
-
-        let screen = NSScreen.main.map { (Int($0.frame.width * $0.backingScaleFactor), Int($0.frame.height * $0.backingScaleFactor)) }
-        try WallpaperController.writePNG(model.demo.state, width: screen?.0 ?? 3024, height: screen?.1 ?? 1964,
-                                         to: dir.appendingPathComponent("wallpaper.png"))
-    }
-
-    /// The same offscreen renderer as the wallpaper, with a synthetic clock and made-up captures.
-    static func record(to dir: URL) throws {
-        let engine = PixelEngine()
-        let width = PixelEngine.width, height = PixelEngine.height
-        let t0 = Date()
-        func clip(_ name: String, frames: Int, draw: (Double) -> PixelImage) throws {
-            let out = dir.appendingPathComponent(name)
-            try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-            for i in 0..<frames {
-                let frame = draw(Double(i) / 20)
-                let url = out.appendingPathComponent(String(format: "f%04d.png", i))
-                guard let image = TownView.cgImage(frame),
-                      let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)
-                else { throw CocoaError(.fileWriteUnknown) }
-                CGImageDestinationAddImage(dest, image, nil)
-                guard CGImageDestinationFinalize(dest) else { throw CocoaError(.fileWriteUnknown) }
-            }
-        }
-
-        try clip("photo-square-30x", frames: 250) { seconds in
-            engine.constructionPreview(seconds: seconds, width: width, height: height)
-        }
-        let clips: [(String, [CaptureFeatures], Bool, Bool)] = [
-            ("one-capture-day", [TownState.demoShots[7]], false, false),
-            ("bulk10-day", TownState.demoShots, false, false),
-            ("bulk10-dusk", TownState.demoShots, true, false),
-            ("bulk10-timelapse30x", TownState.demoShots, false, true),
-            ("idle-dusk", [], true, false),
-        ]
-        for (name, shots, dusk, fast) in clips {
-            var town = TownState.demo(now: t0.addingTimeInterval(-86400))
-            let captured = t0.addingTimeInterval(0.5), before = town.buildings.count
-            let deliveries = shots.map { town.capture($0, at: captured, arrivingAfter: SuckEffect.direct.duration, timedBy: engine) }
-            let start = town.buildings.dropFirst(before).first?.start ?? captured
-            let speed = 30.0
-            try clip(name, frames: fast ? 280 : 240) { seconds in
-                // Leave delivery in real time. The renderer keeps walking, pop and particle
-                // durations in wall seconds while time between building stages contracts.
-                let wall = t0.addingTimeInterval(seconds)
-                let t = fast ? wall.addingTimeInterval(max(0, wall.timeIntervalSince(start)) * (speed - 1)) : wall
-                var state = town
-                state.advance(to: t)
-                return engine.frame(state, deliveries: deliveries, at: wall, width: width, height: height, dusk: dusk, reduceMotion: false,
-                                    replay: fast ? (start, speed) : nil)
-            }
-        }
-    }
-
-    /// A short, scripted edit of a throwaway town, drawn offscreen. Use the
-    /// same view, hit testing, confirmation controls and saved-state path.
-    static func recordEdit(to dir: URL) throws {
-        _ = NSApplication.shared
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let store = FileManager.default.temporaryDirectory.appendingPathComponent("sprout-\(UUID())")
-        defer { try? FileManager.default.removeItem(at: store) }
-        let start = Calendar.current.startOfDay(for: Date()).addingTimeInterval(12 * 3600)
-        var now = start
-        let url = store.appendingPathComponent("town.json")
-        let model = TownModel(url: url) {
-            var town = TownState(key: TownState.demoKey, now: start - 86400)
-            town.capture(TownState.demoShots, at: start - 86400)
-            town.advance(to: start)
-            return town
-        }
-        let view = TownView(recordingClock: { now }, town: { model })
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1024, height: 640), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.contentView = view
-        window.layoutIfNeeded()
-        view.renderFrame()
-
-        // Choose an exposed facade from the depth buffer, independent of
-        // screen scale and the order in which the demo buildings arrived.
-        var points: [Int: [CGPoint]] = [:]
-        for y in stride(from: 60, through: 360, by: 8) {
-            for x in stride(from: 130, through: 900, by: 8) {
-                let point = CGPoint(x: x, y: y)
-                if let hit = view.building(at: point) { points[hit.serial, default: []].append(point) }
-            }
-        }
-        guard let facade = points.values.max(by: { $0.count < $1.count }) else { throw CocoaError(.fileReadCorruptFile) }
-        let original = model.state
-        let target = facade[facade.count / 2]
-        var pointer = CGPoint(x: 514, y: 416)
-        var confirm = pointer
-        for i in 0..<144 {
-            now = start + Double(i) / 20
-            if i == 10 { view.setEditing(true) { [weak view] in view?.setEditing(false, exit: {}) } }
-            if (12...34).contains(i) {
-                let u = CGFloat(i - 12) / 22
-                pointer = CGPoint(x: 514 + u * (target.x - 514), y: 416 + u * (target.y - 416))
-                view.point(at: pointer)
-            }
-            if i == 49 { view.point(at: target, click: true) }
-            if i == 53, let bar = view.editor,
-               let button = bar.arrangedSubviews.compactMap({ $0 as? NSButton }).first(where: { $0.title == "철거" }) {
-                confirm = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: view)
-            }
-            if (54...72).contains(i) {
-                let u = CGFloat(i - 54) / 18
-                pointer = CGPoint(x: target.x + u * (confirm.x - target.x), y: target.y + u * (confirm.y - target.y))
-                view.point(at: pointer)
-            }
-            if i == 80 {
-                let button = view.editor?.arrangedSubviews.compactMap { $0 as? NSButton }.first { $0.title == "철거" }
-                button?.performClick(nil)
-            }
-            if i == 121 {
-                let finish = view.editor?.arrangedSubviews.compactMap { $0 as? NSButton }.first { $0.title == "편집 종료" }
-                finish?.performClick(nil)
-            }
-            view.renderFrame()
-            window.layoutIfNeeded()
-            window.displayIfNeeded()
-            CATransaction.flush()
-            guard let pixels = view.bitmapImageRepForCachingDisplay(in: view.bounds),
-                  let context = NSGraphicsContext(bitmapImageRep: pixels) else { throw CocoaError(.fileWriteUnknown) }
-            view.cacheDisplay(in: view.bounds, to: pixels)
-            if (10..<84).contains(i) {
-                NSGraphicsContext.saveGraphicsState()
-                NSGraphicsContext.current = context
-                let cursor = NSCursor.arrow
-                cursor.image.draw(at: CGPoint(x: pointer.x - cursor.hotSpot.x,
-                                              y: pointer.y - cursor.image.size.height + cursor.hotSpot.y),
-                                  from: .zero, operation: .sourceOver, fraction: 1)
-                NSGraphicsContext.restoreGraphicsState()
-            }
-            guard let png = pixels.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
-            try png.write(to: dir.appendingPathComponent(String(format: "f%04d.png", i)))
-        }
-
-        // Show the same lot after the next made-up capture. No real
-        // screen or desktop changes are involved in this recording.
-        guard var restored = TownState.load(from: url) else { throw CocoaError(.fileReadCorruptFile) }
-        let engine = PixelEngine()
-        func still(_ town: TownState, _ name: String) throws {
-            let picture = engine.frame(town, at: town.clock, width: 512, height: 320, dusk: false, reduceMotion: true)
-            guard let image = TownView.cgImage(picture),
-                  let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
-                throw CocoaError(.fileWriteUnknown)
-            }
-            try png.write(to: dir.appendingPathComponent(name + ".png"))
-        }
-        restored.advance(to: now)
-        try still(original, "original")
-        try still(restored, "rubble")
-        restored.capture(Array(TownState.demoShots.prefix(1)), at: now + 1)
-        restored.advance(to: now + 90)
-        try still(restored, "rebuilt")
-    }
-
-    /// The lanes with their journal, drawn offscreen by the wallpaper's own view. Made-up towns in throwaway stores:
-    /// no activity is monitored and no screen, clipboard or folder is read.
-    static func growth(to dir: URL) throws {
         _ = NSApplication.shared
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let store = FileManager.default.temporaryDirectory.appendingPathComponent("sprout-\(UUID())")
         defer { try? FileManager.default.removeItem(at: store) }
         let noon = Calendar.current.startOfDay(for: Date()).addingTimeInterval(12 * 3600)
 
-        /// `houses` cottages with a shop after every fourth, all finished, and `newcomers` residents who moved in today.
-        func town(_ buildings: Int, newcomers: Int, hours: Double) -> TownState {
-            var town = TownState(key: TownState.demoKey, now: noon - 40 * 86400)
-            let trades: [ContentCategory] = [.document, .code, .table, .chat]
-            town.capture((0..<buildings).map { n in
-                let look = TownState.demoShots[n % 10]
-                return CaptureFeatures(colors: look.colors, x: look.x, y: look.y, area: [0.05, 0.2, 0.6][n % 3],
-                                       shares: [n % 5 == 4 ? trades[n / 5 % 4] : .other: 1])
-            }, at: town.clock)
-            town.tick(at: noon - 60)
-            town.record(.arrivals(newcomers), at: noon - 60)
-            town.record(.work(hours * 3600), at: noon - 60)
-            town.record(.rest(25 * 60), at: noon - 60)
-            for _ in 0..<12 { town.record(.capture, at: noon - 60) }
-            for _ in 0..<48 { town.record(.material, at: noon - 60) }
-            for _ in 0..<86 { town.record(.switched, at: noon - 60) }
-            town.tick(at: noon)
-            return town
+        func town(days: Int) -> TownModel {
+            TownModel(url: store.appendingPathComponent("\(UUID()).json")) {
+                let town = Village(key: Village.exampleKey)
+                town.gift()
+                for _ in 0..<days { town.example() }
+                // This morning, so that the journal has something to say.
+                if days > 0 { _ = town.record([.working: 9000, .typing: 1900, .clicking: 1080, .scrolling: 840, .switching: 41, .copying: 19, .pasting: 17, .capturing: 3], at: noon) }
+                return town
+            }
         }
 
-        func shoot(_ name: String, _ state: TownState, open: Bool = false, dusk: Bool = false, editing: Bool = false,
-                   everyone: Bool = false, resting: Bool = false, size: CGSize = CGSize(width: 1512, height: 982)) throws {
-            let model = TownModel(url: store.appendingPathComponent(name + ".json")) { state }
+        func shoot(_ name: String, _ model: TownModel, open: Bool = false, dusk: Bool = false, choosing: Bool = false, shelf: String? = nil, putting: Bool = false, scenery: Scenery = Scenery(season: .off),
+                   camera: Camera = Camera(), place: TownView.Place = .desktop, size: CGSize = CGSize(width: 1512, height: 982)) throws {
             model.journalOpen = open
-            model.showEveryone = everyone
-            model.resting = resting
+            model.scenery = scenery
             model.tracked = true
+            model.tracksHands = true
+            model.openHistory = {}
             let now = dusk ? noon + 8 * 3600 : noon
-            let view = TownView(desktop: true, recordingClock: { now }, town: { model })
+            let view = TownView(model, place: place, recordingClock: { now })
+            view.screen.look { $0 = camera }
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
             window.contentView = view
-            if editing { view.setEditing(true) {} }
+            if choosing {
+                view.setEditing {}
+                // Something large near the middle of the picture.
+                let middle = CGPoint(x: size.width / 2, y: size.height / 2)
+                window.layoutIfNeeded()
+                let hits = stride(from: 0.0, to: 260, by: 20).lazy.compactMap { view.building(at: CGPoint(x: middle.x - $0, y: middle.y + $0 / 2)) }
+                view.screen.select(hits.first { !$0.fixed }?.id)
+            }
+            if let shelf {
+                view.setEditing {}
+                view.screen.shop(true, shelf: shelf)
+            }
+            if putting, let ware = model.village.shop().last(where: \.stored) {
+                view.setEditing {}
+                view.screen.place(ware)
+            }
             window.layoutIfNeeded()
+            // SwiftUI lays its panels out on the next turn of the run loop.
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
             view.renderFrame()
             window.displayIfNeeded()
             CATransaction.flush()
@@ -219,16 +63,31 @@ enum Screenshots {
             try png.write(to: dir.appendingPathComponent(name + ".png"))
         }
 
-        for count in [1, 6, 14, 40] { try shoot("town-\(count)", town(count, newcomers: 0, hours: 1), open: count == 6) }
-        for hours in [0, 4, 8] { try shoot("hours-\(hours)", town(100, newcomers: 0, hours: Double(hours))) }
-        let grown = town(100, newcomers: 70, hours: 5)
-        try shoot("landmarks-open", grown, open: true)
-        try shoot("landmarks-folded-warning", grown)
-        try shoot("landmarks-dusk", grown, dusk: true)
-        try shoot("resting", grown, resting: true)
-        try shoot("everyone", grown, everyone: true)
-        try shoot("editing", grown, open: true, editing: true, size: CGSize(width: 1280, height: 800))
-        try shoot("window", grown, size: CGSize(width: 940, height: 595))
-        try shoot("wide", grown, size: CGSize(width: 1920, height: 720))
+        for days in [0, 1, 3, 30, 100] { try shoot("day-\(days)", town(days: days), open: days == 1) }
+        let grown = town(days: 10)
+        for turn in 0..<4 { try shoot("turn-\(turn)", grown, camera: Camera(turn: turn)) }
+        try shoot("near", grown, camera: Camera(near: 4))
+        try shoot("dusk", grown, dusk: true)
+        for (season, weather) in [(Scenery.Season.spring, Scenery.Weather.clear), (.summer, .rain), (.autumn, .clear), (.winter, .snow)] {
+            try shoot("season-\(season.rawValue)", grown, scenery: Scenery(season: season, weather: weather))
+            try shoot("season-\(season.rawValue)-dusk", grown, dusk: true, scenery: Scenery(season: season, weather: weather))
+        }
+        try shoot("editing", grown, choosing: true, camera: Camera(near: 2))
+        try shoot("shop", grown, shelf: "이야기")
+        try shoot("shop-europe", grown, shelf: "유럽")
+        try shoot("window-shop", grown, shelf: "동아시아", place: .window, size: CGSize(width: 668, height: 431))
+        _ = grown.collect(nil)
+        let bought = TownView(grown, place: .window).screen
+        for ware in grown.village.shop().prefix(3) { bought.buy(ware) }
+        try shoot("shop-store", grown, shelf: TownScreen.store)
+        try shoot("placing", grown, putting: true, camera: Camera(x: -40, y: 40, near: 1))
+        for (ware, x) in zip(grown.village.shop().prefix(3), [-90.0, -40, 10]) {
+            bought.place(ware)
+            bought.aim(x: x, y: 50)
+            bought.put()
+        }
+        try shoot("bought", grown, camera: Camera(x: -40, y: 50, near: 1))
+        try shoot("window", grown, open: true, place: .window, size: CGSize(width: 1220, height: 800))
+        try shoot("window-editing", grown, choosing: true, place: .window, size: CGSize(width: 1220, height: 800))
     }
 }

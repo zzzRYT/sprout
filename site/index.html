@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sprout – 일하는 사이, 마을이 자라요</title>
+<meta name="description" content="평소처럼 Mac을 쓰면 배경화면 속 픽셀 마을이 저절로 자라요. 적을 것도, 할 일도, 알림도 없어요. 무엇을 했는지는 남기지 않고 시간과 횟수만 세요.">
+<meta property="og:title" content="Sprout – 일하는 사이, 마을이 자라요">
+<meta property="og:description" content="평소처럼 Mac을 쓰면 배경화면 속 픽셀 마을이 저절로 자라요.">
+<meta property="og:image" content="https://sprout.jinjinstar.com/card.png">
+<meta property="og:url" content="https://sprout.jinjinstar.com/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#eef0dc">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script>document.documentElement.className = 'js' // before the first paint, or every act shows at once</script>
+
+<div id="story">
+  <div id="stage" data-act="hero">
+    <img id="poster" src="day.png" alt="">
+    <canvas id="town" role="img" aria-label="Sprout 마을"></canvas>
+    <div class="mist"></div><div class="mist night"></div>
+    <div id="screen" aria-hidden="true"><div><b>Sprout</b><span>파일</span><span>편집</span><span>보기</span><i></i><span id="clock"></span></div></div>
+    <div id="signs" aria-hidden="true"></div>
+
+    <header>
+      <a class="logo" href="./"><img src="icon.svg" alt="" width="26" height="26">Sprout</a>
+      <nav><a href="#private">개인정보</a><a href="#get">받기</a><button id="play" type="button">자동 재생</button></nav>
+    </header>
+
+    <main id="acts">
+      <section data-act="hero" class="on">
+        <h1>일하는 사이,<br>마을이 자라요</h1>
+        <p>평소처럼 Mac을 쓰기만 하세요. 치고, 누르고, 복사하던 하루가 배경화면 속 작은 마을이 돼요.</p>
+        <p class="buttons"><a class="button" data-get hidden>macOS용 내려받기</a> <button class="button" id="enter" type="button">마을에 들어가기</button></p>
+      </section>
+      <section data-act="field">
+        <h2>처음엔 빈 들판이에요</h2>
+        <p>벚나무 한 그루가 선 광장이 전부예요. 첫 집은 선물로 지어 드려요.</p>
+      </section>
+      <section data-act="habits">
+        <h2>늘 하던 대로 쓰면</h2>
+        <p>아홉 가지 행동이 섞여 건물이 차곡차곡 올라가요. 적을 것도, 할 일도, 알림도 없어요.</p>
+      </section>
+      <section data-act="why">
+        <h2>집마다 이유가 있어요</h2>
+        <p>많이 한 일이 다음에 지을 건물을 정해요. 무엇이 얼마나 쌓여서 들어섰는지 언제든 볼 수 있어요.</p>
+      </section>
+      <section data-act="month">
+        <h2>한 달이면, 이만큼</h2>
+        <p>큰 나무와 호수, 장터와 공장이 사이사이에 들어서요. 땅이 모자라면 마을이 더 넓어져요.</p>
+      </section>
+      <section data-act="seasons">
+        <h2>계절도 지나가요</h2>
+        <p>비가 오면 주민이 우산을 펴고, 눈이 오면 지붕이 하얘져요.</p>
+        <p id="seasons"><span>봄</span><span>여름</span><span>가을</span><span>겨울</span></p>
+      </section>
+      <section data-act="rest">
+        <h2>쉬면, 마을도 쉬어요</h2>
+        <p>자리를 비우면 사람들이 하나둘 집에 들어가고 창의 불이 꺼져요. 돌아오면 불부터 켜지고요. 며칠 비워도 마을은 그대로 기다려요.</p>
+      </section>
+    </main>
+
+    <div id="paper"><div id="journal"><div><ul></ul></div></div><p id="count"></p></div>
+  </div>
+</div>
+
+<section id="private">
+  <div>
+    <h2>얼마나 했는지만 세요.<br>무엇을 했는지는 남기지 않아요.</h2>
+    <p>활동 감지는 꺼진 채로 시작해요. 무엇을 세는지 먼저 보여 드리고, 켜겠다고 하신 뒤에만 세요. 마을은 내 Mac에만 저장되고, 인터넷은 새 버전을 확인할 때만 써요.</p>
+    <p><a href="privacy.html">개인정보 처리방침</a></p>
+  </div>
+  <div class="lists">
+    <div><h3>세는 것</h3><ul><li>컴퓨터를 쓴 시간</li><li>타자, 클릭, 스크롤을 한 시간</li><li>앱을 오간 횟수</li><li>복사, 붙여넣기, 캡처 횟수</li><li>쉬었다 돌아온 횟수</li></ul></div>
+    <div><h3>남기지 않는 것</h3><ul class="not"><li>누른 키와 쓴 글</li><li>복사한 내용</li><li>앱과 파일 이름</li><li>창 제목과 웹 주소</li><li>위치</li></ul></div>
+  </div>
+</section>
+
+<section class="feature">
+  <img src="editing.png" width="2440" height="1600" loading="lazy" alt="Sprout 마을 창. 굴뚝집을 골라 네 가지 다른 모습 중 하나로 바꾸는 편집 판이 열려 있다">
+  <div>
+    <h2>마음에 안 들면 바꾸면 돼요</h2>
+    <p>건물을 끌어 옮기고, 돌리고, 다른 모습으로 바꿔 보세요. 서른 번까지 되돌릴 수 있어요. 마을은 네 방향으로 돌려 보고, 가까이 들여다볼 수 있어요.</p>
+  </div>
+</section>
+
+<section class="feature flip">
+  <img src="capture.png" width="1024" height="640" loading="lazy" alt="캡처한 문서 화면이 픽셀로 흩어지며 공사 중인 집으로 빨려 들어가는 모습">
+  <div>
+    <h2>캡처하면, 그 화면을 닮은 집이 생겨요</h2>
+    <p>영역, 창, 전체 화면을 찍고 화살표와 모자이크를 넣는 캡처 도구가 들어 있어요. 화면 속 글자도 읽어 줘요. 캡처에서 두드러진 색은 새 집의 벽과 지붕이 돼요.</p>
+  </div>
+</section>
+
+<section id="questions">
+  <h2>궁금한 점</h2>
+  <details><summary>컴퓨터가 느려지지 않나요?</summary><p>평소에는 1초에 20장만 그리고, 다른 창에 완전히 가려지면 멈춰요. 저전력 모드에서는 더 천천히 그리고, 느린 컴퓨터에서는 그리는 속도를 스스로 낮춰요.</p></details>
+  <details><summary>며칠 안 켜면 마을이 줄어드나요?</summary><p>아니요. 벌도, 연속 기록도 없어요. 마지막에 본 모습 그대로 기다리고 있어요.</p></details>
+  <details><summary>어떤 권한이 필요한가요?</summary><p>마을을 키우는 데는 macOS 권한이 필요 없어요. 캡처 도구를 쓸 때만 화면 기록 권한을 받아요.</p></details>
+  <details><summary>Windows나 Linux에서도 되나요?</summary><p>브라우저에서 여는 마을이 따로 있어요. 함께한 시간과 휴식으로 자라고, 만드는 방법은 <a href="https://github.com/zzzRYT/sprout/tree/main/web">GitHub</a>에 있어요.</p></details>
+</section>
+
+<section id="get">
+  <img src="night.png" alt="해 질 녘, 창마다 불이 켜진 Sprout 마을" loading="lazy">
+  <div>
+    <h2>내일은 또 어떤<br>마을이 될까요?</h2>
+    <p id="status" aria-live="polite">최신 버전을 확인하고 있어요.</p>
+    <p class="buttons"><a class="button" data-get hidden>macOS용 내려받기</a> <a class="button plain" href="https://github.com/zzzRYT/sprout">GitHub에서 보기</a></p>
+    <noscript><p>내려받을 수 있는지 확인하려면 JavaScript를 켜 주세요. <a href="https://github.com/zzzRYT/sprout/releases">GitHub 릴리스</a>에서도 볼 수 있어요.</p></noscript>
+    <details id="release" hidden><summary>이번 버전에서 바뀐 점</summary><p id="notes"></p></details>
+  </div>
+</section>
+
+<footer>
+  <p>이 페이지의 마을은 앱과 같은 규칙과 그림으로, 하루 다섯 시간 반쯤 컴퓨터를 쓴 한 달을 지어낸 예시예요.</p>
+  <p><a href="privacy.html">개인정보 처리방침</a><a href="https://github.com/zzzRYT/sprout">소스 코드</a><a href="https://github.com/zzzRYT/sprout/issues">문의</a></p>
+</footer>
+<script type="module" src="page.js"></script>
+</html>
