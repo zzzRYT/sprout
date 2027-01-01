@@ -392,12 +392,12 @@ test('whatever is written for somebody to read is there in every language', () =
     assert.equal(others.length, 3, key);
     for (const text of others) assert.ok(text && !KOREAN.test(text) && values(text) === values(key), `${key}: ${text}`);
   }
-  // Nothing Korean is written past `say`, but for the names the shelves go by and what only the makers of pictures use.
-  const swift = '../mac/Sources/', files = readdirSync(new URL(swift, import.meta.url), { recursive: true }).filter(name => /\.swift$/.test(name) && !/(CaptureRecording|Screenshots|TextShape)\.swift$/.test(name)).map(name => swift + name);
+  // Nothing Korean is written past `say`, but for the names of the languages and the shelves and what only the makers of pictures use.
+  const swift = '../mac/Sources/', files = readdirSync(new URL(swift, import.meta.url), { recursive: true }).filter(name => /\.swift$/.test(name) && !/(CaptureRecording|Screenshots|TextShape|Words)\.swift$/.test(name)).map(name => swift + name);
   let said = 0;
   for (const path of [...files, 'page.js', 'worker.js']) for (const line of source(path).split('\n')) {
     if (/^\s*(\/\/|\/?\*)|static let store|var shelf|const KEPT|\(\.\w+, #"|\(nil, #"/.test(line)) continue;
-    for (const [whole, before, , text] of line.replace(/ \/\/ .*/, '').matchAll(/(say\()?(["'`])((?:\\.|(?!\2).)*)\2/g)) if (KOREAN.test(text) && path !== swift + 'SproutTown/Words.swift') { assert.ok(before && Words.TABLE.has(text), `${path}: ${whole}`); said++; }
+    for (const [whole, before, , text] of line.replace(/ \/\/ .*/, '').matchAll(/(say\()?(["'`])((?:\\.|(?!\2).)*)\2/g)) if (KOREAN.test(text)) { assert.ok(before && Words.TABLE.has(text), `${path}: ${whole}`); said++; }
   }
   for (const [, text, name] of source('page.html').replace(/<select id="language">.*<\/select>/, '').matchAll(/>([^<]+)|(?:title|aria-label)="([^"]+)"/g)) if (KOREAN.test(text ?? name)) { assert.ok(Words.TABLE.has((text ?? name).trim()), text ?? name); said++; }
   assert.ok(said > 250, String(said));
