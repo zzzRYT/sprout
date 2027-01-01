@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const P = root.PixelGen, W = root.Weather, { C, ihash, quarter, unturn } = P;
-  const TALL = 124, SIDE = 26, SHADOW = 125, POP = .35, DUST = .6, PART = 6144;
+  const SIDE = 26, POP = .35, DUST = .6, PART = 6144;
   const clamp = v => v < 0 ? 0 : v > 1 ? 1 : v, same = () => Uint8Array.from({ length: P.RGB.length }, (_, i) => i);
   // Young crops, and what they are when ripe; the water that glitters.
   const RIPE = same(), CROP = new Uint8Array(P.RGB.length), WATER = new Uint8Array(P.RGB.length);
@@ -91,8 +91,9 @@
     const middle = (p, { w, h, cam }) => { const [a, b] = quarter(cam.x, cam.y, p.q); return [Math.round(w / 2 - 2 * (a - b)), Math.round(h / 2 - a - b) + 14]; };
     // What a patch of ground can cover with everything standing on it, counted from the origin and as part of the picture.
     function cover(p, [x, y, w, d]) {
+      const [tall, shadow] = Math.max(w, d) > 45 ? [280, 270] : [124, 125]; // only the shop's largest stand taller
       const c = [[0, 0], [w, 0], [0, d], [w, d]].map(([a, b]) => quarter(x + a, y + b, p.q)), X = c.map(([a, b]) => 2 * (a - b)), Y = c.map(([a, b]) => a + b);
-      return [Math.floor(Math.min(...X)) - SIDE, Math.floor(Math.min(...Y)) - TALL, Math.ceil(Math.max(...X)) + SHADOW, Math.ceil(Math.max(...Y)) + 12];
+      return [Math.floor(Math.min(...X)) - SIDE, Math.floor(Math.min(...Y)) - tall, Math.ceil(Math.max(...X)) + shadow, Math.ceil(Math.max(...Y)) + 12];
     }
     const shown = (p, r) => [Math.max(0, r[0] + p.sc.ox), Math.max(0, r[1] + p.sc.oy), Math.min(p.sc.w, r[2] + p.sc.ox), Math.min(p.sc.h, r[3] + p.sc.oy)], reach = (p, patch) => shown(p, cover(p, patch));
     const empty = r => r[0] >= r[2] || r[1] >= r[3];
@@ -407,7 +408,7 @@
     const it = root.Quarters.make(d), pieces = P.backs(it.pieces).map(p => P.turn(p, q)), b = [1e9, 1e9, -1e9, -1e9], stands = it.sprites.map(s => stand(s, q)), { lawn } = root.Places.ground;
     for (const p of pieces) { const [x0, y0, x1, y1] = P.projectBox(P.pieceBBox(p), 0, 0); b[0] = Math.min(b[0], x0); b[1] = Math.min(b[1], y0); b[2] = Math.max(b[2], x1); b[3] = Math.max(b[3], y1); }
     // A tree has hardly any solids: its crown is a picture.
-    for (const s of stands) if (s.frames) { const x = 2 * (s.x - s.y), y = s.x + s.y - s.z; b[0] = Math.min(b[0], x - s.ax); b[1] = Math.min(b[1], y - s.ay); b[2] = Math.max(b[2], x + s.ax); }
+    for (const s of stands) if (s.frames || s.rows) { const x = 2 * (s.x - s.y), y = s.x + s.y - s.z, a = s.ax || 0; b[0] = Math.min(b[0], x - a); b[1] = Math.min(b[1], y - (s.rows ? s.rows.length : s.ay)); b[2] = Math.max(b[2], x + (s.rows ? s.rows[0].length - a : a)); b[3] = Math.max(b[3], y); }
     for (const s of stands) if (s.type === 'tree') { const x = 2 * (s.x - s.y), y = s.x + s.y, [wide, tall] = s.reach || [34, 76]; b[0] = Math.min(b[0], x - wide); b[1] = Math.min(b[1], y - tall); b[2] = Math.max(b[2], x + wide); b[3] = Math.max(b[3], y + 6); }
     const sc = new P.Scene(Math.ceil(b[2] - b[0]) + 16, Math.ceil(b[3] - b[1]) + 14, 0, 0); sc.ox = Math.round(8 - b[0]); sc.oy = Math.round(8 - b[1]); sc.turn = q; sc.weather = {};
     sc.ground = (x, y, px, py) => { const c = it.ground ? it.ground(x, y, px - sc.ox, py - sc.oy) : -1; return c < 0 ? lawn(x, y) : c; };
@@ -415,5 +416,5 @@
     sc.sprites.sort(byDepth); shadows(sc, it.shades.map(s => cast(s, q)), [0, 0, sc.w, sc.h]); return { w: sc.w, h: sc.h, pixels: P.post(sc, P.render(sc)) };
   }
 
-  root.Sprout = { View, fit, sample, open: root.Village.open, palette: () => P.RGB };
+  root.Sprout = { View, fit, sample, open: root.Village.open, shelves: root.Village.SHELVES, palette: () => P.RGB };
 })(this);

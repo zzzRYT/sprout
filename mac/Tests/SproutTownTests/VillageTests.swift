@@ -324,7 +324,9 @@ final class EditingTests: XCTestCase {
 
         view.screen.shop(true)
         let wares = model.village.shop(), first = wares[0]
-        XCTAssertEqual([wares.count, view.screen.pictures.count], [8, 8])
+        XCTAssertEqual([wares.count, view.screen.pictures.count], [59, 9])
+        view.screen.shop(true, shelf: wares[58].shelf)
+        XCTAssertNotNil(view.screen.pictures[wares[58].form])
         XCTAssertEqual(first.short, 0)
         view.screen.buy(first)
         XCTAssertFalse(view.screen.shopping)

@@ -45,7 +45,7 @@ struct EditPanel: View {
 
     private var hint: String {
         if let message = screen.message { return message }
-        if screen.shopping { return "중세 사람들이 이야기로만 전하던 곳들이에요. 한 마을에 한 채씩 세울 수 있어요." }
+        if screen.shopping { return "옛이야기와 세계 문화유산에서 본뜬 곳들이에요. 한 마을에 한 채씩 세울 수 있어요." }
         guard let chosen = screen.selected else { return "바꿀 건물을 고르세요. 다른 곳을 끌면 마을을 둘러볼 수 있어요." }
         if chosen.fixed { return "\(chosen.name)은 마을의 한가운데라 그대로 있어요." }
         return (chosen.sort.isEmpty ? "" : chosen.sort + " · ") + chosen.name + " · " + chosen.story + "\n끌어서 옮기거나 \(screen.offers.isEmpty ? "돌려" : "다른 모습을 골라") 보세요."
@@ -84,15 +84,27 @@ struct EditPanel: View {
                 }
             }
             if screen.shopping {
+                let all = town.village.shop()
+                HStack(spacing: 6) {
+                    ForEach(all.map(\.shelf).reduce(into: [String]()) { if $0.last != $1 { $0.append($1) } }, id: \.self) { shelf in
+                        let on = shelf == screen.shelf
+                        Button { screen.shop(true, shelf: shelf) } label: {
+                            Text(shelf).foregroundColor(on ? night : .white).padding(.horizontal, 8).padding(.vertical, 3)
+                                .background(on ? gold : Color.white.opacity(0.2), in: RoundedRectangle(cornerRadius: 5))
+                        }
+                        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
                 ScrollView {
-                    let wares = town.village.shop()
+                    let wares = all.filter { $0.shelf == screen.shelf }
                     Grid(horizontalSpacing: 8, verticalSpacing: 8) {
                         ForEach(Array(stride(from: 0, to: wares.count, by: 4)), id: \.self) { row in
                             GridRow { ForEach(wares[row..<min(row + 4, wares.count)]) { WareCard(screen: screen, ware: $0) } }
                         }
                     }
                 }
-                .frame(height: tall ? 502 : 270)
+                .id(screen.shelf) // a new shelf is read from its top
+                .frame(height: tall ? 502 : 236)
             }
         }
         .foregroundColor(.white).environment(\.colorScheme, .dark)

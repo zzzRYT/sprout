@@ -1,6 +1,6 @@
 # Sprout 마을이 자라는 방법
 
-마을은 **사용자가 컴퓨터를 쓰는 대로 저절로 자란다.** 맡을 일도, 눌러야 할 것도 없다. 평소에 하는 일 아홉 가지가 섞여 건물이 차곡차곡 올라간다. 정책으로 정한 것은 [D-061, D-067부터 D-074까지, D-076, D-079, D-080](decisions/log.md)이고, 숫자는 코드(`mac/Sources/SproutTown/JS/village.js`)가 기준이다.
+마을은 **사용자가 컴퓨터를 쓰는 대로 저절로 자란다.** 맡을 일도, 눌러야 할 것도 없다. 평소에 하는 일 아홉 가지가 섞여 건물이 차곡차곡 올라간다. 정책으로 정한 것은 [D-061, D-067부터 D-074까지, D-076, D-079, D-080, D-081](decisions/log.md)이고, 숫자는 코드(`mac/Sources/SproutTown/JS/village.js`)가 기준이다.
 
 Sprout은 **배경화면 앱**이다(D-079). 마을은 일하는 동안 배경화면에서 자라고, 마을 창은 가까이 들여다보고 편집하는 곳이다. 규칙은 화면에서 떼어 놓아 어느 화면에서도 같은 마을이 동작한다.
 
@@ -85,7 +85,7 @@ flowchart LR
 - 자리가 맞으면 아직 없는 종류부터 하나씩 들어선다.
 - 열에 하나쯤이 집이 아닌 것이다. 큰 것은 넓은 구역이 있어야 하므로 마을에 따라 100채가 되도록 한두 종류가 없을 수 있다.
 - 길은 곧고 구역은 사각형이지만 **구역마다 크기가 다르다.** 마을마다 숫자 하나로 땅이 다르게 나뉘어서 같은 마을이 없다. 집은 광장에서 가까운 구역의 길가부터 붙는다.
-- 땅은 네 번 넓어진다. 첫 땅에 약 1,000채, 끝까지 약 5,200채가 들어간다.
+- 땅은 여섯 번 넓어진다. 첫 땅에 약 1,000채, 끝까지 약 8,200채가 들어간다. 오래된 마을에도 상점의 큰 건물이 모두 들어갈 자리가 난다.
 
 ## 금화
 
@@ -95,7 +95,11 @@ flowchart LR
 
 ## 상점
 
-편집 화면의 **상점**에서 금화로 특별한 건물을 산다. 랜드마크가 "중세 마을에 실제로 있을 법한 볼거리"라면, 특별한 건물은 **중세 사람들이 이야기로만 전하던 곳**이다. 마을이 저절로 짓지 않고, 한 마을에 한 채씩 선다.
+편집 화면의 **상점**에서 금화로 산다. 모두 59채이고 여섯 칸에 나뉘어 있다. 마을이 저절로 짓지 않고, 한 마을에 한 채씩 선다. 모두 모으는 데 4,600닢이 든다.
+
+### 특별한 건물 아홉 채
+
+랜드마크가 "중세 마을에 실제로 있을 법한 볼거리"라면, 특별한 건물은 **중세 사람들이 이야기로만 전하던 곳**과 마을에서 가장 큰 성과 탑이다.
 
 | 특별한 건물 | 값 | 어떤 이야기에서 왔나 |
 | --- | --- | --- |
@@ -106,12 +110,31 @@ flowchart LR
 | 섬을 업은 거북 | 90닢 | 뱃사람들이 섬인 줄 알고 배를 댔다는 아스피도켈론([위키백과](https://en.wikipedia.org/wiki/Aspidochelone)) |
 | 하늘배 나루 | 120닢 | 749년 아일랜드 연대기에 적힌 하늘의 배. 닻이 교회에 걸린 이야기는 나중에 붙었다([위키백과](https://en.wikipedia.org/wiki/Airship_of_Clonmacnoise), [JSTOR Daily](https://daily.jstor.org/irelands-upper-sea)) |
 | 용이 잠든 탑 | 160닢 | 크라쿠프 바벨 언덕 아래의 용([위키백과](https://en.wikipedia.org/wiki/Wawel_Dragon)) |
-| 카멜롯 성 | 240닢 | 1170년대 이야기에 처음 이름이 나온 아서왕의 성([위키백과](https://en.wikipedia.org/wiki/Camelot)) |
+| 마탑 | 200닢 | 성 하나가 통째로 높이 솟은 마법사의 탑. 지어낸 곳이다 |
+| 왕의 성 | 240닢 | 해자와 겹겹의 성벽을 두른 성. 지어낸 곳이다 |
+
+### 세계 유산 쉰 채
+
+세계 여러 곳의 문화유산을 본떴다. 바위와 궁전까지 옮길 수는 없어서 그곳을 알아보게 하는 한 부분만 세운다.
+
+| 칸 | 40닢 | 60닢 | 100닢 |
+| --- | --- | --- | --- |
+| 동아시아 (12) | [첨성대](https://en.wikipedia.org/wiki/Cheomseongdae), [이쓰쿠시마 신사](https://en.wikipedia.org/wiki/Itsukushima_Shrine) | [창덕궁 후원](https://en.wikipedia.org/wiki/Changdeokgung), [수원 화성](https://en.wikipedia.org/wiki/Hwaseong_Fortress), [금각사](https://en.wikipedia.org/wiki/Kinkaku-ji), [시라카와고 마을](https://en.wikipedia.org/wiki/Historic_Villages_of_Shirakawa-g%C5%8D_and_Gokayama), [푸젠 토루](https://en.wikipedia.org/wiki/Fujian_tulou) | [황룡사 9층 목탑](https://en.wikipedia.org/wiki/Hwangnyongsa), [불국사](https://en.wikipedia.org/wiki/Bulguksa), [히메지성](https://en.wikipedia.org/wiki/Himeji_Castle), [천단](https://en.wikipedia.org/wiki/Temple_of_Heaven), [만리장성](https://en.wikipedia.org/wiki/Great_Wall_of_China) |
+| 남 · 동남아시아 (9) | [호이안 내원교](https://en.wikipedia.org/wiki/H%E1%BB%99i_An) | [바간의 황금 탑](https://en.wikipedia.org/wiki/Bagan), [산치 대탑](https://en.wikipedia.org/wiki/Sanchi_Stupa), [탄자부르 대사원](https://en.wikipedia.org/wiki/Brihadisvara_Temple), [보다나트](https://en.wikipedia.org/wiki/Boudha_Stupa), [시기리야](https://en.wikipedia.org/wiki/Sigiriya) | [앙코르와트](https://en.wikipedia.org/wiki/Angkor_Wat), [보로부두르](https://en.wikipedia.org/wiki/Borobudur), [타지마할](https://en.wikipedia.org/wiki/Taj_Mahal) |
+| 서아시아 · 아프리카 (11) | – | [페트라](https://en.wikipedia.org/wiki/Al-Khazneh), [사마라의 나선 탑](https://en.wikipedia.org/wiki/Great_Mosque_of_Samarra), [카파도키아](https://en.wikipedia.org/wiki/G%C3%B6reme_Historical_National_Park), [시밤](https://en.wikipedia.org/wiki/Shibam), [랄리벨라](https://en.wikipedia.org/wiki/Church_of_Saint_George,_Lalibela), [아부심벨](https://en.wikipedia.org/wiki/Abu_Simbel), [그레이트 짐바브웨](https://en.wikipedia.org/wiki/Great_Zimbabwe) | [레기스탄](https://en.wikipedia.org/wiki/Registan), [하기아 소피아](https://en.wikipedia.org/wiki/Hagia_Sophia), [젠네 대모스크](https://en.wikipedia.org/wiki/Great_Mosque_of_Djenn%C3%A9), [기자의 피라미드](https://en.wikipedia.org/wiki/Great_Pyramid_of_Giza) |
+| 유럽 (14) | [피사의 사탑](https://en.wikipedia.org/wiki/Leaning_Tower_of_Pisa), [스톤헨지](https://en.wikipedia.org/wiki/Stonehenge), [우르네스 목조 교회](https://en.wikipedia.org/wiki/Urnes_Stave_Church), [알베로벨로](https://en.wikipedia.org/wiki/Trullo) | [성 바실리 대성당](https://en.wikipedia.org/wiki/Saint_Basil%27s_Cathedral), [파르테논 신전](https://en.wikipedia.org/wiki/Parthenon), [세고비아 수도교](https://en.wikipedia.org/wiki/Aqueduct_of_Segovia), [키지섬 목조 교회](https://en.wikipedia.org/wiki/Kizhi_Pogost), [메테오라](https://en.wikipedia.org/wiki/Meteora) | [몽생미셸](https://en.wikipedia.org/wiki/Mont-Saint-Michel), [파리 노트르담 대성당](https://en.wikipedia.org/wiki/Notre-Dame_de_Paris), [콜로세움](https://en.wikipedia.org/wiki/Colosseum), [알람브라 궁전](https://en.wikipedia.org/wiki/Alhambra), [카르카손 성채](https://en.wikipedia.org/wiki/Cit%C3%A9_de_Carcassonne) |
+| 아메리카 · 태평양 (4) | [모아이](https://en.wikipedia.org/wiki/Moai) | [티칼](https://en.wikipedia.org/wiki/Tikal) | [마추픽추](https://en.wikipedia.org/wiki/Machu_Picchu), [쿠쿨칸 피라미드](https://en.wikipedia.org/wiki/El_Castillo,_Chichen_Itza) |
+
+- 큰 것일수록 비싸다. 40닢은 36 × 36칸, 60닢은 랜드마크만 한 46 × 46칸, 100닢은 56 × 56칸을 쓴다.
+- 설명에 적은 연도와 사실은 표에 건 위키백과에서 확인했다. 경주의 황룡사 목탑은 지금 터만 남아서 상상해서 그렸다.
+- 이름이나 모습에 상표가 걸린 곳(노이슈반슈타인성, 사그라다 파밀리아)은 넣지 않았다.
+
+### 사고 세우기
 
 - 산 건물은 보고 있던 곳에서 가장 가까운 빈자리에, 정면이 보이는 쪽으로 선다. 다른 건물처럼 옮기고 돌린다. 모습은 바꾸지 않는다.
 - 한 번 산 건물은 허물어도 상점에서 값 없이 다시 세운다.
-- 보통 하루를 매일 보내면 첫 채는 이틀째, 여덟 채는 두 달 남짓이면 모두 산다. 상점을 열지 않아도 마을은 똑같이 자란다.
-- 이야기와 생김새만 참고했고 그림은 모두 새로 그렸다.
+- 보통 하루를 매일 보내면 첫 채는 이틀째에 산다. 그 뒤로 작은 것은 사나흘, 큰 것은 여드레쯤에 한 채씩이고, 모두 모으는 데 한 해 남짓 걸린다. 상점을 열지 않아도 마을은 똑같이 자란다.
+- 이야기와 생김새만 참고했고 그림은 모두 새로 그렸다. 색은 마을의 집들과 같은 팔레트만 쓴다.
 
 ## 둘러보기와 편집
 

@@ -101,8 +101,11 @@ try {
   await click('#collect');
   await until(`${text('purse')} === '금화 2닢' && document.getElementById('collect').hidden`);
   await click('#shop');
-  await until(`document.querySelectorAll('#wares canvas').length === 8 && /28닢 더/.test(${text('wares')})`);
+  await until(`document.querySelectorAll('#wares canvas').length === 9 && /28닢 더/.test(${text('wares')})`);
   await picture('shop');
+  await click('#shelves button:nth-child(5)');
+  await until(`document.querySelectorAll('#wares canvas').length === 14 && ${text('wares')}.includes('파르테논')`);
+  await picture('shop-europe');
   await run(`(() => { const t = ${saved}; t.purse = 200; localStorage.setItem('sprout.village', JSON.stringify(t)); })()`);
   await call('POST', '/refresh', {});
   if (cdp) await someone(true);
@@ -110,7 +113,7 @@ try {
   await click('#edit');
   await until(shown);
   await click('#shop');
-  await until(`document.querySelectorAll('#wares button').length === 7`); // all but the dearest
+  await until(`document.querySelectorAll('#wares button').length === 8`); // all but the dearest
   await click('#wares article:nth-child(7) button');
   await until(`${saved}.purse === 40 && ${text('hint')}.includes('용이 잠든 탑')`);
   await sleep(2000);

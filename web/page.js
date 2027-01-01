@@ -156,8 +156,8 @@ function show() {
   $('purse').textContent = `금화 ${notes.purse}닢`;
   $('collect').hidden = !notes.coins; $('collect').textContent = `모두 받기 ${notes.coins}닢`;
   $('shop').setAttribute('aria-pressed', !!notes.shop);
-  $('wares').hidden = !notes.shop; if (notes.shop) shelve(notes.shop);
-  $('hint').textContent = notes.message || (notes.shop ? '중세 사람들이 이야기로만 전하던 곳들이에요. 한 마을에 한 채씩 세울 수 있어요.' : !chosen ? '바꿀 건물을 고르세요. 다른 곳을 끌면 마을을 둘러볼 수 있어요.' : chosen.fixed ? `${chosen.name}은 마을의 한가운데라 그대로 있어요.`
+  $('wares').hidden = $('shelves').hidden = !notes.shop; if (notes.shop) { shelve(notes.shop); for (const tab of $('shelves').children) tab.setAttribute('aria-pressed', tab.textContent === notes.shelf); }
+  $('hint').textContent = notes.message || (notes.shop ? '옛이야기와 세계 문화유산에서 본뜬 곳들이에요. 한 마을에 한 채씩 세울 수 있어요.' : !chosen ? '바꿀 건물을 고르세요. 다른 곳을 끌면 마을을 둘러볼 수 있어요.' : chosen.fixed ? `${chosen.name}은 마을의 한가운데라 그대로 있어요.`
     : `${chosen.sort ? chosen.sort + ' · ' : ''}${chosen.name} · ${chosen.story}\n끌어서 옮기거나 ${$('offers').hidden ? '돌려' : '다른 모습을 골라'} 보세요.`);
   $('turn-building').hidden = $('remove').hidden = !free;
   $('remove').disabled = free && chosen.building;
@@ -234,6 +234,7 @@ function painted({ w, h, pixels }) {
 let pictures = {}, shelf = '';
 /// What the shop has. Again only when something about it changed, so that a button stays under the hand.
 function shelve(wares) {
+  if (!$('shelves').children.length) $('shelves').append(...notes.shelves.map(name => element('button', { onclick: () => act('shop', { on: true, shelf: name }) }, name)));
   const now = JSON.stringify(wares); if (now === shelf) return; shelf = now;
   $('wares').replaceChildren(...wares.map(({ form, name, tale, price, here, owned, short }) => element('article', {}, pictures[form], element('b', {}, name), element('p', {}, tale + '.'),
     element('span', {}, element('b', {}, price + '닢'), here ? '마을에 있어요' : !owned && short ? short + '닢 더 모으면' : element('button', { className: 'main', ariaLabel: `${name} 세우기`, onclick: () => act('buy', { form }) }, owned ? '다시 세우기' : '세우기')))));
@@ -298,7 +299,7 @@ worker.onmessage = ({ data }) => ({
     notice('저장된 마을을 읽지 못했어요. 원본은 따로 남겨 두고 새 마을을 시작해요.');
   },
   offers(d) { offered(d.offers); },
-  wares(d) { shelf = ''; pictures = Object.fromEntries(d.wares.map(ware => [ware.form, painted(ware)])); },
+  wares(d) { shelf = ''; $('wares').scrollTop = 0; pictures = Object.fromEntries(d.wares.map(ware => [ware.form, painted(ware)])); },
   pointed(d) {
     pointing = false;
     if (fingers.size) return;

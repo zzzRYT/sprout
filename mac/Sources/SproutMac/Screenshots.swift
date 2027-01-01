@@ -23,7 +23,7 @@ enum Screenshots {
             }
         }
 
-        func shoot(_ name: String, _ model: TownModel, open: Bool = false, dusk: Bool = false, choosing: Bool = false, shopping: Bool = false, scenery: Scenery = Scenery(season: .off),
+        func shoot(_ name: String, _ model: TownModel, open: Bool = false, dusk: Bool = false, choosing: Bool = false, shelf: String? = nil, scenery: Scenery = Scenery(season: .off),
                    camera: Camera = Camera(), place: TownView.Place = .desktop, size: CGSize = CGSize(width: 1512, height: 982)) throws {
             model.journalOpen = open
             model.scenery = scenery
@@ -43,9 +43,9 @@ enum Screenshots {
                 let hits = stride(from: 0.0, to: 260, by: 20).lazy.compactMap { view.building(at: CGPoint(x: middle.x - $0, y: middle.y + $0 / 2)) }
                 view.screen.select(hits.first { !$0.fixed }?.id)
             }
-            if shopping {
+            if let shelf {
                 view.setEditing {}
-                view.screen.shop(true)
+                view.screen.shop(true, shelf: shelf)
             }
             window.layoutIfNeeded()
             // SwiftUI lays its panels out on the next turn of the run loop.
@@ -69,8 +69,9 @@ enum Screenshots {
             try shoot("season-\(season.rawValue)-dusk", grown, dusk: true, scenery: Scenery(season: season, weather: weather))
         }
         try shoot("editing", grown, choosing: true, camera: Camera(near: 2))
-        try shoot("shop", grown, shopping: true)
-        try shoot("window-shop", grown, shopping: true, place: .window, size: CGSize(width: 668, height: 431))
+        try shoot("shop", grown, shelf: "이야기")
+        try shoot("shop-europe", grown, shelf: "유럽")
+        try shoot("window-shop", grown, shelf: "동아시아", place: .window, size: CGSize(width: 668, height: 431))
         _ = grown.collect(nil)
         let bought = TownView(grown, place: .window).screen
         for ware in grown.village.shop().prefix(3) { bought.buy(ware) }

@@ -114,7 +114,8 @@ public final class Village {
 
     /// Something only the shop has, one of each for a town.
     public struct Ware: Decodable, Equatable, Identifiable {
-        public let form: String, name: String, tale: String, price: Int
+        /// `shelf` is the part of the shop it lies in.
+        public let form: String, shelf: String, name: String, tale: String, price: Int
         /// It stands in the town; it was paid for once and costs nothing to put up again.
         public let here: Bool, owned: Bool
         /// Coins still missing.
@@ -140,7 +141,7 @@ public final class Village {
     }
 
     /// Every script, in the order they need each other. web/build.mjs reads this list too.
-    static let scripts = ["pixelgen", "house", "folk", "weather", "places", "places1", "places2", "places3", "places4", "quarters", "village", "view"]
+    static let scripts = ["pixelgen", "house", "folk", "weather", "places", "places1", "places2", "places3", "places4", "places5", "places6", "places7", "quarters", "shop", "village", "view"]
 
     let context = JSContext()!
     private let sprout: JSValue

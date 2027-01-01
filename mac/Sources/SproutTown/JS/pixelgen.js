@@ -61,6 +61,9 @@
     lake: ['1d4f8f', '2f74c4', '4d9be6', '8fd3ff', 'e4f7ff'],
     puddle: ['3a5678', '557ba1', '83abca', 'c2deec'],
     sandstone: ['4a3338', '80604f', 'ab8a65', 'd3b581', 'f0dfae'],
+    // Dressed stone in the sun, from colours above.
+    ashlar: ['574249', '7d6460', 'a38a78', 'ddd2bd', 'fbf1d6'],
+    freestone: ['574249', '7d6460', 'a39389', 'c9b59b', 'ead4aa'],
     limestone: ['4c4a63', '7f7f9c', 'a9adc2', 'd5dadf', 'f7f6ee'],
   };
   const HEX = [], IDX = {};
