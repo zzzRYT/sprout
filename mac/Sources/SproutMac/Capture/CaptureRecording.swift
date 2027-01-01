@@ -161,7 +161,7 @@ extension Screenshots {
             let town = Village(key: Village.exampleKey), camera = Camera()
             town.example()
             let view = town.picture(), lead = 0.5, travel = effect == nil ? 0.16 : still ? SuckEffect.fade : effect!.duration
-            func draw(_ seconds: Double) -> PixelImage { view.frame(camera, width: 512, height: 320, at: start + seconds, dusk: false) }
+            func draw(_ seconds: Double) -> PixelImage { view.frame(camera, width: 512, height: 320, at: start + seconds, dusk: false).image }
             _ = draw(0)
             var landing: Village.Landing?, site = CGPoint.zero
             for n in 0..<Int((lead + travel + 2.2) * 30) {

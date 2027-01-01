@@ -21,7 +21,8 @@ final class TownView: NSView {
     private let content = CALayer()
     private var labels: [CATextLayer] = []
     private static let letters = NSFont.systemFont(ofSize: 11, weight: .semibold)
-    private var surfaces: [IOSurface] = []
+    /// Memory for frames, each with the frame it shows.
+    private var surfaces: [(memory: IOSurface, shown: [UInt8])] = []
     private var rest: AnyCancellable?
     private let frames = FrameClock()
     private var pace = Pace()
@@ -317,7 +318,8 @@ final class TownView: NSView {
         // faster than about fifteen of its pixels a second.
         if picture.baking || Date().timeIntervalSince(screen.touched) < 0.5 { return saving ? 30 : 60 }
         if reduceMotion { return 1 }
-        return min(picture.rising ? (saving ? 30 : 60) : (saving ? 15 : 20), pace.limit)
+        // With everybody in, only smoke, sails, water and the weather move, and nobody is there to watch them.
+        return min(picture.rising ? (saving ? 30 : 60) : picture.asleep ? 10 : (saving ? 15 : 20), pace.limit)
     }
 
     /// Shows a change made by hand at once.
@@ -342,7 +344,7 @@ final class TownView: NSView {
         let w = fit.width * fit.scale, h = fit.height * fit.scale
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        content.contents = shared(frame) ?? Self.cgImage(frame)
+        content.contents = shared(frame) ?? Self.cgImage(frame.image)
         content.frame = CGRect(x: CGFloat((pw - w) / 2) / backing, y: CGFloat((ph - h) / 2) / backing,
                                width: CGFloat(w) / backing, height: CGFloat(h) / backing)
         write(picture.signs, unit: CGFloat(fit.scale) / backing, backing: backing)
@@ -382,23 +384,22 @@ final class TownView: NSView {
 
     /// The frame in memory shared with the graphics chip, which also turns its colours into the screen's own. Core Animation
     /// would convert every pixel of a CGImage here, which took more time than drawing the town.
-    private func shared(_ img: PixelImage) -> IOSurface? {
-        surfaces.removeAll { $0.width != img.width || $0.height != img.height }
+    private func shared(_ frame: TownPicture.Frame) -> IOSurface? {
+        surfaces.removeAll { $0.memory.width != frame.width || $0.memory.height != frame.height }
         let shown = content.contents as AnyObject?
-        let free = surfaces.first { !$0.isInUse && $0 !== shown } ?? {
-            guard let new = IOSurface(properties: [.width: img.width, .height: img.height, .bytesPerElement: 4, .pixelFormat: kCVPixelFormatType_32BGRA]),
+        guard let i = surfaces.firstIndex(where: { !$0.memory.isInUse && $0.memory !== shown }) ?? {
+            guard let new = IOSurface(properties: [.width: frame.width, .height: frame.height, .bytesPerElement: 4, .pixelFormat: kCVPixelFormatType_32BGRA]),
                   let colors = CGColorSpace(name: CGColorSpace.sRGB)?.copyPropertyList() else { return nil }
             IOSurfaceSetValue(new, kIOSurfaceColorSpace, colors)
             if surfaces.count > 3 { surfaces.removeFirst() }
-            surfaces.append(new)
-            return new
-        }()
-        guard let free, free.lock(options: [], seed: nil) == KERN_SUCCESS else { return nil }
-        img.pixels.withUnsafeBytes { pixels in
-            for y in 0..<img.height { memcpy(free.baseAddress + y * free.bytesPerRow, pixels.baseAddress! + y * img.width * 4, img.width * 4) }
-        }
-        free.unlock(options: [], seed: nil)
-        return free
+            surfaces.append((new, []))
+            return surfaces.count - 1
+        }() else { return nil }
+        let memory = surfaces[i].memory
+        guard memory.lock(options: [], seed: nil) == KERN_SUCCESS else { return nil }
+        frame.write(into: memory.baseAddress.assumingMemoryBound(to: UInt32.self), stride: memory.bytesPerRow / 4, over: &surfaces[i].shown)
+        memory.unlock(options: [], seed: nil)
+        return memory
     }
 
     static func cgImage(_ img: PixelImage) -> CGImage? {

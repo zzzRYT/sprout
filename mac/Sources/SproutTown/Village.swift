@@ -250,7 +250,7 @@ public final class Village {
 
     private func sample(of design: JSValue, turn: Int) -> PixelImage? {
         guard let sample = sprout.invokeMethod("sample", withArguments: [design, turn]), sample.isObject else { return nil }
-        return pixels(sample.forProperty("pixels"), Int(sample.forProperty("w").toInt32()), Int(sample.forProperty("h").toInt32()))
+        return frame(sample.forProperty("pixels"), Int(sample.forProperty("w").toInt32()), Int(sample.forProperty("h").toInt32())).image
     }
 
 
@@ -281,17 +281,11 @@ public final class Village {
         return (value("scale"), value("w"), value("h"), value("near"))
     }
 
-    fileprivate func pixels(_ buffer: JSValue, _ width: Int, _ height: Int) -> PixelImage {
+    fileprivate func frame(_ buffer: JSValue, _ width: Int, _ height: Int) -> TownPicture.Frame {
         let ctx = context.jsGlobalContextRef
-        let count = width * height
-        precondition(JSObjectGetTypedArrayLength(ctx, buffer.jsValueRef, nil) == count)
+        precondition(JSObjectGetTypedArrayLength(ctx, buffer.jsValueRef, nil) == width * height)
         let bytes = JSObjectGetTypedArrayBytesPtr(ctx, buffer.jsValueRef, nil)!.assumingMemoryBound(to: UInt8.self)
-        // Every pixel of every frame passes here, so without a bounds check each. The palette covers all 256 values.
-        let colors = [UInt32](unsafeUninitializedCapacity: count) { out, filled in
-            palette.withUnsafeBufferPointer { for i in 0..<count { out[i] = $0.baseAddress![Int(bytes[i])] } }
-            filled = count
-        }
-        return PixelImage(width: width, height: height, pixels: colors)
+        return TownPicture.Frame(width: width, height: height, buffer: buffer, bytes: bytes, palette: palette)
     }
 }
 
@@ -303,12 +297,48 @@ public final class TownPicture {
 
     fileprivate init(_ town: Village, _ view: JSValue) { (self.town, self.view) = (town, view) }
 
+    /// One frame in the town's own colours, a byte a pixel. It is good until the next one is drawn.
+    public struct Frame {
+        public let width: Int, height: Int
+        fileprivate let buffer: JSValue, bytes: UnsafePointer<UInt8>, palette: [UInt32]
+
+        public var pixels: [UInt32] {
+            var shown: [UInt8] = []
+            return [UInt32](unsafeUninitializedCapacity: width * height) { out, filled in
+                write(into: out.baseAddress!, stride: width, over: &shown)
+                filled = width * height
+            }
+        }
+        public var image: PixelImage { PixelImage(width: width, height: height, pixels: pixels) }
+
+        /// Writes the frame into memory with `stride` pixels a row. `shown` is the frame that was written there before, empty
+        /// for none: most of a town stands still, so only what differs from it is written.
+        public func write(into out: UnsafeMutablePointer<UInt32>, stride: Int, over shown: inout [UInt8]) {
+            let fresh = shown.count != width * height
+            if fresh { shown = Array(UnsafeBufferPointer(start: bytes, count: width * height)) }
+            // Every pixel of every frame passes here, so without a bounds check each. The palette covers all 256 values.
+            shown.withUnsafeMutableBufferPointer { shown in palette.withUnsafeBufferPointer { colors in
+                for y in 0..<height {
+                    for x in Swift.stride(from: 0, to: width, by: 64) {
+                        let run = min(64, width - x), new = bytes + y * width + x, old = shown.baseAddress! + y * width + x
+                        guard fresh || memcmp(old, new, run) != 0 else { continue }
+                        memcpy(old, new, run)
+                        let to = out + y * stride + x
+                        for i in 0..<run { to[i] = colors.baseAddress![Int(new[i])] }
+                    }
+                }
+            } }
+        }
+    }
+
     /// The user left or came back. People and lights follow little by little, also while nothing is drawn.
     public func rest(_ resting: Bool, at now: Date) { view.invokeMethod("rest", withArguments: [resting, now.timeIntervalSince1970]) }
 
     /// Parts of the picture are still to be drawn, or a building goes up in it.
     public var baking: Bool { view.forProperty("baking").toBool() }
     public var rising: Bool { view.forProperty("rising").toBool() }
+    /// The user is away and everybody has gone in.
+    public var asleep: Bool { view.forProperty("asleep").toBool() }
 
     /// What is still to be done for a building going up, to be written above this pixel, the middle of its gauge.
     public struct Sign: Equatable {
@@ -332,7 +362,7 @@ public final class TownPicture {
     /// frames, so that nothing waits for it; without one it is whole at once. `signs` is how many pixels a point of text takes,
     /// for gauges over what is going up.
     public func frame(_ camera: Camera, width: Int, height: Int, at now: Date, dusk: Bool, reduceMotion: Bool = false, resting: Bool = false,
-                      climate: Climate? = nil, selected: Int? = nil, plan: Village.Spot? = nil, signs: Double = 0, budget: TimeInterval? = nil) -> PixelImage {
+                      climate: Climate? = nil, selected: Int? = nil, plan: Village.Spot? = nil, signs: Double = 0, budget: TimeInterval? = nil) -> Frame {
         // Fields ripen over a day; every five seconds is plenty.
         if abs(now.timeIntervalSince(ripe.at)) > 5 { ripe = (now, town.status(at: now).today.ripe) }
         let input: [String: Any] = [
@@ -341,7 +371,7 @@ public final class TownPicture {
             "ripe": ripe.share, "select": selected ?? 0, "signs": signs, "budget": (budget ?? 0) * 1000,
             "plan": plan.map { ["X": $0.X, "Y": $0.Y, "W": $0.W, "D": $0.D, "free": $0.free] as Any } ?? NSNull(),
         ]
-        return town.pixels(view.invokeMethod("frame", withArguments: [input]), width, height)
+        return town.frame(view.invokeMethod("frame", withArguments: [input]), width, height)
     }
 
     /// What stands at a pixel of the last frame, or on that ground.

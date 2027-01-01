@@ -197,6 +197,26 @@ final class VillageTests: XCTestCase {
         XCTAssertEqual(last, frame(town.picture(), budget: nil))
     }
 
+    /// Only what changed is written over an older frame, and what is there then is the new one.
+    func testAFrameWrittenOverAnOlderOneIsTheWholeFrame() {
+        let town = example(days: 2), view = town.picture(), width = 333, height = 200, stride = 340
+        var memory = [[UInt32]](repeating: [UInt32](repeating: 7, count: stride * height), count: 2), shown: [[UInt8]] = [[], []]
+        var last: [UInt32] = [], changes = 0
+        for i in 0..<12 {
+            let camera = i == 9 ? Camera(turn: 1) : Camera()
+            let frame = view.frame(camera, width: width, height: height, at: morning.addingTimeInterval(Double(i)), dusk: false), whole = frame.pixels
+            memory[i % 2].withUnsafeMutableBufferPointer { frame.write(into: $0.baseAddress!, stride: stride, over: &shown[i % 2]) }
+            for y in 0..<height {
+                let row = memory[i % 2][y * stride..<(y + 1) * stride]
+                XCTAssertTrue(row.prefix(width).elementsEqual(whole[y * width..<(y + 1) * width]), "frame \(i), row \(y)")
+                XCTAssertTrue(row.dropFirst(width).allSatisfy { $0 == 7 }, "past the edge in row \(y)")
+            }
+            if whole != last { changes += 1 }
+            last = whole
+        }
+        XCTAssertGreaterThan(changes, 6)
+    }
+
     /// Swift turns the hand's way over the screen into ground; the picture must agree from every corner.
     func testTheGroundUnderTheHandIsTheGroundInThePicture() throws {
         let town = example(days: 2), view = town.picture()
