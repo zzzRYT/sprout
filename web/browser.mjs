@@ -94,6 +94,29 @@ try {
     await until(`${text('breaks')} === '1번'`);
   }
 
+  // What was finished left coins, and they buy what the shop has.
+  const shown = `!document.getElementById('panel').hidden`;
+  await click('#edit');
+  await until(shown);
+  await click('#collect');
+  await until(`${text('purse')} === '금화 2닢' && document.getElementById('collect').hidden`);
+  await click('#shop');
+  await until(`document.querySelectorAll('#wares canvas').length === 8 && /28닢 더/.test(${text('wares')})`);
+  await picture('shop');
+  await run(`(() => { const t = ${saved}; t.purse = 200; localStorage.setItem('sprout.village', JSON.stringify(t)); })()`);
+  await call('POST', '/refresh', {});
+  if (cdp) await someone(true);
+  await until(`!document.getElementById('tools').hidden`);
+  await click('#edit');
+  await until(shown);
+  await click('#shop');
+  await until(`document.querySelectorAll('#wares button').length === 7`); // all but the dearest
+  await click('#wares article:nth-child(7) button');
+  await until(`${saved}.purse === 40 && ${text('hint')}.includes('용이 잠든 탑')`);
+  await sleep(2000);
+  await picture('bought');
+  await click('#done'); await click('#whole');
+
   // It is all there after closing the page.
   const mine = await run(text('buildings'));
   await call('POST', '/refresh', {});

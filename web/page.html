@@ -31,7 +31,7 @@
   <button id="out" title="멀리 보기 ( - )" aria-label="멀리 보기">−</button>
   <button id="in" title="가까이 보기 ( + )" aria-label="가까이 보기">+</button>
   <button id="whole" title="마을 전체 보기 ( 0 )">전체</button>
-  <button id="edit" aria-pressed="false" title="건물 옮기고 바꾸기">편집</button>
+  <button id="edit" aria-pressed="false" title="건물 옮기고 바꾸기, 상점">편집</button>
   <button id="full">전체 화면</button>
   <button id="hide" title="H 키로도 숨기고 되돌려요">화면만 보기</button>
   <button id="settings-open" aria-expanded="false" aria-controls="settings">설정</button>
@@ -40,8 +40,9 @@
 
 <section id="panel" class="card" aria-label="건물 편집" hidden>
   <p id="hint" role="status"></p>
-  <span><button id="turn-building" hidden>돌리기</button> <button id="remove" hidden>허물기</button> <button id="undo">되돌리기</button> <button id="done" class="main">완료</button></span>
+  <span><b id="purse"></b> <button id="collect" hidden></button> <button id="shop" aria-pressed="false">상점</button> <button id="turn-building" hidden>돌리기</button> <button id="remove" hidden>허물기</button> <button id="undo">되돌리기</button> <button id="done" class="main">완료</button></span>
   <div id="offers" hidden></div>
+  <div id="wares" hidden></div>
 </section>
 
 <section id="settings" class="card" aria-label="설정" hidden>

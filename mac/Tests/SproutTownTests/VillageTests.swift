@@ -262,9 +262,12 @@ final class EditingTests: XCTestCase {
     private var model: TownModel!
     private var view: TownView!
     private var window: NSWindow!
+    private var saved: URL?
 
     private func open() throws {
-        model = TownModel(url: try folder(self).appendingPathComponent("village.json")) { example(days: 3) }
+        let url = try folder(self).appendingPathComponent("village.json")
+        saved = url
+        model = TownModel(url: url) { example(days: 3) }
         view = TownView(model, recordingClock: { morning })
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 560), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -301,6 +304,38 @@ final class EditingTests: XCTestCase {
         XCTAssertGreaterThan(view.screen.camera.near, 0)
         view.screen.wholeTown()
         XCTAssertEqual(view.screen.camera, Camera())
+    }
+
+    func testCoinsArePickedUpWhileEditingAndBuyWhatTheShopHas() throws {
+        try open()
+        let lying = model.status.coins, marked = try XCTUnwrap(stride(from: 60.0, to: 540, by: 4).lazy.flatMap { y in stride(from: 40.0, to: 760, by: 4).map { CGPoint(x: $0, y: y) } }.first { (self.view.building(at: $0)?.coins ?? 0) > 0 })
+        XCTAssertGreaterThan(lying, 0)
+        view.press(at: marked)
+        view.release()
+        XCTAssertEqual(model.status.purse, 0, "only while editing")
+        view.setEditing {}
+        let own = try XCTUnwrap(view.building(at: marked)?.coins)
+        view.press(at: marked)
+        view.release()
+        XCTAssertNil(view.screen.selected)
+        XCTAssertEqual([model.status.purse, model.status.coins], [own, lying - own])
+        view.screen.collect()
+        XCTAssertEqual([model.status.purse, model.status.coins], [lying, 0])
+
+        view.screen.shop(true)
+        let wares = model.village.shop(), first = wares[0]
+        XCTAssertEqual([wares.count, view.screen.pictures.count], [8, 8])
+        XCTAssertEqual(first.short, 0)
+        view.screen.buy(first)
+        XCTAssertFalse(view.screen.shopping)
+        XCTAssertEqual(view.screen.selected?.name, first.name)
+        XCTAssertEqual(view.screen.camera.x, view.screen.selected?.x)
+        XCTAssertTrue(view.screen.offers.isEmpty)
+        XCTAssertEqual(model.status.purse, lying - first.price)
+        XCTAssertTrue(model.village.shop()[0].here)
+        XCTAssertEqual(Village.load(from: try XCTUnwrap(saved))?.status(at: morning).purse, lying - first.price, "it is on disk")
+        view.screen.buy(first)
+        XCTAssertEqual(model.status.purse, lying - first.price)
     }
 
     func testAHouseIsMovedChangedTurnedAndTornDownAndAllOfItTakenBack() throws {

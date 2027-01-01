@@ -72,6 +72,7 @@ struct WorkJournal: View {
                     Text("\(status.people)명").bold().foregroundColor(Paper.rust)
                 }
                 .frame(height: 25)
+                if status.coins > 0 { remark("다 지은 건물 위에 금화 \(status.coins)닢이 있어요. 편집 화면에서 누르면 받아요") }
                 if !onDesktop, let open = town.openHistory {
                     Button(action: open) { Text("지은 건물 모두 보기 ›").bold().foregroundColor(Paper.rust).frame(height: 20).contentShape(Rectangle()) }
                         .buttonStyle(.plain).padding(.bottom, 4)

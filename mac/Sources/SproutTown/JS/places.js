@@ -132,7 +132,7 @@
     });
     const finial = (x, y, z, h = 5) => box(x - .25, y - .25, z - 2, x + .25, y + .25, z + h, 'gold');
     const cone = (cx, cy, R, z0, H, mat, paint) => { drum(cx, cy, R, z0, .2, z0 + H, mat, paint || ((a, z) => rings(z0 + H - z))); return z0 + H; };
-    function swell(cx, cy, R, z0, H, mat, shape, paint = ribs) { shape.forEach(([h, w], i) => { const n = shape[i + 1]; if (n) drum(cx, cy, R * w, Math.round(z0 + H * h), Math.max(.2, R * n[1]), Math.round(z0 + H * n[0]), mat, paint); }); return z0 + H; }
+    function swell(cx, cy, R, z0, H, mat, shape, paint = ribs) { shape.forEach(([h, w], i) => { const n = shape[i + 1]; if (n && Math.round(z0 + H * n[0]) > Math.round(z0 + H * h)) drum(cx, cy, R * w, Math.round(z0 + H * h), Math.max(.2, R * n[1]), Math.round(z0 + H * n[0]), mat, paint); }); return z0 + H; }
     const dome = (cx, cy, R, z0, H, mat, paint) => swell(cx, cy, R, z0, H, mat, [[0, 1], [.3, .96], [.55, .83], [.76, .62], [.92, .32], [1, .05]], paint);
     const ball = (cx, cy, R, z0, H, mat, paint) => swell(cx, cy, R, z0, H, mat, [[0, .3], [.08, .56], [.2, .8], [.36, .97], [.5, 1], [.64, .97], [.8, .8], [.92, .56], [1, .28]], paint);
     const onion = (cx, cy, R, z0, H, mat) => swell(cx, cy, R, z0, H, mat, [[0, .72], [.14, 1], [.34, 1.02], [.5, .78], [.64, .42], [.8, .18], [1, .04]]);
@@ -201,7 +201,7 @@
     // A living crown: leafy balls at (dx, dy, dz) over the foot, turned with the town.
     function foliage(x, y, o) {
       const g = o.grow || 1; if (g !== 1) o = { ...o, balls: o.balls.map(b => b.map(v => v * g)), shade: o.shade * g };
-      put({ type: 'tree', x, y, z: 0, bias: o.bias ?? 1, turned: q => ({ draw(sx, sy, dot) {
+      put({ type: 'tree', x, y, z: 0, bias: o.bias ?? 1, reach: o.reach, turned: q => ({ draw(sx, sy, dot) {
         const flat = b => { const [a, c] = P.quarter(b[0], b[1], q); return [2 * (a - c), a + c - b[2], b[3], a + c]; };
         if (o.stem) o.stem(dot, sx, sy, flat); else for (let j = 0; j < o.trunk[0] + 3; j++) for (let i = 0; i < o.trunk[1]; i++) dot(sx + i - (o.trunk[1] >> 1), sy - j, C('wood', 2 - (i ? 1 : 0)));
         crown(dot, sx, sy, o.balls.map(flat).sort((a, b) => a[3] - b[3] + (b[1] - a[1]) * .02), o.seed, o.ramp[0], o.ramp[1], o); if (o.after) o.after(dot, sx, sy, flat);

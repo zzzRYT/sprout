@@ -53,7 +53,7 @@
     const notes = {
       first: !state.done && !state.sites.length ? 'none' : at < building ? 'building' : 'done', news, detecting: !!detector, buildings: state.homes + state.big, people: state.people,
       sites: state.sites.map(o => `${o.name} ${Math.floor(o.part * 100)}% ${o.left}`), next: state.next, seconds: state.today.habits.working || 0, breaks: state.today.habits.resting || 0,
-      built: state.today.built, editing, chosen, message, undo: state.undo > 0,
+      built: state.today.built, editing, chosen, message, undo: state.undo > 0, purse: state.purse, coins: state.coins, shop: shopping ? town.shop() : null,
     };
     const text = JSON.stringify(notes);
     if (text !== told) { told = text; self.postMessage({ type: 'notes', notes }); }
@@ -79,19 +79,18 @@
 
   // ---- changing the town
 
-  let editing = false, chosen = null, offers = [], message = '', plan = null, held = null;
+  let editing = false, shopping = false, chosen = null, offers = [], message = '', plan = null, held = null;
   function select(id) {
-    plan = null; message = ''; chosen = id ? town.select(id) : null;
+    plan = null; message = ''; chosen = id ? town.select(id) : null; if (chosen) shopping = false;
     offer();
   }
+  function pictured(design) { const { w, h, pixels } = Sprout.sample(design, cam.q); return { w, h, pixels: Uint32Array.from(pixels, c => palette[c]).buffer }; }
   function offer() {
     offers = chosen ? town.offers(chosen.id) : [];
-    self.postMessage({ type: 'offers', offers: offers.map(({ design, name }) => {
-      const { w, h, pixels } = Sprout.sample(design, cam.q);
-      return { name, w, h, pixels: Uint32Array.from(pixels, c => palette[c]).buffer };
-    }) });
+    self.postMessage({ type: 'offers', offers: offers.map(({ design, name }) => ({ name, ...pictured(design) })) });
     tell(true);
   }
+  function collect(id) { const n = town.collect(id); if (!n) return; message = `금화 ${n}닢을 받았어요.`; save(); }
   function change(failure, make) {
     if (!chosen) return;
     const done = make(chosen.id);
@@ -124,7 +123,7 @@
         self.postMessage({ type: 'unreadable', imported });
         return town || on.open({ text: null });
       }
-      town = next; view = Sprout.View(town); sky = null; news = told = ''; building = 0; editing = false; held = null; since = wall();
+      town = next; view = Sprout.View(town); sky = null; news = told = ''; building = 0; editing = shopping = false; held = null; since = wall();
       aim({ q: 0, x: 0, y: 0, near: 0, ...(camera && [camera.q, camera.x, camera.y, camera.near].every(Number.isFinite) ? camera : {}) });
       select(0);
       self.postMessage({ type: 'opened', imported, moved: !!town.moved });
@@ -158,7 +157,13 @@
     whole() { aim({ x: 0, y: 0, near: 0 }); },
     pan({ right, down }) { pan(right, down); },
 
-    edit(message) { editing = message.on; held = null; select(0); },
+    edit(message) { editing = message.on; shopping = false; held = null; select(0); },
+    collect() { collect(); },
+    shop({ on }) { shopping = on; if (on) self.postMessage({ type: 'wares', wares: town.shop().map(({ form }) => ({ form, ...pictured(town.design(form)) })) }); select(0); },
+    buy({ form }) {
+      const id = town.buy(form, cam); if (!id) { message = '세울 자리를 찾지 못했어요.'; return tell(true); }
+      select(id); aim({ x: chosen.x, y: chosen.y }); message = `${chosen.name} 완성! 끌어서 원하는 자리로 옮길 수 있어요.`; save();
+    },
     more() { offer(); },
     reshape({ which }) { if (offers[which]) change('그 모습은 이 땅에 맞지 않아요.', id => town.reshape(id, offers[which].design)); },
     turnBuilding() { change('여기서는 돌릴 자리가 없어요. 넓은 곳으로 옮긴 뒤 돌려 보세요.', id => town.turn(id)); },
@@ -186,7 +191,7 @@
     up({ x, y }) {
       const was = held, to = plan; held = plan = null;
       if (!was) return;
-      if (!was.moved) { if (editing) select(view.pick(x, y)); return; }
+      if (!was.moved) { if (editing) { const id = view.pick(x, y); if (town.coins[id]) collect(id); else select(id); } return; }
       if (to && !to.free) { message = '그 자리에는 놓을 수 없어요. 빈 땅으로 끌어 주세요.'; tell(true); } else if (to) change('그 자리에는 놓을 수 없어요.', id => town.move(id, to));
     },
     /// Taken away by a second finger or by the system: nothing is let go anywhere.
